@@ -34,3 +34,8 @@ countryside (9th-10th century).
 - Preserve the flat-shaded low-poly style and the color palette.
 - When changing terrain, objects or water, also update the walkability grid
   (`src/nav/grid.js`) and A* pathfinding (`src/nav/`).
+
+## Git workflow
+- Commit and push to main after I confirm a change works.
+- Create a separate branch only when I ask for it or for large refactors;
+  in that case tell me before creating it.
