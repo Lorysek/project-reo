@@ -109,8 +109,15 @@ export const CONFIG = {
   },
   clouds: { clearance: 18, minY: 30, lookAhead: 12, rise: .6, opacity: .7, wind: [1, .35], speed: [.8, 1.5], top: '#E8EEF4', under: '#C9D3DD', shadow: .13, shadowRadius: 1.1 },
   counts: { trees: 3800, coniferShareLow: .3, coniferShareUpland: .75, pineShareTown: .78, pineShareElsewhere: .03, townTreeBoost: 1.0, bushes: 1100, grass: 11000, flowers: 3000, looseBoulders: 70, birds: 10, clouds: 12 },
-  hero: { speed: 5.5, turnSpeed: 12, attackCooldown: 0.55, attackDuration: 0.42, attackRange: 2.3, attackArc: 1.15, repathInterval: 0.2, clearance: 0.32,
+  hero: { speed: 5.5, turnSpeed: 12, attackCooldown: 0.55, attackDuration: 0.42, attackRange: 2.3, attackArc: 1.15, attackDamage: 10, repathInterval: 0.2, clearance: 0.32,
           uphillSlow: .9, downhillFast: .55, minSpeedFactor: .6, maxSpeedFactor: 1.25 },
+  player: { maxHealth: 100 },
+  // placeholder enemy (none placed yet): state-machine ranges and timings
+  enemy: { maxHealth: 30, sightRange: 9, loseRange: 14, attackRange: 1.6, attackCooldown: 1.2, damage: 8, walkSpeed: 2.2, runSpeed: 4.2, patrolRadius: 8, idleTime: 3, repathInterval: .5 },
+  // save / load: localStorage key, autosave period (s), on-screen message time (s), export file name prefix
+  save: { storageKey: 'bohemian-diorama.save', autosaveInterval: 60, messageTime: 2.2, exportName: 'bohemian-diorama-save' },
+  // debug mode (F3): walk-grid overlay colours and opacity, hero path line colour, panel refresh (s)
+  debug: { blockedColor: '#E0463A', freeColor: '#5BD16A', overlayOpacity: .32, overlayLift: .07, pathColor: '#FFE14D', refresh: .25 },
   light: { elevationDeg: 45, azimuthDeg: 200, sunIntensity: 2.3, hemiIntensity: 1.9, shadowSize: 36, shadowMapSize: 2048 },
   fog: { near: 0, far: 130 },   // measured beyond the camera follow distance
 };

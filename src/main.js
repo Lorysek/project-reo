@@ -1,4 +1,4 @@
-// Entry point: renderer & scene, world generation in a fixed order, game loop.
+// Entry point: renderer & scene, world generation in a fixed order, entities, save system, UI, game loop.
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { VIL, VX, VZ } from './world/constants.js';
@@ -13,20 +13,27 @@ import { cellCenter, cellOf, finalizeGrid, isFree, nearestFree } from './nav/gri
 import { groundY } from './nav/ground.js';
 import { findPath } from './nav/pathfinding.js';
 import { buildRocks } from './world/rocks.js';
-import { buildVillage, dummies, fire, updateSmoke, vanes } from './world/village.js';
+import { buildVillage, dummySpawns, fire, updateSmoke, vanes } from './world/village.js';
 import { buildBridge } from './world/bridge.js';
 import { banners } from './world/court.js';
 import { buildFord, updateFord } from './world/ford.js';
 import { buildReeds } from './world/reeds.js';
 import { buildVegetation, computeForest } from './world/vegetation.js';
 import { buildSkyLife, updateSkyLife } from './world/sky.js';
-import { hero } from './hero/state.js';
-import { buildHero } from './hero/model.js';
-import { updateHero } from './hero/movement.js';
 import { marker, strawMesh, updateEffects } from './hero/effects.js';
+import { EntityManager } from './entities/EntityManager.js';
+import { Player } from './entities/Player.js';
+import { Dummy } from './entities/Dummy.js';
+import { registerEntityTypes } from './entities/types.js';
+import { gameState } from './state/gameState.js';
+import { createSaveSystem } from './state/session.js';
+import { createMessages } from './ui/messages.js';
+import { setupMenu } from './ui/menu.js';
+import { createDebug } from './debug/debug.js';
 import { createCameraRig, updateCamera } from './camera/camera.js';
 import { setupLighting, updateShadowCamera } from './world/lighting.js';
 import { setupInput } from './input/input.js';
+import { setupHotkeys } from './input/keys.js';
 
 // The generation calls below run in a FIXED ORDER: every step draws from the single seeded `rand` stream,
 // so reordering them changes the world. Shared runtime objects travel in `ctx` / are passed explicitly.
@@ -43,7 +50,8 @@ const scene = new THREE.Scene();
 
 const loading = document.getElementById('loading'), step = async msg => { loading.textContent = msg; await tick(); };
 const sun = setupLighting(scene), rig = createCameraRig(renderer, scene), camera = rig.camera;
-const ctx = { renderer, scene, camera };
+const entities = new EntityManager(); registerEntityTypes(entities);
+const ctx = { renderer, scene, camera, entities };
 await step('Shaping the land…'); buildHeightmap();
 await step('Treading the paths…'); planPaths(); computeForest();
 await step('Smoothing the shores…'); computeShore();
@@ -51,29 +59,43 @@ await step('Painting the terrain…'); computeTerrainColors(); computeRockFaces(
 await step('Raising the rocks…'); buildRocks(scene); buildVillage(scene);
 const bridgeMesh = buildBridge(scene), fordMesh = buildFord(scene); buildReeds(scene);
 await step('Planting the forests…'); buildVegetation(scene); finalizeGrid();
-buildSkyLife(scene); buildHero(scene); scene.add(strawMesh, marker);
+buildSkyLife(scene); const player = new Player(scene); scene.add(strawMesh, marker);   // the Player builds the hero model
 const pickTargets = [...terrainChunks, ...rockChunks, bridgeMesh, fordMesh];
-{ const s = nearestFree(cellOf(VX + VIL.heroStart[0]), cellOf(VZ + VIL.heroStart[1])); hero.x = cellCenter(s[0]); hero.z = cellCenter(s[1]); hero.rot = hero.targetRot = Math.PI / 4; hero.y = groundY(hero.x, hero.z); }
-const updateInput = setupInput(ctx, pickTargets);
-updateCamera(rig, 0, new THREE.Vector3(hero.x, groundY(hero.x, hero.z), hero.z), true);
+{ const s = nearestFree(cellOf(VX + VIL.heroStart[0]), cellOf(VZ + VIL.heroStart[1])); player.teleport(cellCenter(s[0]), cellCenter(s[1]), Math.PI / 4); player.setSpawn(); }
+entities.add(player);
+dummySpawns.forEach((d, i) => entities.add(new Dummy('dummy-' + i, d)));   // world entities: ids follow the config order
+
+// UI, save system, debug mode. Loading a save replaces gameState; entities re-bind to it and the camera snaps to the hero.
+const focus = new THREE.Vector3();
+const snapCamera = () => { focus.set(player.x, player.y, player.z); updateCamera(rig, 0, focus, true); marker.material.opacity = 0; };
+const notify = createMessages();
+const saves = createSaveSystem({ scene, entities, notify, onStateApplied: () => { entities.syncMeshes(); snapCamera(); } });
+const menu = setupMenu(saves), debug = createDebug(ctx);
+const paused = () => menu.isOpen;
+const updateInput = setupInput(ctx, pickTargets, { isPaused: paused, canTeleport: () => debug.enabled, onTeleport: (x, z) => { player.teleport(x, z); entities.syncMeshes(); snapCamera(); } });
+setupHotkeys({ F5: () => saves.save(), F9: () => saves.load(), F3: () => debug.toggle(), Escape: () => menu.toggle() });
+entities.syncMeshes(); snapCamera();
+saves.loadOnStart();
 loading.remove();
-Object.assign(window, { renderer, scene, camera, hero, dummies, findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf });   // console debugging & smoke checks
+Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
+  game: { gameState, entities, player, saves, menu, debug } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);
 const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
-const focus = new THREE.Vector3();
 renderer.setAnimationLoop(() => {
   timer.update(); const dt = Math.min(Math.max(timer.getDelta(), 0), .1), t = timer.getElapsed();
   waveTime.value = t;
-  updateInput(); updateHero(dt, t); updateEffects(dt); updateSkyLife(dt, t, focus); updateFord(dt, t);
+  if (!paused()) { gameState.time += dt; updateInput(); entities.update(dt, t); }
+  entities.syncMeshes(); updateEffects(paused() ? 0 : dt); updateSkyLife(dt, t, focus); updateFord(dt, t);
   for (const v of vanes) v.rotation.y = .6 + Math.sin(t * .3 + v.userData.ph) * .8;
   updateSmoke(t);
   for (const f of banners) { f.rotation.y = Math.sin(t * 1.3) * .3; f.rotation.z = Math.sin(t * 2.1) * .05; }
   fire.flames.forEach((f, i) => { f.scale.set(1 + Math.sin(t * 13 + i) * .15, .75 + Math.abs(Math.sin(t * 9 + i * 2.1)) * .6, 1 + Math.cos(t * 11 + i) * .15); f.rotation.y += dt * (1 + i * .4); });
   fire.light.intensity = 16 + Math.sin(t * 17) * 3 + Math.sin(t * 7.3) * 3;
-  focus.set(hero.x, hero.y, hero.z); updateCamera(rig, dt, focus); updateShadowCamera(sun, focus);
+  focus.set(player.x, player.y, player.z); updateCamera(rig, dt, focus); updateShadowCamera(sun, focus);
   renderer.render(scene, camera);
-  statsEl.textContent = 'Dummy hits: ' + hero.hits;
+  saves.update(dt); debug.update(dt);
+  statsEl.textContent = 'Dummy hits: ' + gameState.stats.dummyHits;
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 1) { const r = renderer.info.render; perfEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${r.calls} draws · ${(r.triangles / 1000).toFixed(0)}k tris`; fpsAcc = 0; fpsN = 0; }
 });

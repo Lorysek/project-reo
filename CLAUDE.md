@@ -9,7 +9,8 @@ countryside (9th-10th century).
 - index.html holds only the import map, the HUD/loading markup, CSS and
   `<script type="module" src="src/main.js">`. All code is in `src/`:
   `main.js` (boot + loop), `config.js`, `utils/`, `world/`, `shaders/`,
-  `nav/`, `hero/`, `camera/`, `input/` (see DESIGN.md §2.1 for the module map).
+  `nav/`, `hero/`, `camera/`, `input/`, `state/`, `entities/`, `ui/`, `debug/`
+  (see DESIGN.md §2.1 for the module map, §19 for state / entities / saves).
 - Everything is generated in code: no image files, no textures from disk,
   no external models.
 - Run locally with `npx serve` and open the printed localhost URL. Opening
@@ -25,7 +26,11 @@ countryside (9th-10th century).
   `src/main.js` and never call `rand()` in module top-level code.
 - Modules export clear functions and import what they use; no globals.
   Builders that add meshes take `scene` as their first argument; runtime
-  handles go through the small `ctx = { renderer, scene, camera }` object.
+  handles go through the small `ctx = { renderer, scene, camera, entities }` object.
+- Data that changes during play belongs in `gameState` (`src/state/gameState.js`)
+  as plain JSON; meshes are synced from it. Never save the world, only state.
+  Changing the save format means bumping `SAVE_VERSION` and adding a migration
+  in `src/state/save.js`.
 - Preserve the flat-shaded low-poly style and the color palette.
 - When changing terrain, objects or water, also update the walkability grid
   (`src/nav/grid.js`) and A* pathfinding (`src/nav/`).

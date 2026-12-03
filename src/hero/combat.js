@@ -1,19 +1,25 @@
-// Axe swing and hit resolution against the dummies.
+// Axe swing and hit resolution through the entity system: every hittable entity in range and in the arc gets onHit().
 import { CONFIG } from '../config.js';
 import { angDiff } from '../utils/math.js';
-import { groundY } from '../nav/ground.js';
-import { dummies } from '../world/village.js';
-import { hero } from './state.js';
-import { spawnStraw } from './effects.js';
 
-export function startAttack(point) {
+export function startAttack(hero, point) {
   if (hero.cooldown > 0 || hero.attackT >= 0) return;
   if (point) { hero.targetRot = Math.atan2(point.x - hero.x, point.z - hero.z); hero.rot += angDiff(hero.rot, hero.targetRot) * .6; }
   hero.attackT = 0; hero.hitDone = false; hero.cooldown = CONFIG.hero.attackCooldown + CONFIG.hero.attackDuration;
 }
-export function resolveHit() {
-  for (const d of dummies) { const dx = d.x - hero.x, dz = d.z - hero.z, dist = Math.hypot(dx, dz);
-    if (dist > CONFIG.hero.attackRange + .4 || Math.abs(angDiff(hero.rot, Math.atan2(dx, dz))) > CONFIG.hero.attackArc) continue;
-    d.flash = .18; d.wobT = 0; d.axis.set(dz, 0, -dx).normalize(); hero.hits++;
-    spawnStraw(d.x - dx / dist * .3, groundY(d.x, d.z) + 1.3, d.z - dz / dist * .3, dx / dist, dz / dist); }
+
+// Entities the swing reaches: in range (centre within attackRange + 0.4, as before) and within the ±attackArc of the facing.
+export function entitiesInSwing(hero) {
+  const H = CONFIG.hero;
+  return hero.manager.near(hero.x, hero.z, H.attackRange + .4, { exclude: hero, filter: e => e.hittable }).filter(e => {
+    const dx = e.x - hero.x, dz = e.z - hero.z;
+    return Math.hypot(dx, dz) <= H.attackRange + .4 && Math.abs(angDiff(hero.rot, Math.atan2(dx, dz))) <= H.attackArc;
+  });
+}
+
+export function resolveHit(hero) {
+  for (const e of entitiesInSwing(hero)) {
+    const dx = e.x - hero.x, dz = e.z - hero.z, dist = Math.hypot(dx, dz) || 1;
+    e.onHit({ source: hero, damage: CONFIG.hero.attackDamage, dirX: dx / dist, dirZ: dz / dist });
+  }
 }

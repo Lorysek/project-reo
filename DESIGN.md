@@ -8,7 +8,7 @@ The state of the game as currently implemented (`index.html` + the ES modules in
 
 - **What it is:** an isometric, low-poly exploration prototype set in the **early medieval Czech countryside (9th–10th century)**: mixed forests, meadows, a wooded sandstone upland, a winding river with a bridge and a ford, a small lake, and one fortified village with a princely court.
 - **Look:** a flat-shaded **"toy diorama"**. The world is a square tile with earthy sides and floats over a sky gradient.
-- **What the player does:** a single hero (an early medieval warrior with an axe and a round shield) explores the world, walks by clicking, and swings at straw training dummies. There are no enemies, quests or inventory.
+- **What the player does:** a single hero (an early medieval warrior with an axe and a round shield) explores the world, walks by clicking, and swings at straw training dummies. The game can be saved and loaded (§19). There are no enemies, quests or items yet, but the architecture for them is in place: a central game state, an entity system with Enemy and NPC placeholders, and a versioned save format (§19).
 
 ---
 
@@ -25,17 +25,17 @@ The state of the game as currently implemented (`index.html` + the ES modules in
 | Shadows | `PCFShadowMap` with `shadow.radius = 3`. three r187 removed `PCFSoftShadowMap`. |
 | Poly budgets | Tree ≤ 300 tris, rock ≤ 80, bush ≤ 60, house ≤ 800, princely long house ≤ 3,000, outbuilding ≤ 600, Scots pine ≤ 250, sandstone tower about 60–80 per layer (a 4-lobe massive block ≈ 2,500), reed tuft 18, cattail ≈ 50. |
 | Target | 60 fps on a mid-range laptop. **Not verified:** the preview browser used during development throttles rendering. The HUD shows live fps, draw calls and triangles. |
-| Debug | `window.{renderer, scene, camera, hero, dummies, findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf}` are exposed for console checks. |
+| Debug | **F3** toggles debug mode (§19.5). `window.{renderer, scene, camera, hero, dummies, findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf}` and `window.game = { gameState, entities, player, saves, menu, debug }` are exposed for console checks (`hero` is the Player entity, `dummies` the Dummy entities). |
 
 Running it: serve the project folder over HTTP (`npx serve`, or any static server that sends `.js` as `text/javascript`) and open the printed localhost URL; internet access is needed for the CDN. Opening `index.html` straight from disk (`file://`) does **not** work, because browsers block ES-module imports from `file://`. During development a small PowerShell static server with JS MIME types was used (`.claude/launch.json`, port 8765). GitHub Pages serves the same files unchanged.
 
 ### 2.1 Code structure (ES modules in `src/`)
 
-Every module exports plain functions/constants and imports exactly what it uses; there are no globals besides the debug handles on `window`. World data (heightmap arrays, shore distance field, walk grid, layout objects) belongs to the module that computes it and is imported explicitly by its readers. Runtime handles are passed explicitly: builders that add meshes take `scene` as their first argument (`buildTerrain(scene)`, `buildVillage(scene)`, `ChunkedInstances.build(scene)` …), and input gets a small context object `ctx = { renderer, scene, camera }`.
+Every module exports plain functions/constants/classes and imports exactly what it uses; there are no globals besides the debug handles on `window`. World data (heightmap arrays, shore distance field, walk grid, layout objects) belongs to the module that computes it and is imported explicitly by its readers. Data that changes during play lives in the one `gameState` object (§19.1). Runtime handles are passed explicitly: builders that add meshes take `scene` as their first argument (`buildTerrain(scene)`, `buildVillage(scene)`, `ChunkedInstances.build(scene)` …), and input and debug mode get a small context object `ctx = { renderer, scene, camera, entities }` (`entities` is the EntityManager).
 
 | Folder / file | Contents |
 |---|---|
-| `main.js` | Entry point: renderer and scene, the **boot sequence** (fixed order, see below), hero start, debug handles on `window`, the game loop. |
+| `main.js` | Entry point: renderer and scene, the **boot sequence** (fixed order, see below), the player and dummy entities, save system, menu, debug mode, hotkeys, debug handles on `window`, the game loop. |
 | `config.js` | `CONFIG`: every constant (sizes, colours, counts, layout, seed). |
 | `utils/random.js` | `mulberry32`, the single world stream `rand`, `rr`, `pickR`. |
 | `utils/noise.js`, `utils/math.js` | `hash2`, `vnoise`, `fbm`; `clamp`, `lerp`, `smooth`, `angDiff`. |
@@ -50,18 +50,22 @@ Every module exports plain functions/constants and imports exactly what it uses;
 | `world/rockFaces.js` | Large rock faces: masks, Voronoi features, displaced meshes, decoration. |
 | `world/water.js` | Water planes and the wave-time uniform. |
 | `world/rocks.js`, `world/sandstone.js` | Grey boulders, outcrops, fallen blocks (`buildRocks`); the sandstone rock town (oval-lobed towers). |
-| `world/village.js`, `world/court.js`, `world/bridge.js` | Houses, smoke, palisade and gate towers, props, fire, dummies (`buildVillage`); princely court and banners; the bridge. |
+| `world/village.js`, `world/court.js`, `world/bridge.js` | Houses, smoke, palisade and gate towers, props, fire, dummy meshes (`buildVillage`, `dummySpawns`); princely court and banners; the bridge. |
 | `world/ford.js`, `world/reeds.js` | Ford (stones, foam rings, wading splashes); lake reed bed. |
 | `world/vegetation.js` | Forest mask (`computeForest`) and all instanced vegetation. |
 | `world/sky.js`, `world/lighting.js` | Birds and clouds (they feed the cloud-shadow uniform); sun + hemisphere light, `SUN_DIR`, shadow-frustum follow. |
 | `shaders/` | Shader injections: `cloudShadow.js` (all lit materials), `shore.js` (terrain shore zones), `rock.js` (rock faces), `water.js` (waves, ford/reed shallows). The reed sway shader stays next to the reeds in `world/reeds.js`. |
 | `nav/grid.js`, `nav/ground.js` | Walk grid (`blocked`/`occupied`, `markRect`, `finalizeGrid`, `nearestFree`); walkable height (`groundY`, bridge deck, ford zone). |
 | `nav/astar.js`, `nav/pathfinding.js` | Generic grid A* with a min-heap; hero `findPath` with string pulling. |
-| `hero/` | `state.js` (hero state), `model.js` (model, silhouette, animation), `movement.js` (walking, wading), `combat.js` (swing, hits), `effects.js` (straw bursts, dummy wobble, click marker). |
+| `hero/` | Hero behaviour used by the Player entity: `model.js` (`buildHeroModel`, silhouette, `animateHero`), `movement.js` (`updateHeroMovement`: walking, wading, attack timing), `combat.js` (`startAttack`, `resolveHit` through the entity system), `effects.js` (straw bursts, click marker). |
+| `state/` | `gameState.js` (the central state, `replaceGameState`), `save.js` (save format, version, migrations, localStorage, file export/import), `session.js` (`createSaveSystem`: save, load, new game, autosave, load on start). |
+| `entities/` | `Entity.js` (base class), `EntityManager.js`, `Player.js`, `Dummy.js`, `Enemy.js` and `NPC.js` (placeholders), `types.js` (factories for entities recreated from a save). |
+| `ui/` | `messages.js` (short on-screen messages), `menu.js` (the Esc menu). |
+| `debug/debug.js` | Debug mode (F3): panel, walk-grid overlay, hero path line. |
 | `camera/camera.js` | Isometric camera rig (`createCameraRig`, `updateCamera`): follow, zoom, resize, fog. |
-| `input/input.js` | Mouse handling and picking (`setupInput(ctx, pickTargets)` returns the per-frame update). |
+| `input/input.js`, `input/keys.js` | Mouse handling and picking (`setupInput(ctx, pickTargets, opts)` returns the per-frame update; debug teleport); keyboard shortcuts (`setupHotkeys`). |
 
-**Boot order (must not change — every step draws from the one seeded `rand` stream):** lighting, camera → `buildHeightmap` → `planPaths`, `computeForest` → `computeShore` → `computeTerrainColors`, `computeRockFaces`, `buildTerrain`, `buildRockFaces`, `buildWater` → `buildRocks`, `buildVillage` → `buildBridge`, `buildFord`, `buildReeds` → `buildVegetation`, `finalizeGrid` → `buildSkyLife`, `buildHero`. Module top-level code never draws random numbers, so import order does not affect the world.
+**Boot order (must not change — every step draws from the one seeded `rand` stream):** lighting, camera → `buildHeightmap` → `planPaths`, `computeForest` → `computeShore` → `computeTerrainColors`, `computeRockFaces`, `buildTerrain`, `buildRockFaces`, `buildWater` → `buildRocks`, `buildVillage` → `buildBridge`, `buildFord`, `buildReeds` → `buildVegetation`, `finalizeGrid` → `buildSkyLife`, `new Player(scene)` (builds the hero model). After that, nothing draws from the world stream during generation: the player and dummy entities are created, the save system starts and a stored save is loaded (§19). Module top-level code never draws random numbers, so import order does not affect the world. Runtime effects (straw bursts) still draw from `rand` after generation, which cannot change the world; the Enemy placeholder uses `Math.random` for patrol points.
 
 ---
 
@@ -226,7 +230,7 @@ The village centre is at (0.156, −0.22) · half, on the terrace (§4). The **3
   - Colours: golden `#C9A65A`, weathered toward the ridge `#A88A4A`, dark underside `#7E6534`.
 - **No chimneys anywhere.** Two houses, plus the court's gable smoke hole, release faint smoke wisps.
 - **Props:** a well (grey stone ring, thatched roof), a fire pit with flickering cone flames and a warm point light, two log stacks, and a 6 × 4 fenced garden with vegetable rows.
-- **Training dummies:** three, outside the ditch (§11.3).
+- **Training dummies:** three, outside the ditch (§11.3). They are entities (§19.2).
 
 ### 8.2 Palisade, rampart and ditch
 - **Ring:** a closed, rounded, slightly irregular oval (rx 26, rz 24, wobble ±5%). `s` is the signed distance outward from the palisade line.
@@ -326,7 +330,8 @@ A low-poly early medieval warrior, about 1.9 tall, built from primitives with fl
 
 ### 11.3 Combat and effects
 - Left mouse turns the hero toward the target and swings: 0.42 s swing plus a 0.55 s cooldown, **2.3 range**, ±1.15 rad arc. The hit lands at 45% of the swing.
-- **Three straw training dummies** outside the ditch, east of Gate A. When hit they flash, **wobble** (a damped spring tilt away from the hero) and throw a **straw burst**. The HUD counts hits.
+- **Hits go through the entity system:** at 45% of the swing, `resolveHit` asks the EntityManager for hittable, living entities whose centre is within 2.3 + 0.4 and within the arc, and calls `onHit({ source, damage: 10, dirX, dirZ })` on each.
+- **Three straw training dummies** (Dummy entities `dummy-0` … `dummy-2`) outside the ditch, east of Gate A. When hit they flash, **wobble** (a damped spring tilt away from the hero) and throw a **straw burst**. They never break: each counts its own hits (saved), and the HUD shows the total (`gameState.stats.dummyHits`).
 
 ### 11.4 Movement
 - Base speed 5.5, turn rate 12.
@@ -346,7 +351,14 @@ An **x-ray silhouette** (`#5A9AFF`, 55%) is drawn wherever hills, rocks, trees o
 | **Right mouse** | Raycast to the terrain, rock faces, bridge or ford stones, then A* path to that point. A small fading hexagonal marker shows the target. **Hold** to keep steering: it re-paths every 0.2 s. |
 | **Left mouse** | Swing the axe. Clicking a dummy's body aims at it, because in the isometric view a ground ray lands behind the dummy. Otherwise it aims at the ground point, snapping to a dummy within reach and within about 45° of that direction. |
 | **Wheel** | Zoom, clamped to 0.5–2.4 and smoothed. |
+| **F5** | Save the game (§19.3). |
+| **F9** | Load the saved game. |
+| **Esc** | Open / close the menu: Resume, Save game, Load game, Export save, Import save, New game. The game pauses while it is open. |
+| **F3** | Toggle debug mode (§19.5). |
+| **Shift + right mouse** | In debug mode only: teleport the hero to the clicked point (or the nearest free cell). |
 | Context menu | Disabled on the canvas. |
+
+The bound keys skip their browser default (F5 reload, F3 find). The left HUD gained one line listing these keys.
 
 **Camera:**
 - `OrthographicCamera` in **true isometric**: direction (1, 1, 1), which is 45° around Y and 35.264° down.
@@ -403,7 +415,7 @@ The bridge deck is always walkable.
 ## 16. Art style rules
 
 - **Flat-shaded "toy diorama" low poly:** `MeshLambertMaterial` with `flatShading: true` and vertex colours. Almost everything shares **one material** (`matVC`).
-- **Separate materials:** the terrain (shore-zone shader), the water, the rock faces (procedural shader), the reeds (sway shader, double-sided), the hero parts, the clouds, smoke and foam, the flames, and the dummies (cloned so they can flash).
+- **Separate materials:** the terrain (shore-zone shader), the water, the rock faces (procedural shader), the reeds (sway shader, double-sided), the hero parts, the clouds, smoke and foam, the flames, the dummies (cloned so they can flash), and the debug-only grid overlay and path line.
 - **Smooth vertex colours** on the terrain, rock faces, sandstone towers and thatch. Small props use **one colour per face** with slight brightness variation.
 - **No image files anywhere.** All detail comes from geometry, vertex colours, procedural shaders and the code-generated shoreline `DataTexture`.
 - **Scenery chunked:** all scenery is split into chunks so off-screen chunks are culled, including in the shadow pass.
@@ -428,7 +440,7 @@ The bridge deck is always walkable.
 
 **Leftovers:** `sandLight` / `sandMid` / `sandDark`, `lush` and `cloud`, and the config keys `terrain.wetBand`, `terrain.steepFaceDeg`, `counts.townTreeBoost` and `counts.looseBoulders`, are still in `CONFIG` from earlier iterations but are no longer used.
 
-**New config groups:** `terrain.shore` (distance field, zones, refinement, wave calm), `layout.lake.reeds` (reed bed), the reworked `layout.rockTown` (towers, shapes, height bins, oval parameters) and `layout.rockFaces` (Voronoi blocks, warp, sparse features).
+**New config groups:** `terrain.shore` (distance field, zones, refinement, wave calm), `layout.lake.reeds` (reed bed), the reworked `layout.rockTown` (towers, shapes, height bins, oval parameters) and `layout.rockFaces` (Voronoi blocks, warp, sparse features); `player` (max health), `enemy` (placeholder AI ranges and timings), `save` (storage key, autosave period, message time, export file name), `debug` (overlay colours, opacity, path colour, panel refresh) and `hero.attackDamage`.
 
 ---
 
@@ -449,16 +461,69 @@ The bridge deck is always walkable.
 - **Shore zones from a distance field, drawn per pixel:** zones keyed on vertex height zig-zagged along triangle edges and changed width with the bank slope. A blurred signed distance in a code-generated `DataTexture` gives smooth curves and one rule for every shore.
 - **Finer mesh only near the water:** a 0.25-unit grid within 2.2 units of the shore makes the water edge a smooth curve without raising the resolution everywhere (about +85k triangles in total, culled per chunk).
 - **Oval towers from a deck of shapes and heights:** dealing shapes and height bins from shuffled decks gives the requested shares exactly, and the neighbour rule prevents a uniform rhythm.
+- **State as plain data, meshes as views of it:** entity records live inside `gameState` and meshes are synced from them each frame, so saving is just JSON and loading is just replacing the records. The world stays out of the save because it is fully determined by the seed.
+- **Save only what changed:** world entities are compared with the record they were generated with; untouched ones are left out, so saves stay small and a world change in a later version does not fight stale records.
+- **Dummy meshes stay in the world builder:** building them draws from the seeded `rand` stream, so moving that into the entity would shift every later random draw. The entity adopts the mesh instead.
 - **Rock faces from warped Voronoi blocks instead of strata steps:** periodic strata read as stairs. Cellular blocks with their own offsets and tilts, plus rare features, read as assembled rock.
 
 ---
 
-## 19. Known limitations and open points
+## 19. Game architecture: state, entities, save / load, debug
+
+The foundation for gameplay features. It adds nothing to the world: the generated scene, walk grid, heights and paths are identical to before (checked with a fingerprint of every scene object, the grid, a height sample grid and A* routes).
+
+### 19.1 Game state (`state/gameState.js`)
+One central object, `gameState`, holds **all data that changes during play**, as plain JSON-serializable data. three.js objects never live in it.
+
+| Key | Contents |
+|---|---|
+| `seed` | The world seed (`CONFIG.seed`). The world is regenerated from it and is never saved. |
+| `time` | Game time in seconds. It advances only while the game is not paused (the menu pauses it). |
+| `player` | The hero's record: `x, y, z, rot, health, maxHealth` (100), plus `type`, `dead`. |
+| `inventory` | Items (empty array for now). |
+| `quests` | Quest flags by id (empty object for now). |
+| `entities` | Records of the other entities by id (dummies now; enemies and NPCs later). A defeated entity keeps its record with `dead: true`. |
+| `stats` | Counters: `dummyHits`. |
+
+- **State and rendering are separate:** each entity's `state` *is* its record inside `gameState` (the player's is `gameState.player`, the others are `gameState.entities[id]`). Logic writes into the record, and every frame `syncMesh()` copies it onto the mesh (position, rotation, visibility).
+- `replaceGameState(data)` swaps in new contents **in place** (every module keeps the same object), filling missing keys from the defaults.
+
+### 19.2 Entities (`entities/`)
+- **`Entity`** (base): `id`, `type`, `state` (`x, y, z, rot, health, maxHealth, dead` + subclass fields), getters for `position`, `rotation`, `health`, `alive`, a `mesh` reference, and `update(dt, t)`, `syncMesh()`, `onHit(hit)`, `die()`, `serialize()` (a copy of the record), `deserialize(data)` (spawn record overlaid with the data; then `onStateLoaded()` resets transient fields). Flags: `hittable`, `radius`, `persistent`, `dynamic`. `spawn` is a copy of the record as generated with the world (`setSpawn()`), so a save can store only differences. Meshes carry `userData.entity`, and `entityOfObject()` maps a raycast hit back to its entity.
+- **`EntityManager`**: `add`, `remove`, `get(id)`, `all()`, `count`, `byType(type)`, `near(x, z, r, { type, alive, exclude, filter })` (sorted by distance, the entity radius counts), `update(dt, t)` and `syncMeshes()` each frame, and the save binding: `applyState(scene)` after a load and `serializeEntities()` for a save. Queries are linear scans, which is fine for tens of entities.
+- **`Player`** (`type 'player'`, id `player`): the former `hero` object. It builds the hero model in its constructor (`buildHeroModel`, at the same point of the boot order as before) and its `update` runs the existing walking, wading, attack timing and animation code (`hero/`). Path, speed, attack timers and walk phase are transient and reset on load or teleport. `teleport(x, z)` moves it straight to a point. `onHit` lowers health (stops at 0; death is not handled yet).
+- **`Dummy`** (`type 'dummy'`, ids `dummy-0` … `dummy-2` in config order): adopts the mesh that `world/village.js` builds during generation (that builder draws from `rand`, so it stays in the boot order). Flash and wobble are transient; `hits` is saved. Indestructible.
+- **`Enemy`** (placeholder, `type 'enemy'`): no model and none placed in the world. A state machine with `idle → patrol` (after 3 s, to a random point within 8 of home), `idle / patrol → chase` (player within 9), `chase → attack` (within 1.6), `attack → chase` (beyond 1.92), `chase → idle` (beyond 14), and `dead` when health reaches 0. Each state has optional `enter` / `exit` and `update`. Movement follows an A* path re-planned every 0.5 s (`walkSpeed` 2.2, `runSpeed` 4.2); an attack hits the player for 8 every 1.2 s. The AI state and home point are saved. All numbers are in `CONFIG.enemy`.
+- **`NPC`** (placeholder, `type 'npc'`): no model and none placed. `interact(player)` turns it toward the player, counts the conversation (`talks`, saved) and calls `onInteract(npc, player)` if set, otherwise returns `{ name, dialogue }`.
+- **`types.js`**: factories for `enemy` and `npc`, so **dynamic** entities (spawned at runtime, not with the world) are recreated from their saved records.
+
+### 19.3 Save / load (`state/save.js`, `state/session.js`)
+- **Format (version 1):** `{ format: 'bohemian-diorama-save', version: 1, savedAt, state }`, where `state` is `gameState` with `entities` reduced to **changed world entities and all dynamic entities**. Untouched dummies are not stored. The world is never saved.
+- **Reading a save** checks the format tag, then the version: newer than the game → rejected; older → upgraded step by step through `MIGRATIONS[v]` (none exist yet), or rejected if a step is missing. A different seed, a missing player position or malformed entities are rejected too. A rejected save leaves the running game untouched and shows the reason.
+- **Applying a save:** `replaceGameState(state)`, then `entities.applyState()`: dynamic entities are removed and rebuilt from their records, world entities take their record or go back to their spawn record, the player is placed on the ground with a fresh transient state, and the camera snaps to the hero.
+- **Storage:** `localStorage` key `bohemian-diorama.save`.
+- **When:** **F5** saves; **autosave every 60 s** (real time, counted from the last save) and **whenever the page is hidden** (tab switch, minimise, reload, close). **F9** loads; on start, a stored save is **loaded automatically**. A message appears at the bottom of the screen for 2.2 s (errors for about 4 s): "Game saved", "Game saved (auto)", "Game loaded", "No saved game", "Could not load the save: …".
+- **Menu (Esc):** Resume, Save game, Load game, **Export save** (downloads `bohemian-diorama-save-YYYYMMDD-HHMM.json`, pretty-printed), **Import save** (reads a `.json` file, applies it and stores it), **New game** (asks again on the first click, then deletes the stored save and resets the state: the hero back at the start, dummies untouched; the world is not rebuilt). The game pauses while the menu is open; ambient animation (water, smoke, birds) keeps running.
+
+### 19.4 Frame order
+`updateInput` → `entities.update` (skipped while paused, and `gameState.time` advances) → `entities.syncMeshes` → effects, sky, ford, village animation → camera and shadow follow → render → autosave timer → debug panel → HUD.
+
+### 19.5 Debug mode (F3)
+- A panel at the top right: FPS, draw calls and triangles, hero position and walk-grid cell, health, path length, and the entity count by type.
+- **Walk-grid overlay:** one quad per walk-grid cell draped on the ground (never below the water surface), red `#E0463A` blocked, green `#5BD16A` free, opacity 0.32, built on first use (measured about 160 ms, 131k triangles) and hidden when debug mode is off.
+- **Path line:** the hero's remaining A* waypoints in yellow `#FFE14D`, drawn on top.
+- **Teleport:** Shift + right mouse moves the hero to the clicked ground point (the nearest free cell if it is blocked) and snaps the camera.
+
+---
+
+## 20. Known limitations and open points
 
 - Frame rate has not been measured on real hardware.
   - Measured in preview: about 320–490k triangles and about 350–600 draw calls depending on zoom (before the shoreline refinement; about 275k triangles measured at the lake at zoom 2).
 - Reed shadows don't sway (the shadow pass uses the default depth material).
   - If draw calls are a problem, raising `world.chunkSize` to 64 reduces them.
 - A long cross-map route takes about 30 ms to compute, which can cause a small hitch when holding right mouse toward a very distant point.
-- No enemies, NPCs, sound, save/load or UI beyond the HUD.
+- Enemies and NPCs exist only as placeholders (no models, none placed). There is no player death, no sound, and no inventory or quest content yet.
+- The New game confirmation is a second click on the button (no dialog). A broken stored save is reported at start and then overwritten by the next save.
+- Entity queries are linear scans; a spatial hash would be needed for hundreds of entities.
 - Clicking a target inside an obstacle walks to the nearest free cell.

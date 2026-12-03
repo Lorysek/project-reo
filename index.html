@@ -13,6 +13,25 @@
   #hud .t { font-size: 15px; font-weight: 700; color: #6B4A2F; margin-bottom: 2px; }
   #stats, #perf { opacity: .7; font-variant-numeric: tabular-nums; }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #6B4A2F; font-size: 18px; font-weight: 600; }
+  /* short messages (Game saved / Game loaded) */
+  #toast { position: fixed; left: 50%; bottom: 32px; transform: translate(-50%, 12px); padding: 8px 18px; border-radius: 999px; background: rgba(46, 58, 36, .86); color: #F4EEDC;
+           font-size: 14px; font-weight: 600; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; user-select: none; white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast[data-kind=error] { background: rgba(122, 40, 28, .9); }
+  /* Esc menu */
+  #menu { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(30, 40, 24, .38); }
+  #menu[hidden] { display: none; }
+  #menu .box { display: flex; flex-direction: column; gap: 8px; min-width: 240px; padding: 18px 20px; background: rgba(255, 255, 255, .92); border-radius: 12px; box-shadow: 0 8px 30px rgba(40, 70, 30, .3); }
+  #menu h2 { margin: 0 0 4px; font-size: 16px; color: #6B4A2F; text-align: center; }
+  #menu button { font: inherit; font-size: 14px; padding: 8px 12px; border: 1px solid #C9B58C; border-radius: 8px; background: #F7F1E2; color: #2e3a24; cursor: pointer; }
+  #menu button:hover, #menu button:focus-visible { background: #EFE3C4; outline: none; border-color: #8A6440; }
+  #menu button.armed { background: #F3D2C8; border-color: #A8442E; color: #7A281C; }
+  #menu hr { width: 100%; border: 0; border-top: 1px solid #E2D6BA; margin: 2px 0; }
+  #menu .keys { font-size: 12px; opacity: .65; text-align: center; }
+  /* debug panel (F3) */
+  #debug { position: fixed; right: 14px; top: 14px; padding: 8px 12px; background: rgba(20, 24, 18, .78); color: #DDE8C8; border-radius: 8px;
+           font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre; pointer-events: none; user-select: none; }
+  #debug[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -22,8 +41,26 @@
   <div><b>Right mouse</b> walk to a point (hold to steer)</div>
   <div><b>Left mouse</b> swing the axe</div>
   <div><b>Wheel</b> zoom</div>
+  <div><b>Esc</b> menu · <b>F5</b> / <b>F9</b> save / load · <b>F3</b> debug</div>
   <div id="stats">Dummy hits: 0</div>
   <div id="perf"></div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="debug" hidden></div>
+<div id="menu" hidden>
+  <div class="box" role="dialog" aria-label="Game menu">
+    <h2>Menu</h2>
+    <button data-action="resume">Resume</button>
+    <button data-action="save">Save game</button>
+    <button data-action="load">Load game</button>
+    <hr>
+    <button data-action="export">Export save</button>
+    <button data-action="import">Import save</button>
+    <input type="file" accept=".json,application/json" hidden>
+    <hr>
+    <button data-action="new">New game</button>
+    <div class="keys">F5 save · F9 load · F3 debug · Esc close</div>
+  </div>
 </div>
 
 <script type="importmap">

@@ -1,0 +1,77 @@
+// Save / load: the versioned save format, migrations, localStorage, and .json export / import.
+// The world is never saved: it is regenerated from the seed. A save holds `gameState`, with only the
+// entities that changed since the world was generated.
+import { CONFIG } from '../config.js';
+import { gameState } from './gameState.js';
+
+/* =====================================================================
+   SAVE FORMAT (version 1)
+   { format: 'bohemian-diorama-save', version: 1, savedAt: ISO time,
+     state: { seed, time, player: { x, y, z, rot, health, maxHealth, … }, inventory: [], quests: {},
+              entities: { id: record } (changed / dynamic entities only), stats: { dummyHits } } }
+   Older versions are upgraded step by step through MIGRATIONS[v] (v → v + 1); a newer version,
+   a different seed or a broken file is rejected with a reason and the running game is left untouched.
+   ===================================================================== */
+export const SAVE_FORMAT = 'bohemian-diorama-save';
+export const SAVE_VERSION = 1;
+const MIGRATIONS = {
+  // 1: save => { …turn a version 1 save into version 2…; save.version = 2; return save; },
+};
+
+export class SaveError extends Error {}
+
+// The save object for the current game.
+export function buildSave(entities) {
+  const state = structuredClone(gameState);
+  state.entities = entities.serializeEntities();
+  return { format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: new Date().toISOString(), state };
+}
+
+// Validate and migrate a parsed save; returns its state or throws SaveError.
+export function readSave(save) {
+  if (!save || typeof save !== 'object' || save.format !== SAVE_FORMAT) throw new SaveError('not a save file');
+  let v = save.version;
+  if (!Number.isInteger(v) || v < 1) throw new SaveError('unknown save version');
+  if (v > SAVE_VERSION) throw new SaveError(`save is from a newer version (${v})`);
+  save = structuredClone(save);
+  while (v < SAVE_VERSION) {
+    const migrate = MIGRATIONS[v]; if (!migrate) throw new SaveError(`cannot upgrade a version ${v} save`);
+    save = migrate(save); v = save.version;
+  }
+  const s = save.state;
+  if (!s || typeof s !== 'object') throw new SaveError('save has no state');
+  if (s.seed !== CONFIG.seed) throw new SaveError(`save belongs to another world (seed ${s.seed})`);
+  const p = s.player;
+  if (!p || ![p.x, p.z].every(Number.isFinite)) throw new SaveError('save has no valid player position');
+  if (s.entities != null && (typeof s.entities !== 'object' || Array.isArray(s.entities))) throw new SaveError('save has invalid entities');
+  return s;
+}
+
+export function parseSaveText(text) {
+  let obj; try { obj = JSON.parse(text); } catch { throw new SaveError('file is not valid JSON'); }
+  return readSave(obj);
+}
+
+/* ---------- localStorage ---------- */
+const KEY = CONFIG.save.storageKey;
+export function hasSave() { try { return localStorage.getItem(KEY) !== null; } catch { return false; } }
+export function writeSave(save) {   // → true on success
+  try { localStorage.setItem(KEY, JSON.stringify(save)); return true; } catch (e) { console.warn('Save failed:', e); return false; }
+}
+export function readStoredSave() {   // → state, or null if there is none; throws SaveError if it is unusable
+  let text; try { text = localStorage.getItem(KEY); } catch { throw new SaveError('storage is not available'); }
+  return text === null ? null : parseSaveText(text);
+}
+export function clearSave() { try { localStorage.removeItem(KEY); } catch { /* storage blocked: nothing to clear */ } }
+
+/* ---------- file export / import ---------- */
+export function downloadSave(save) {
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  const name = `${CONFIG.save.exportName}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(save, null, 2)], { type: 'application/json' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return name;
+}
+export async function readSaveFile(file) { return parseSaveText(await file.text()); }

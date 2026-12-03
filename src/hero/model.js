@@ -1,10 +1,9 @@
-// Hero model (with x-ray silhouette) and its procedural animation.
+// Hero model (with x-ray silhouette) and its procedural animation. Used by the Player entity (entities/Player.js).
 import * as THREE from 'three';
 import { lerp } from '../utils/math.js';
 import { C } from '../world/constants.js';
-import { hero } from './state.js';
 
-export function buildHero(scene) {
+export function buildHeroModel(scene) {   // → { root, body, torso, legs, arms, head }
   const mats = {}; const mat = c => mats[c] || (mats[c] = new THREE.MeshLambertMaterial({ color: C[c] || new THREE.Color(c), flatShading: true }));
   const part = (par, geo, c, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, mat(c)); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(sx, sy, sz); o.castShadow = true; o.receiveShadow = true; par.add(o); return o; };
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
@@ -28,25 +27,26 @@ export function buildHero(scene) {
     blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation });
   const meshes = []; root.traverse(o => { if (o.isMesh) meshes.push(o); });
   for (const m of meshes) { m.renderOrder = 2; const s = new THREE.Mesh(m.geometry, sil); s.renderOrder = 1; m.add(s); }
-  scene.add(root); Object.assign(hero, { root, body, torso, legs, arms, head });
+  scene.add(root); return { root, body, torso, legs, arms, head };
 }
-export function animateHero(dt, t) {
+export function animateHero(hero, dt, t) {   // hero = the Player entity (speed, phase, attackT) with its model parts
+  const P = hero.parts;
   const spd = hero.speed, amp = Math.min(.8, spd * .14), idle = spd < .1;
   if (!idle) hero.phase += dt * (3 + spd * 1.2);
   const s = Math.sin(hero.phase);
-  hero.legs[0].rotation.x = lerp(hero.legs[0].rotation.x, s * amp, .35); hero.legs[1].rotation.x = lerp(hero.legs[1].rotation.x, -s * amp, .35);
-  hero.body.position.y = idle ? 0 : Math.abs(Math.cos(hero.phase)) * amp * .08;
-  hero.torso.scale.y = idle ? 1 + Math.sin(t * 2.2) * .015 : 1;
-  hero.head.rotation.y = idle ? Math.sin(t * .6) * .25 : lerp(hero.head.rotation.y, 0, .1);
-  hero.arms.L.rotation.x = lerp(hero.arms.L.rotation.x, idle ? -.15 + Math.sin(t * 2.2) * .04 : -s * amp * .7, .25);
+  P.legs[0].rotation.x = lerp(P.legs[0].rotation.x, s * amp, .35); P.legs[1].rotation.x = lerp(P.legs[1].rotation.x, -s * amp, .35);
+  P.body.position.y = idle ? 0 : Math.abs(Math.cos(hero.phase)) * amp * .08;
+  P.torso.scale.y = idle ? 1 + Math.sin(t * 2.2) * .015 : 1;
+  P.head.rotation.y = idle ? Math.sin(t * .6) * .25 : lerp(P.head.rotation.y, 0, .1);
+  P.arms.L.rotation.x = lerp(P.arms.L.rotation.x, idle ? -.15 + Math.sin(t * 2.2) * .04 : -s * amp * .7, .25);
   if (hero.attackT >= 0) {
     const a = hero.attackT, eo = x => 1 - (1 - x) ** 2, ei = x => x * x; let ax, tw;
     if (a < .32) { const k = eo(a / .32); ax = lerp(-.3, -3.2, k); tw = lerp(0, .55, k); }
     else if (a < .55) { const k = ei((a - .32) / .23); ax = lerp(-3.2, -.1, k); tw = lerp(.55, -.5, k); }
     else { const k = (a - .55) / .45; ax = lerp(-.1, -.3, k); tw = lerp(-.5, 0, k); }
-    hero.arms.R.rotation.x = ax; hero.arms.R.rotation.z = -.3 * Math.sin(a * Math.PI); hero.torso.rotation.y = tw;
+    P.arms.R.rotation.x = ax; P.arms.R.rotation.z = -.3 * Math.sin(a * Math.PI); P.torso.rotation.y = tw;
   } else {
-    hero.arms.R.rotation.x = lerp(hero.arms.R.rotation.x, idle ? -.3 + Math.sin(t * 2.2 + 1) * .04 : -.3 + s * amp * .45, .2);
-    hero.arms.R.rotation.z = lerp(hero.arms.R.rotation.z, 0, .2); hero.torso.rotation.y = lerp(hero.torso.rotation.y, 0, .2);
+    P.arms.R.rotation.x = lerp(P.arms.R.rotation.x, idle ? -.3 + Math.sin(t * 2.2 + 1) * .04 : -.3 + s * amp * .45, .2);
+    P.arms.R.rotation.z = lerp(P.arms.R.rotation.z, 0, .2); P.torso.rotation.y = lerp(P.torso.rotation.y, 0, .2);
   }
 }

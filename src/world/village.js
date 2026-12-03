@@ -162,7 +162,7 @@ export function buildVillageProps(scene) {
     for (let t = 0; t <= 1; t += .05) { if (si === 3 && t > .3 && t < .7) continue; const [x, z] = toW(lerp(x0, x1, t), lerp(z0, z1, t)); markBlocked(x, z, .2); } }
   for (let lx = -w / 2; lx <= w / 2; lx += .5) for (let lz = -d / 2; lz <= d / 2; lz += .5) { const [x, z] = toW(lx, lz); markOccupied(x, z, .5); }
 }
-export const dummies = [];
+export const dummySpawns = [];   // { x, z, g, mat }: meshes built with the world (they draw from `rand`); entities/Dummy.js adopts them
 export function buildDummies(scene) {
   for (const [rx, rz] of VIL.dummies) { const x = VX + rx, z = VZ + rz;
     const parts = [paint(new THREE.CylinderGeometry(.08, .1, 1.9, 6), C.wood, M4(0, .95, 0)), paint(new THREE.CylinderGeometry(.3, .36, .9, 7), C.straw, M4(0, 1.2, 0), .1),
@@ -171,7 +171,7 @@ export function buildDummies(scene) {
       paint(new THREE.BoxGeometry(.7, .08, .12), C.wood, M4(0, .04, 0)), paint(new THREE.BoxGeometry(.12, .08, .7), C.wood, M4(0, .04, 0))];
     const mat = matVC.clone(), mesh = new THREE.Mesh(merge(parts), mat); mesh.castShadow = mesh.receiveShadow = true;
     const g = new THREE.Group(); g.position.set(x, heightAt(x, z), z); g.rotation.y = rr(0, 6); g.add(mesh); scene.add(g);
-    dummies.push({ x, z, g, mat, flash: 0, wobT: 9, axis: new THREE.Vector3(1, 0, 0), baseQ: g.quaternion.clone() }); markBlocked(x, z, .45); markOccupied(x, z, 1.2); }
+    dummySpawns.push({ x, z, g, mat }); markBlocked(x, z, .45); markOccupied(x, z, 1.2); }
 }
 
 export function buildVillage(scene) { HOUSES.forEach(H => buildHouse(scene, H)); buildCourt(scene); buildSmoke(scene); buildFortification(scene); buildVillageProps(scene); buildDummies(scene); markOccupied(VX, VZ, 4); }
