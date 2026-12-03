@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "game",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\rk\\AppData\\Local\\Temp\\claude\\a701228eb0e23331\\44daf6e1-d692-4ac0-9372-056fe4aa9e93\\scratchpad\\serve.ps1"],
+      "port": 8765
+    }
+  ]
+}

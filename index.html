@@ -1,0 +1,1840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bohemian Diorama</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: linear-gradient(#5BB4F0, #CDE6F5); font-family: system-ui, "Segoe UI", sans-serif; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 14px; top: 14px; padding: 10px 14px; background: rgba(255, 255, 255, .78); border-radius: 10px; color: #2e3a24;
+         font-size: 13px; line-height: 1.5; box-shadow: 0 4px 14px rgba(40, 70, 30, .18); pointer-events: none; user-select: none; }
+  #hud b { color: #4E8F2A; }
+  #hud .t { font-size: 15px; font-weight: 700; color: #6B4A2F; margin-bottom: 2px; }
+  #stats, #perf { opacity: .7; font-variant-numeric: tabular-nums; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #6B4A2F; font-size: 18px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="loading">Shaping the land…</div>
+<div id="hud">
+  <div class="t">Bohemian Diorama · 9th century</div>
+  <div><b>Right mouse</b> walk to a point (hold to steer)</div>
+  <div><b>Left mouse</b> swing the axe</div>
+  <div><b>Wheel</b> zoom</div>
+  <div id="stats">Dummy hits: 0</div>
+  <div id="perf"></div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/* =====================================================================
+   CONFIG — every tunable constant lives here.
+   Map positions and radii in `layout` are FRACTIONS of half the world size,
+   so changing world.size scales the whole map. Object sizes are world units.
+   ===================================================================== */
+const CONFIG = {
+  seed: 9031,
+  world: { size: 256, chunkSize: 32, terrainCell: 1.0, gridCell: 1, pathGridCell: 2, waterLevel: 2, skirtBottom: -5 },
+  terrain: {
+    noiseScale: .011, octaves: 5, plainBase: 4.6, plainAmp: 5,          // meadow plains ≈ 3–7
+    ridgeBase: 12, ridgeAmp: 6.5,                                       // upland top ≈ 12–18
+    valleyStart: 4.0, valleyEnd: 2.6, valleyWidth: 34,                  // valley floor falls toward the lake
+    riverBed: .6, fordBed: 1.6, lakeShore: 2.6, lakeBed: .2, basinWidth: 30,
+    terraceBlend: 16, maxHeight: 18.5,
+    maxWalkSlopeDeg: 35, steepFaceDeg: 35, wetBand: 1.6, dryHeight: 8, rockyHeight: 14.5,
+    // shorelines: zones by DISTANCE to the water edge (signed distance field → DataTexture → per-pixel in the terrain shader)
+    shore: { res: .5, range: [-4, 5], blur: 2,                        // field grid (world units), stored distance range, blur passes
+             zones: [.5, 1.5, 3], blend: .2, widthNoise: .2, noiseScale: .025, reedMudBoost: .9,   // wet mud | muddy bank | damp green | grass
+             refine: 4, band: 2.2, flatten: [1.0, 1.8], calm: 2.5,    // finer terrain (4×4 per cell) within `band` of the shore; waves calm near it
+             // brown bank ↔ green border: warped offset (medium ±0.6 / fine ±0.15), blend half-width 0.1–0.75, patches & olive tone in the transition
+             edge: { warp: 2.2, warpScale: .11, medScale: .16, medAmp: .6, fineScale: 1.3, fineAmp: .15, widthScale: .07, halfWidth: [.1, .75],
+                     patchScale: 1.6, patchThr: [.68, .74], patchReach: .5, olive: .85, tufts: 260, pebbles: 320 } },
+  },
+  view: { height: 36, zoom: 1, zoomMin: 0.5, zoomMax: 2.4, distance: 130, followSharpness: 6, heightSharpness: 3.5 },
+  maxPixelRatio: 2,
+  colors: {
+    grass: '#8DC63F', grassShade: '#6BAA2E', meadow: '#A8D65A', lush: '#5E9E32', dry: '#B6C65C',
+    canopyLight: '#7CC242', canopyDark: '#4E8F2A', conifer: '#3F7D3A',
+    sandLight: '#D9B98A', sandMid: '#C49A6C', sandDark: '#A87E55',
+    path: '#9C7A54', wood: '#6B4A2F', woodLight: '#8A6440', thatch: '#C9A65A', rock: '#9AA3B0',
+    water: '#7FE3D0', skyTop: '#5BB4F0', skyBottom: '#CDE6F5',
+    daub: '#E4D5B0', straw: '#DCC06E', metal: '#BAC1C9', tunic: '#A8442E', pants: '#5A4A3A', wraps: '#CDB88E',
+    skin: '#E8B58E', hair: '#6A4428', shield: '#8E5A32', shieldPaint: '#B8402A', cloud: '#FFFFFF', bird: '#33404A',
+    flameOuter: '#FF7F24', flameInner: '#FFD45A', fireLight: '#FF9A48', sun: '#FFE4BC', hemiGround: '#7A9A4A', silhouette: '#5A9AFF',
+    greyA: '#8E949B', greyB: '#6F757C', greyC: '#A9AEB3', moss: '#6E8B4E', mud: '#7A5E40',          // grey rock (everywhere but the rock town)
+    gravel: '#B3AEA2', bedLight: '#9A968A', bedDark: '#6C685F', fordWater: '#A6EDE0', foam: '#FFFFFF', shingle: '#4A4540',
+    palisade: ['#7A6A58', '#5E5044', '#8C7D6A'],
+    rkB: '#7A8087', rkWarm: '#8A8278', rkDark: '#5F656B',                                               // rock faces
+    courtWood: ['#7A5A3C', '#6B4A2F', '#8C6A48'], courtShingle: ['#5A5048', '#6B5F55', '#4A4540'], banner: '#9E2B25',   // princely court
+    forestFloor: '#5C7F35', damp: '#5E8F35', mudWet: '#4F3E2E', bank: '#6E5640', bankOlive: '#6F6A3E', dirt: '#8A7558',   // terrain layers + shore zones
+    shelfBed: '#7D6B52', pebble: '#A29B8C',                                                             // muddy, pebbly bottom of the reed shallows
+    reed: '#6F8F3A', reedDry: '#B5A65A', cattail: '#5A3E2A', lily: '#4F7D36', lilyFlower: '#F2EEE4',   // reed bed
+    thatchTop: '#A88A4A', thatchUnder: '#7E6534', smoke: '#D8D4CC',                                     // thatch roofs
+    ssA: '#C8BFAE', ssB: '#B5AC9A', ssMid: '#9E9584', ssJoint: '#847B6C', ssCrevice: '#5A544A',        // sandstone towers
+    pineBark: '#B5653A', pineBarkLow: '#6B5A4A', pineA: '#3E6B3A', pineB: '#2F5530', birchBark: '#E6E2D6', birchMark: '#2E2C2A', birchLeaf: '#9BC24A',
+    flowers: ['#E8433A', '#FFFFFF', '#F5CF2E', '#5C7CE8', '#B266D6'],
+  },
+  layout: {
+    ridge: { z: -.46, wave: .07, waveFreq: 3.2, gentleFreq: 2.6, gentlePhase: 1, cliffWidth: 5, slopeWidth: 24 },
+    hills: [
+      { x: .31, z: .48, r: .23, h: 9, flat: .12, clearing: true },       // clearing on top, view over the valley
+      { x: -.2, z: .69, r: .18, h: 7, flat: .08 },
+      { x: .72, z: .55, r: .16, h: 6.5, flat: .08 },
+    ],
+    lake: { x: -.64, z: .406, r: .133,
+            // shallow reed bed on the meadow side: `angle` = direction from the lake centre (deg), sizes in world units
+            reeds: { angle: 215, length: 13, reach: [3, 5], depth: [.15, .55], clumps: 1600, cattails: 55, lilyPads: 28,
+                     height: [1, 2.5], dryShare: .3, sway: .09 } },
+    river: { halfWidth: 3.2, points: [[1.03, -.234], [.78, -.14], [.547, -.016], [.35, .06], [.156, .11], [-.04, .08], [-.234, .156], [-.43, .28], [-.64, .406]] },
+    bridgeHint: [.297, .0625], fordHint: [-.117, .11],
+    village: { x: .156, z: -.22, r: 30, terrace: 6.4, tilt: .02,
+      houses: [   // a = angle around the village centre (deg), r = distance (world units); the 30°/210° gate axis stays clear,
+                  // the northern half belongs to the princely court
+        { type: 'log', a: 60, r: 11, w: 5, d: 4, smoke: true }, { type: 'wattle', a: 105, r: 10.5, w: 4.6, d: 3.6 },
+        { type: 'pit', a: 150, r: 10, w: 4, d: 4 }, { type: 'log', a: 185, r: 12.5, w: 5, d: 4 },
+        { type: 'long', a: 85, r: 17, w: 7, d: 4.2, smoke: true }, { type: 'pit', a: 125, r: 16.5, w: 3.6, d: 3.6 },
+      ],
+      // princely court: long house (len × wid), porch on the front long side, fenced courtyard in front of it (world units)
+      court: { a: 300, r: 12.5, len: 21, wid: 7.5, porch: 2.4, porchLen: .7, yardDepth: 4.1, yardHalf: 7, yardGate: 1.3, raise: .35,
+               granary: { a: 240, r: 12 }, shed: { a: 5, r: 13 } },
+      // closed palisade ring on a rampart, ditch outside it, two gate towers (world units)
+      ring: { rx: 26, rz: 24, wobble: .05, crest: 1.0, ditchDepth: 1.25, gates: [30, 210], towerHalf: 1.7, passageHalf: .9, causewayHalf: 1.25,
+              innerReach: -3.9, outerReach: 5.4, postSpacing: .42, puddles: 6, steps: 4, stepRun: .4 },
+      well: { a: 105, r: 5 }, fire: { a: 75, r: 5 },
+      logStacks: [{ a: 45, r: 16.5 }, { a: 225, r: 17 }],
+      garden: { a: 160, r: 16.8, w: 6, d: 4 },
+      dummies: [[36, -4], [38.5, -7.5], [35.5, -11]],
+      heroStart: [3, 2] },
+    // routes between points of interest; 'VILLAGE', 'GATE_A' / 'GATE_B' (the two gate towers), 'BRIDGE', 'FORD' or [x, z]
+    routes: [
+      ['VILLAGE', 'GATE_A', 'BRIDGE', [.31, .48]],
+      ['VILLAGE', 'GATE_B', [-.47, -.72]],
+      ['VILLAGE', 'GATE_B', [-.55, .28]],
+      ['VILLAGE', 'GATE_B', 'FORD', [-.2, .69]],
+      ['VILLAGE', 'GATE_A', [.98, -.31]],
+      ['VILLAGE', 'GATE_A', [.16, -.78]],
+      [[.31, .48], [.72, .55]],
+    ],
+    pathHalfWidth: 1.1, pathMaxGrade: .24, pathGradeCost: 16, pathReuse: .55,
+    // the ONLY sandstone: a rock town inside one upland forest (pillar sizes in world units)
+    // towers have OVAL (noisy elliptical) footprints; shapes: taper (needles/cones), column, massive (merged ovals)
+    rockTown: { x: -.47, z: -.74, r: .12, towers: 18, shapes: { taper: .4, column: .4, massive: .2 },
+                radius: [.95, 1.55], aspect: [1.3, 2.2], outline: .055, taperTop: [.4, .7], capChance: .2, lobes: [2, 4],
+                heightBins: [[3, 5, .22], [6, 10, .45], [10.5, 13.5, .16], [14, 18, .17]],   // [min, max, share]: stumps, many medium, some tall, a few dominant
+                neighborDiff: 2.6, neighborRadius: 7, clusterChance: .55, layerThick: [1.0, 1.6],
+                chasm: [.25, .5], groupGap: 1.9, lean: .05, leanChance: .3, fallenBlocks: 14, topPlants: .45, ledgePlants: .3 },
+    // grey rock everywhere else
+    greyRocks: {
+      areas: [{ x: .16, z: -.8, r: .09, outcrops: 7, boulders: 10 }, { x: .66, z: -.7, r: .08, outcrops: 6, boulders: 8 }, { x: .8, z: .2, r: .05, outcrops: 2, boulders: 7 }],
+      cliffOutcrops: 16, ridgeTopOutcrops: 14, meadowGroups: 10, riverRocks: 26, loose: 50 },
+    ford: { widen: 2.4, stones: [14, 20], zone: 3.5, submerged: 3, pebbles: 200, wadeSpeed: .6, bigStone: .45, bankWiden: 2.5 },   // zone = half-width along the flow
+    // large grey rock faces: finer displaced patches on steep slopes, assembled from irregular Voronoi blocks and slabs
+    rockFaces: { slope: [.5, .75], subdiv: 3, jitter: .35, outcrops: 45, scree: 420, ledgePlants: 260,
+                 cells: [3.4, 1.2], warp: 2.4, protrude: [-.45, .6], tilt: .32, groove: .26, slabs: .5, ridged: .3,   // block sizes, domain warp, block offsets
+                 ledges: .035, ledgeLen: [2.5, 7], ledgeStep: [1.0, 2.2],                                               // per rock cell: rare, short, tilted ledges
+                 bulges: .02, bulgeR: [1.3, 2.8], bulgeAmp: [.5, 1.1], gullies: .012, cracks: .05 },
+  },
+  clouds: { clearance: 18, minY: 30, lookAhead: 12, rise: .6, opacity: .7, wind: [1, .35], speed: [.8, 1.5], top: '#E8EEF4', under: '#C9D3DD', shadow: .13, shadowRadius: 1.1 },
+  counts: { trees: 3800, coniferShareLow: .3, coniferShareUpland: .75, pineShareTown: .78, pineShareElsewhere: .03, townTreeBoost: 1.0, bushes: 1100, grass: 11000, flowers: 3000, looseBoulders: 70, birds: 10, clouds: 12 },
+  hero: { speed: 5.5, turnSpeed: 12, attackCooldown: 0.55, attackDuration: 0.42, attackRange: 2.3, attackArc: 1.15, repathInterval: 0.2, clearance: 0.32,
+          uphillSlow: .9, downhillFast: .55, minSpeedFactor: .6, maxSpeedFactor: 1.25 },
+  light: { elevationDeg: 45, azimuthDeg: 200, sunIntensity: 2.3, hemiIntensity: 1.9, shadowSize: 36, shadowMapSize: 2048 },
+  fog: { near: 0, far: 130 },   // measured beyond the camera follow distance
+};
+
+/* =====================================================================
+   RANDOM, NOISE & MATH HELPERS
+   ===================================================================== */
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const rand = mulberry32(CONFIG.seed);
+const rr = (a = 0, b = 1) => a + (b - a) * rand();
+const pickR = arr => arr[Math.floor(rand() * arr.length)];
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+function hash2(x, y) { let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(CONFIG.seed, 1442695041); h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
+function vnoise(x, y) { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  return lerp(lerp(hash2(xi, yi), hash2(xi + 1, yi), u), lerp(hash2(xi, yi + 1), hash2(xi + 1, yi + 1), u), v); }
+function fbm(x, y, oct = 4) { let s = 0, a = .5, f = 1, n = 0; for (let i = 0; i < oct; i++) { s += a * vnoise(x * f + i * 31.7, y * f - i * 17.3); n += a; a *= .5; f *= 2.02; } return s / n; }
+const M4 = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
+const C = {}; for (const [k, v] of Object.entries(CONFIG.colors)) C[k] = Array.isArray(v) ? v.map(c => new THREE.Color(c)) : new THREE.Color(v);
+const W = CONFIG.world, TER = CONFIG.terrain, HALF = W.size / 2, LAY = CONFIG.layout, VIL = LAY.village, WL = W.waterLevel;
+const NX = v => v * HALF;                                    // layout fraction → world units
+const VX = NX(VIL.x), VZ = NX(VIL.z);
+const polar = (a, r) => ({ x: VX + Math.cos(a * Math.PI / 180) * r, z: VZ + Math.sin(a * Math.PI / 180) * r });
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+/* ---------- geometry painting: one solid colour per face ---------- */
+const _col = new THREE.Color(), _va = new THREE.Vector3(), _vb = new THREE.Vector3(), _vc = new THREE.Vector3();
+function paint(geo, colour, matrix, vary = .06) {   // colour: hex | Color | fn(cx,cy,cz,nx,ny,nz,out)
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  g.deleteAttribute('uv'); if (matrix) g.applyMatrix4(matrix);
+  const p = g.attributes.position, arr = new Float32Array(p.count * 3);
+  for (let f = 0; f < p.count; f += 3) {
+    _va.fromBufferAttribute(p, f); _vb.fromBufferAttribute(p, f + 1); _vc.fromBufferAttribute(p, f + 2);
+    if (typeof colour === 'function') {
+      const cx = (_va.x + _vb.x + _vc.x) / 3, cy = (_va.y + _vb.y + _vc.y) / 3, cz = (_va.z + _vb.z + _vc.z) / 3;
+      _vb.sub(_va); _vc.sub(_va); _vb.cross(_vc).normalize(); colour(cx, cy, cz, _vb.x, _vb.y, _vb.z, _col);
+    } else _col.set(colour);
+    const k = 1 + (rand() - .5) * 2 * vary;
+    for (let v = 0; v < 3; v++) { arr[(f + v) * 3] = _col.r * k; arr[(f + v) * 3 + 1] = _col.g * k; arr[(f + v) * 3 + 2] = _col.b * k; }
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return g;
+}
+const merge = parts => mergeGeometries(parts);
+function jitter(geo, amt, seed = 0) {   // move shared vertices together so the mesh stays closed
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = Math.round(x * 97) * 7 + Math.round(y * 89) * 13 + Math.round(z * 83) * 31 + seed * 7919;
+    p.setXYZ(i, x + (hash2(k, 1) - .5) * amt, y + (hash2(k, 2) - .5) * amt, z + (hash2(k, 3) - .5) * amt); }
+  return geo;
+}
+
+/* =====================================================================
+   RENDERER, CAMERA, LIGHTING
+   ===================================================================== */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, CONFIG.maxPixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;   // r187 removed PCFSoftShadowMap; PCF + shadow.radius gives the soft edge
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const matVC = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+// faint soft cloud shadows: every lit material darkens up to ~13% under the (sun-projected) cloud positions
+const CLOUD_N = 16, cloudU = { value: Array.from({ length: CLOUD_N }, () => new THREE.Vector3(0, 0, 0)) };   // (x, z, radius); radius 0 = unused
+function injectCloudShadow(sh) {
+  sh.uniforms.uClouds = cloudU;
+  sh.vertexShader = 'varying vec3 vCloudW;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    { vec4 cw = vec4(transformed, 1.0);
+    #ifdef USE_INSTANCING
+      cw = instanceMatrix * cw;
+    #endif
+      vCloudW = (modelMatrix * cw).xyz; }`);
+  sh.fragmentShader = `uniform vec3 uClouds[${CLOUD_N}];\nvarying vec3 vCloudW;\n` + sh.fragmentShader.replace('#include <fog_fragment>', `
+    { float cs = 0.; for (int i = 0; i < ${CLOUD_N}; i++) { vec3 c = uClouds[i]; if (c.z > 0.) cs = max(cs, 1. - smoothstep(.2, 1., distance(vCloudW.xz, c.xy) / c.z)); }
+      gl_FragColor.rgb *= 1. - ${CONFIG.clouds.shadow.toFixed(3)} * cs; }
+    #include <fog_fragment>`);
+}
+matVC.onBeforeCompile = injectCloudShadow;
+
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.5, 1000);
+const ISO_DIR = new THREE.Vector3(1, 1, 1).normalize();          // 45° around Y, 35.264° down
+const camTarget = new THREE.Vector3();
+let zoomTarget = CONFIG.view.zoom;
+function setupCamera() {
+  camera.zoom = CONFIG.view.zoom;
+  scene.fog = new THREE.Fog(C.skyBottom, CONFIG.view.distance + CONFIG.fog.near, CONFIG.view.distance + CONFIG.fog.far);
+  const onResize = () => { const a = innerWidth / innerHeight, h = CONFIG.view.height;
+    Object.assign(camera, { left: -h * a / 2, right: h * a / 2, top: h / 2, bottom: -h / 2 }); camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); };
+  addEventListener('resize', onResize); onResize();
+  renderer.domElement.addEventListener('wheel', e => { e.preventDefault(); zoomTarget = clamp(zoomTarget * (e.deltaY > 0 ? .9 : 1.1), CONFIG.view.zoomMin, CONFIG.view.zoomMax); }, { passive: false });
+}
+function updateCamera(dt, focus, snap = false) {
+  const V = CONFIG.view, k = snap ? 1 : 1 - Math.exp(-dt * V.followSharpness), ky = snap ? 1 : 1 - Math.exp(-dt * V.heightSharpness);
+  camTarget.x = lerp(camTarget.x, focus.x, k); camTarget.z = lerp(camTarget.z, focus.z, k); camTarget.y = lerp(camTarget.y, focus.y, ky);   // height follows more softly
+  camTarget.x = clamp(camTarget.x, -HALF + 8, HALF - 8); camTarget.z = clamp(camTarget.z, -HALF + 8, HALF - 8);
+  camera.position.copy(camTarget).addScaledVector(ISO_DIR, V.distance); camera.lookAt(camTarget);
+  if (Math.abs(camera.zoom - zoomTarget) > 1e-4) { camera.zoom = lerp(camera.zoom, zoomTarget, snap ? 1 : 1 - Math.exp(-dt * 10)); camera.updateProjectionMatrix(); }
+}
+let sun, SUN_DIR;
+function setupLighting() {
+  const el = CONFIG.light.elevationDeg * Math.PI / 180, az = CONFIG.light.azimuthDeg * Math.PI / 180;
+  SUN_DIR = new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
+  scene.add(new THREE.HemisphereLight(C.skyBottom, C.hemiGround, CONFIG.light.hemiIntensity));
+  sun = new THREE.DirectionalLight(C.sun, CONFIG.light.sunIntensity); sun.castShadow = true;
+  const s = CONFIG.light.shadowSize; sun.shadow.mapSize.set(CONFIG.light.shadowMapSize, CONFIG.light.shadowMapSize);
+  Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 180 });
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; sun.shadow.radius = 3;
+  scene.add(sun, sun.target);
+}
+function updateShadowCamera(focus) {   // shadow frustum follows the hero (texel-snapped against shimmer)
+  const texel = 2 * CONFIG.light.shadowSize / CONFIG.light.shadowMapSize, x = Math.round(focus.x / texel) * texel, z = Math.round(focus.z / texel) * texel;
+  sun.target.position.set(x, focus.y, z); sun.position.set(x + SUN_DIR.x * 80, focus.y + SUN_DIR.y * 80, z + SUN_DIR.z * 80);
+}
+
+/* =====================================================================
+   CHUNKS — terrain, water and every instanced object is split into
+   square chunks so off-screen chunks are frustum-culled (also in the
+   shadow pass). Draw cost no longer grows with the map area.
+   ===================================================================== */
+const CS = W.chunkSize, NCH = Math.round(W.size / CS);
+const chunkOf = (x, z) => clamp(Math.floor((x + HALF) / CS), 0, NCH - 1) + clamp(Math.floor((z + HALF) / CS), 0, NCH - 1) * NCH;
+class ChunkedInstances {
+  constructor(geo, cast = true) { this.geo = geo; this.cast = cast; this.lists = new Map(); }
+  add(x, y, z, ry, sx, sy = sx, sz = sx, tint = .08, color = null, rx = 0, rz = 0) {
+    const k = chunkOf(x, z); let l = this.lists.get(k); if (!l) this.lists.set(k, l = []);
+    l.push(M4(x, y, z, rx, ry, rz, sx, sy, sz), color || new THREE.Color(1 + (rand() - .5) * tint, 1 + (rand() - .5) * tint, 1 + (rand() - .5) * tint));
+  }
+  build() {
+    for (const l of this.lists.values()) { const n = l.length / 2, im = new THREE.InstancedMesh(this.geo, matVC, n);
+      for (let i = 0; i < n; i++) { im.setMatrixAt(i, l[i * 2]); im.setColorAt(i, l[i * 2 + 1]); }
+      im.castShadow = this.cast; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); }
+  }
+}
+
+/* =====================================================================
+   RIVER, LAKE, RIDGE, CROSSINGS (layout geometry)
+   ===================================================================== */
+function smoothLine(pts, step) {
+  const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], 0, p[1])), false, 'centripetal');
+  return c.getSpacedPoints(Math.max(2, Math.ceil(c.getLength() / step))).map(v => ({ x: v.x, z: v.z }));
+}
+function nearestOnLine(line, x, z) {
+  let best = 1e18, bx = 0, bz = 0, tx = 1, tz = 0;
+  for (let i = 0; i < line.length - 1; i++) { const a = line[i], b = line[i + 1], sx = b.x - a.x, sz = b.z - a.z, l2 = sx * sx + sz * sz || 1e-9;
+    const t = clamp(((x - a.x) * sx + (z - a.z) * sz) / l2, 0, 1), px = a.x + sx * t, pz = a.z + sz * t, d = (x - px) ** 2 + (z - pz) ** 2;
+    if (d < best) { best = d; bx = px; bz = pz; const l = Math.sqrt(l2); tx = sx / l; tz = sz / l; } }
+  return { x: bx, z: bz, tx, tz, d: Math.sqrt(best) };
+}
+const RIVER = smoothLine(LAY.river.points.map(p => [NX(p[0]), NX(p[1])]), 1.0), RH = LAY.river.halfWidth;
+const LAKE = { x: NX(LAY.lake.x), z: NX(LAY.lake.z), r: NX(LAY.lake.r) };
+const lakeShoreR = a => LAKE.r * (1 + .15 * Math.sin(3 * a + 1) + .08 * Math.sin(5 * a + 2));
+const lakeEdgeDist = (x, z) => { const dx = x - LAKE.x, dz = z - LAKE.z; return Math.hypot(dx, dz) - lakeShoreR(Math.atan2(dz, dx)); };
+const REED = LAY.lake.reeds, REED_A = REED.angle * Math.PI / 180;
+function reedInfo(x, z) {   // reed-bed frame: m = mask along the shore, along = arc distance, din = distance into the lake, W = shelf reach (irregular)
+  const a = Math.atan2(z - LAKE.z, x - LAKE.x), along = angDiff(REED_A, a) * lakeShoreR(REED_A), half = REED.length / 2;
+  const W = lerp(REED.reach[0], REED.reach[1], vnoise(along * .3 + 5, 3.1)) * (1 - .35 * smooth(half - 3, half + .5, Math.abs(along)));
+  return { m: 1 - smooth(half - 2.5, half + .5, Math.abs(along)), along, din: -lakeEdgeDist(x, z), W };
+}
+const reedPos = (along, din) => { const a = REED_A + along / lakeShoreR(REED_A), r = lakeShoreR(a) - din; return { x: LAKE.x + Math.cos(a) * r, z: LAKE.z + Math.sin(a) * r }; };
+function ridgeAt(x) {   // ridge boundary line and how wide (gentle) or narrow (cliff) its slope is
+  const R = LAY.ridge, u = x / HALF;
+  const zr = NX(R.z + R.wave * Math.sin(u * R.waveFreq + 1));
+  const gentle = smooth(-.35, .35, Math.sin(u * R.gentleFreq + R.gentlePhase));
+  return { zr, w: lerp(R.cliffWidth, R.slopeWidth, gentle) };
+}
+const uplandAt = (x, z) => { const r = ridgeAt(x); return smooth(0, r.w, r.zr - z); };   // 0 lowland … 1 on top of the ridge
+function makeCrossing(hint, extra) {   // straight line across the river, `near` end facing the village
+  const n = nearestOnLine(RIVER, NX(hint[0]), NX(hint[1])); let ax = -n.tz, az = n.tx; const hl = RH + extra;
+  if (Math.hypot(n.x + ax * hl - VX, n.z + az * hl - VZ) > Math.hypot(n.x - ax * hl - VX, n.z - az * hl - VZ)) { ax = -ax; az = -az; }
+  return { cx: n.x, cz: n.z, ax, az, hl, tx: n.tx, tz: n.tz, near: { x: n.x + ax * hl, z: n.z + az * hl }, far: { x: n.x - ax * hl, z: n.z - az * hl } };   // (tx,tz) = downstream
+}
+const BRIDGE = makeCrossing(LAY.bridgeHint, 3.6); BRIDGE.hw = 1.25;
+const FORD = makeCrossing(LAY.fordHint, LAY.ford.widen + 3.5);
+const TOWN = { x: NX(LAY.rockTown.x), z: NX(LAY.rockTown.z), r: NX(LAY.rockTown.r) };
+const inRockTown = (x, z, pad = 0) => Math.hypot(x - TOWN.x, z - TOWN.z) < TOWN.r + pad;
+const HOUSES = VIL.houses.map(H => { const p = polar(H.a, H.r); return { ...H, ...p, ry: Math.atan2(VX - p.x, VZ - p.z) }; });
+const GARDEN = (() => { const p = polar(VIL.garden.a, VIL.garden.r); return { ...p, w: VIL.garden.w, d: VIL.garden.d, rot: -VIL.garden.a * Math.PI / 180 }; })();
+const toLocal = (x, z, cx, cz, rot) => { const dx = x - cx, dz = z - cz, c = Math.cos(rot), s = Math.sin(rot); return [dx * c - dz * s, dx * s + dz * c]; };
+const PADS = [...HOUSES.map(h => ({ x: h.x, z: h.z, hw: h.w / 2 + .6, hd: h.d / 2 + .6, rot: h.ry })), { x: GARDEN.x, z: GARDEN.z, hw: GARDEN.w / 2 + .4, hd: GARDEN.d / 2 + .4, rot: GARDEN.rot }];
+// princely court: local x along the long side, local +z toward the village centre (front, porch, courtyard)
+const COURT = (() => { const K = VIL.court, p = polar(K.a, K.r), ry = Math.atan2(VX - p.x, VZ - p.z), c = Math.cos(ry), s = Math.sin(ry);
+  const at = (q) => ({ ...q, ry: Math.atan2(VX - q.x, VZ - q.z) });
+  return { ...K, ...p, ry, toW: (lx, lz) => ({ x: p.x + lx * c + lz * s, z: p.z - lx * s + lz * c }), granaryP: at(polar(K.granary.a, K.granary.r)), shedP: at(polar(K.shed.a, K.shed.r)) }; })();
+const YARD0 = COURT.wid / 2 + COURT.porch, YARD1 = YARD0 + COURT.yardDepth;
+const COURT_RECTS = [   // also used as levelled pads (the court itself slightly raised) and as path-planning obstacles
+  { ...COURT.toW(0, COURT.porch / 2), hw: COURT.len / 2 + .6, hd: (COURT.wid + COURT.porch) / 2 + .4, rot: COURT.ry, raise: COURT.raise },
+  { ...COURT.toW(0, (YARD0 + YARD1) / 2), hw: COURT.yardHalf + .3, hd: COURT.yardDepth / 2 + .2, rot: COURT.ry },
+  { x: COURT.granaryP.x, z: COURT.granaryP.z, hw: 1.7, hd: 1.7, rot: COURT.granaryP.ry },
+  { x: COURT.shedP.x, z: COURT.shedP.z, hw: 2.3, hd: 1.8, rot: COURT.shedP.ry },
+];
+PADS.push(...COURT_RECTS);
+
+/* ---------- village fortification ring: s = signed distance outward from the palisade line ---------- */
+const RING = VIL.ring;
+const ringRadius = a => { const c = Math.cos(a), s = Math.sin(a); return (1 / Math.hypot(c / RING.rx, s / RING.rz)) * (1 + RING.wobble * (.6 * Math.sin(3 * a + 1.3) + .4 * Math.sin(5 * a + .4))); };
+const GATES = RING.gates.map(deg => { const a = deg * Math.PI / 180, dx = Math.cos(a), dz = Math.sin(a), R = ringRadius(a), at = s => ({ x: VX + dx * (R + s), z: VZ + dz * (R + s) });
+  return { a, dx, dz, R, crest: at(0), inner: at(RING.innerReach), outer: at(RING.outerReach) }; });
+function ringInfo(x, z) {   // s: outward distance from the palisade; lat: sideways distance from the nearest gate axis
+  const px = x - VX, pz = z - VZ, s = Math.hypot(px, pz) - ringRadius(Math.atan2(pz, px)); let lat = 99;
+  for (const g of GATES) if (px * g.dx + pz * g.dz > 0) lat = Math.min(lat, Math.abs(-px * g.dz + pz * g.dx));
+  return { s, lat };
+}
+function ringProfile(s) {   // rampart bank, steep inner ditch wall, rounded bottom, gentle outer side
+  const Cr = RING.crest, D = RING.ditchDepth;
+  if (s < -3.2) return 0; if (s < -.8) return Cr * smooth(-3.2, -.8, s); if (s < .8) return Cr;
+  if (s < 2.0) return lerp(Cr, -D, smooth(.8, 2.0, s)); if (s < 2.5) return -D; if (s < 4.4) return lerp(-D, 0, smooth(2.5, 4.4, s)); return 0;
+}
+function ringOffset(x, z) {   // height added to the terrain; at the gates the ditch becomes a causeway with steps up to the tower
+  const { s, lat } = ringInfo(x, z); if (s < -4.5 || s > 5) return 0;
+  const ring = ringProfile(s), T = RING.towerHalf, Cr = RING.crest, half = Math.abs(s) < T + .2 ? T + .1 : RING.causewayHalf, cw = 1 - smooth(half, half + .9, lat);
+  if (cw <= 0) return ring;
+  const cause = s < -T - 1.9 ? 0 : s < -T ? lerp(0, Cr, (s + T + 1.9) / 1.9) : s < T ? Cr : s < T + RING.steps * RING.stepRun ? lerp(Cr, 0, (s - T) / (RING.steps * RING.stepRun)) : 0;
+  return lerp(ring, cause, cw);
+}
+
+/* =====================================================================
+   HEIGHTMAP — fBm noise + hand-placed landforms from CONFIG.layout
+   ===================================================================== */
+const TN = Math.round(W.size / W.terrainCell), TV = TN + 1, TC = W.size / TN;
+const TH = new Float32Array(TV * TV), TPM = new Float32Array(TV * TV), TRD = new Float32Array(TV * TV).fill(999), TRS = new Float32Array(TV * TV), TFM = new Float32Array(TV * TV);
+const vx = i => -HALF + i * TC;
+// near shorelines the terrain is refined (SR×SR sub-quads per cell, heights in FH) so the water edge is a smooth curve
+const SR = TER.shore.refine, FN = TN * SR, FV = FN + 1, FC = TC / SR;
+const shoreCell = new Uint8Array(TN * TN), FH = new Float32Array(FV * FV);
+function coarseHeightAt(x, z) {   // exact height of the 1-unit triangulated surface
+  let fx = (x + HALF) / TC, fz = (z + HALF) / TC; fx = clamp(fx, 0, TN - 1e-4); fz = clamp(fz, 0, TN - 1e-4);
+  const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, a = j * TV + i, ha = TH[a], hd = TH[a + 1], hb = TH[a + TV], hc = TH[a + TV + 1];
+  return (u + v <= 1) ? ha + (hd - ha) * u + (hb - ha) * v : hc + (hb - hc) * (1 - u) + (hd - hc) * (1 - v);
+}
+function heightAt(x, z) {   // exact height of the triangulated (faceted) surface, refined shore cells included
+  let fx = (x + HALF) / TC, fz = (z + HALF) / TC; fx = clamp(fx, 0, TN - 1e-4); fz = clamp(fz, 0, TN - 1e-4);
+  if (!shoreCell[(fz | 0) * TN + (fx | 0)]) return coarseHeightAt(x, z);
+  fx = clamp((x + HALF) / FC, 0, FN - 1e-4); fz = clamp((z + HALF) / FC, 0, FN - 1e-4);
+  const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, a = j * FV + i, ha = FH[a], hd = FH[a + 1], hb = FH[a + FV], hc = FH[a + FV + 1];
+  return (u + v <= 1) ? ha + (hd - ha) * u + (hb - ha) * v : hc + (hb - hc) * (1 - u) + (hd - hc) * (1 - v);
+}
+function sampleV(arr, x, z) { let fx = (x + HALF) / TC, fz = (z + HALF) / TC; fx = clamp(fx, 0, TN - 1e-4); fz = clamp(fz, 0, TN - 1e-4);
+  const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, a = j * TV + i; return lerp(lerp(arr[a], arr[a + 1], u), lerp(arr[a + TV], arr[a + TV + 1], u), v); }
+const slopeAt = (x, z) => Math.hypot(heightAt(x + .5, z) - heightAt(x - .5, z), heightAt(x, z + .5) - heightAt(x, z - .5));   // rise per unit
+const pathMaskAt = (x, z) => sampleV(TPM, x, z), riverDistAt = (x, z) => sampleV(TRD, x, z), forestAt = (x, z) => sampleV(TFM, x, z);
+
+function rasterLine(line, radius, fn) {   // visit terrain vertices near each segment: fn(k, dist, segIndex, t)
+  for (let s = 0; s < line.length - 1; s++) { const a = line[s], b = line[s + 1];
+    const i0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - radius + HALF) / TC)), i1 = Math.min(TN, Math.ceil((Math.max(a.x, b.x) + radius + HALF) / TC));
+    const j0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - radius + HALF) / TC)), j1 = Math.min(TN, Math.ceil((Math.max(a.z, b.z) + radius + HALF) / TC));
+    const sx = b.x - a.x, sz = b.z - a.z, l2 = sx * sx + sz * sz || 1e-9;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = vx(i), z = vx(j), t = clamp(((x - a.x) * sx + (z - a.z) * sz) / l2, 0, 1), d = Math.hypot(x - a.x - sx * t, z - a.z - sz * t);
+      if (d <= radius) fn(j * TV + i, d, s, t); } }
+}
+function rawHeight(x, z, rd, rs) {
+  let h = TER.plainBase + (fbm(x * TER.noiseScale, z * TER.noiseScale, TER.octaves) - .5) * TER.plainAmp + (vnoise(x * .15, z * .15) - .5) * .35;
+  const R = ridgeAt(x), up = smooth(0, R.w, R.zr - z);                                       // wooded upland with cliffs
+  h = lerp(h, TER.ridgeBase + fbm(x * .02 + 50, z * .02 + 9, 4) * TER.ridgeAmp, up);
+  for (const Hl of LAY.hills) { const d = Math.hypot(x - NX(Hl.x), z - NX(Hl.z)) / NX(Hl.r); if (d < 1) h += Hl.h * (.5 + .5 * Math.cos(Math.PI * Math.max(0, d - Hl.flat) / (1 - Hl.flat))); }   // rounded hills (cosine bell)
+  const vf = lerp(TER.valleyStart, TER.valleyEnd, rs);                                       // valley floor descends toward the lake
+  h = lerp(Math.min(h, vf + Math.max(0, h - vf) * .1), h, smooth(RH + 1, RH + TER.valleyWidth, rd));
+  const fk = 1 - smooth(4, 9, Math.hypot(x - FORD.cx, z - FORD.cz)), RHf = RH + LAY.ford.widen * fk;   // wider & shallower at the ford
+  h = lerp(lerp(TER.riverBed, TER.fordBed, fk), h, smooth(RHf - 1.6, RHf + 2.2 + LAY.ford.bankWiden * fk, rd));   // channel with sloped banks (gentle, walkable at the ford)
+  const ld = lakeEdgeDist(x, z);
+  h = lerp(Math.min(h, TER.lakeShore), h, smooth(0, TER.basinWidth, ld));                  // basin around the lake
+  h = lerp(TER.lakeBed, h, smooth(-5, 1.5, ld));
+  { const R = reedInfo(x, z);                                                              // shallow reed shelf on the meadow side of the lake
+    if (R.m > 0 && R.din > -4) { const shelf = WL - lerp(REED.depth[0], REED.depth[1], clamp(R.din / R.W, 0, 1)) + Math.max(0, -R.din) * .45;
+      h = lerp(h, R.din >= 0 ? lerp(shelf, h, smooth(R.W - .5, R.W + 2.5, R.din)) : Math.min(h, shelf), R.m); } }
+  const dv = Math.hypot(x - VX, z - VZ), th = VIL.terrace - (z - VZ) * VIL.tilt;           // village terrace, tilted toward the river
+  h = lerp(th, h, smooth(VIL.r, VIL.r + TER.terraceBlend, dv));
+  h += ringOffset(x, z);                                                                   // rampart + ditch dug into the heightmap
+  return clamp(h, 0, TER.maxHeight);
+}
+function buildHeightmap() {
+  rasterLine(RIVER, RH + TER.valleyWidth + 2, (k, d, s, t) => { if (d < TRD[k]) { TRD[k] = d; TRS[k] = (s + t) / (RIVER.length - 1); } });
+  for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) { const k = j * TV + i; TH[k] = rawHeight(vx(i), vx(j), TRD[k], TRD[k] > 900 ? .5 : TRS[k]); }
+  for (const P of PADS) {   // flatten exactly under each house and the garden
+    const pad = heightAt(P.x, P.z) + (P.raise || 0), R = Math.hypot(P.hw, P.hd) + 3;
+    for (let j = 0; j < TV; j++) { const z = vx(j); if (Math.abs(z - P.z) > R) continue;
+      for (let i = 0; i < TV; i++) { const x = vx(i); if (Math.abs(x - P.x) > R) continue;
+        const [lx, lz] = toLocal(x, z, P.x, P.z, P.rot), out = Math.hypot(Math.max(0, Math.abs(lx) - P.hw), Math.max(0, Math.abs(lz) - P.hd));
+        const k = j * TV + i; TH[k] = lerp(TH[k], pad, 1 - smooth(0, 2.2, out)); } } }
+}
+
+/* =====================================================================
+   GENERIC GRID A* (used for the hero and for planning the paths)
+   ===================================================================== */
+class MinHeap {
+  constructor() { this.k = []; this.f = []; }
+  get size() { return this.k.length; }
+  push(k, f) { const K = this.k, F = this.f; K.push(k); F.push(f); let i = K.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (F[p] <= F[i]) break; [K[p], K[i]] = [K[i], K[p]]; [F[p], F[i]] = [F[i], F[p]]; i = p; } }
+  pop() { const K = this.k, F = this.f, top = K[0], lk = K.pop(), lf = F.pop();
+    if (K.length) { K[0] = lk; F[0] = lf; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < K.length && F[l] < F[m]) m = l; if (r < K.length && F[r] < F[m]) m = r; if (m === i) break; [K[m], K[i]] = [K[i], K[m]]; [F[m], F[i]] = [F[i], F[m]]; i = m; } }
+    return top; }
+}
+const astarBuffers = new Map();
+function gridAStar(n, start, goal, neighbors, heuristic, maxIter = n * n) {
+  let B = astarBuffers.get(n); if (!B) astarBuffers.set(n, B = { g: new Float32Array(n * n), from: new Int32Array(n * n), seen: new Uint32Array(n * n), closed: new Uint32Array(n * n), stamp: 0 });
+  const st = ++B.stamp, open = new MinHeap();
+  B.seen[start] = st; B.g[start] = 0; B.from[start] = -1; open.push(start, heuristic(start));
+  let iter = 0;
+  while (open.size && iter++ < maxIter) {
+    const cur = open.pop(); if (B.closed[cur] === st) continue; B.closed[cur] = st;
+    if (cur === goal) { const out = []; for (let k = goal; k !== -1; k = B.from[k]) out.push(k); return out.reverse(); }
+    neighbors(cur, (nk, cost) => { if (B.closed[nk] === st) return; const g = B.g[cur] + cost;
+      if (B.seen[nk] !== st || g < B.g[nk]) { B.seen[nk] = st; B.g[nk] = g; B.from[nk] = cur; open.push(nk, g + heuristic(nk)); } });
+  }
+  return null;
+}
+
+/* =====================================================================
+   PATHS — planned over the terrain with a slope-aware A*: steep grades
+   are forbidden, so paths wind around slopes and climb in serpentines.
+   ===================================================================== */
+const PATHS = [];
+function planPaths() {
+  const n = Math.round(W.size / W.pathGridCell), pc = W.size / n, cc = i => -HALF + (i + .5) * pc;
+  const PH = new Float32Array(n * n), bad = new Uint8Array(n * n), used = new Uint8Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = cc(i), z = cc(j), k = j * n + i; PH[k] = heightAt(x, z);
+    if (PH[k] < WL + .6 || i === 0 || j === 0 || i === n - 1 || j === n - 1) bad[k] = 1;
+    for (const h of HOUSES) { const [lx, lz] = toLocal(x, z, h.x, h.z, h.ry); if (Math.abs(lx) < h.w / 2 + 1.2 && Math.abs(lz) < h.d / 2 + 1.2) bad[k] = 1; }
+    for (const r of COURT_RECTS) { const [lx, lz] = toLocal(x, z, r.x, r.z, r.rot); if (Math.abs(lx) < r.hw + 1 && Math.abs(lz) < r.hd + 1) bad[k] = 1; }
+    { const [lx, lz] = toLocal(x, z, GARDEN.x, GARDEN.z, GARDEN.rot); if (Math.abs(lx) < GARDEN.w / 2 + 1 && Math.abs(lz) < GARDEN.d / 2 + 1) bad[k] = 1; }
+    { const s = ringInfo(x, z).s; if (s > -3.4 && s < 5) bad[k] = 1; } }   // rampart & ditch: paths only pass through the gates
+  const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1], [2, 1], [1, 2], [-1, 2], [-2, 1], [-2, -1], [-1, -2], [1, -2], [2, -1]].map(([a, b]) => [a, b, Math.hypot(a, b)]);
+  const cellOfP = v => clamp(Math.floor((v + HALF) / pc), 0, n - 1);
+  const nearestOK = (i, j) => { for (let r = 0; r < 12; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < n && b < n && !bad[b * n + a]) return b * n + a; } return j * n + i; };
+  const plan = (A, B, maxGrade) => {
+    const s = nearestOK(cellOfP(A.x), cellOfP(A.z)), g = nearestOK(cellOfP(B.x), cellOfP(B.z)), gi = g % n, gj = Math.floor(g / n);
+    const raw = gridAStar(n, s, g, (k, push) => { const i = k % n, j = Math.floor(k / n);
+      for (const [di, dj, len] of dirs) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= n || b >= n) continue; const nk = b * n + a; if (bad[nk]) continue;
+        if (len > 1.5 && bad[(j + Math.round(dj / 2)) * n + (i + Math.round(di / 2))]) continue;
+        const grade = Math.abs(PH[nk] - PH[k]) / (len * pc); if (grade > maxGrade) continue;
+        push(nk, len * (1 + LAY.pathGradeCost * grade * grade) * (used[nk] ? LAY.pathReuse : 1)); } },
+      k => Math.hypot(k % n - gi, Math.floor(k / n) - gj) * LAY.pathReuse);
+    if (!raw) return null;
+    let pts = raw.map(k => ({ x: cc(k % n), z: cc(Math.floor(k / n)) })); pts[0] = { ...A }; pts[pts.length - 1] = { ...B };
+    for (const k of raw) used[k] = 1;
+    for (let it = 0; it < 3; it++) { const o = [pts[0]]; for (let q = 0; q < pts.length - 1; q++) { const a = pts[q], b = pts[q + 1];   // Chaikin smoothing
+      o.push({ x: a.x * .75 + b.x * .25, z: a.z * .75 + b.z * .25 }, { x: a.x * .25 + b.x * .75, z: a.z * .25 + b.z * .75 }); } o.push(pts[pts.length - 1]); pts = o; }
+    return pts;
+  };
+  const resolve = (tok, prev) => {
+    if (tok === 'VILLAGE') return [{ p: { x: VX, z: VZ } }];
+    if (tok === 'GATE_A' || tok === 'GATE_B') { const g = GATES[tok === 'GATE_A' ? 0 : 1];   // straight through the tower and over the causeway
+      return prev === 'VILLAGE' ? [{ p: g.inner, cross: true }, { p: g.outer }] : [{ p: g.outer, cross: true }, { p: g.inner }]; }
+    if (tok === 'BRIDGE' || tok === 'FORD') { const X = tok === 'BRIDGE' ? BRIDGE : FORD; return [{ p: X.near, cross: true }, { p: X.far }]; }
+    return [{ p: { x: NX(tok[0]), z: NX(tok[1]) } }];
+  };
+  for (const route of LAY.routes) {
+    const items = route.flatMap((tok, i) => resolve(tok, route[i - 1]));
+    for (let q = 0; q < items.length - 1; q++) { const A = items[q].p, B = items[q + 1].p;
+      if (items[q].cross) { PATHS.push({ pts: [A, B], cross: true }); continue; }
+      const pts = plan(A, B, LAY.pathMaxGrade) || plan(A, B, LAY.pathMaxGrade * 2) || [A, B];
+      PATHS.push({ pts, cross: false }); }
+  }
+  // sample + smooth each path's centreline height, then cut & fill the terrain under it
+  for (const P of PATHS) { if (P.cross) continue;
+    let hs = P.pts.map(p => heightAt(p.x, p.z));
+    for (let it = 0; it < 6; it++) hs = hs.map((h, q) => q === 0 || q === hs.length - 1 ? h : (hs[q - 1] + h * 2 + hs[q + 1]) / 4);
+    P.hs = hs; }
+  const R = LAY.pathHalfWidth;
+  for (const P of PATHS) if (P.cross) rasterLine(P.pts, R + 1.6, (k, d) => { if (TH[k] > WL + .2) TPM[k] = Math.max(TPM[k], 1 - smooth(R * .8, R + 1.6, d)); });   // colour the dry approaches of crossings
+  for (const P of PATHS) { if (P.cross) continue;
+    rasterLine(P.pts, R + 4, (k, d, s, t) => { const m = 1 - smooth(R * .8, R + 3.8, d), target = lerp(P.hs[s], P.hs[s + 1], t) - .12;
+      const rs = ringInfo(vx(k % TV), vx(Math.floor(k / TV))).s, keep = 1 - smooth(-5.5, -3.6, rs) * (1 - smooth(5, 7, rs));   // never flatten the rampart/ditch
+      TH[k] = lerp(TH[k], target, m * .9 * keep); TCUT[k] = Math.max(TCUT[k], m * keep); const pm = 1 - smooth(R * .8, R + 1.6, d); if (pm > TPM[k]) TPM[k] = pm; }); }   // wide blend for the banks, narrow strip for the colour
+}
+
+/* =====================================================================
+   SHORELINES — one fixed rule for every shore (river, lake, ford), by DISTANCE to the water edge:
+   water | wet dark mud (0–0.5) | muddy bank (0.5–1.5) | damp green (1.5–3) | grass.
+   A signed distance field (+ on land) is traced from the faceted surface at the water level
+   (marching squares), blurred, and stored in a DataTexture that the terrain shader samples per
+   pixel. Cells near the edge are rebuilt 4×4 finer with heights that follow the smooth field, so
+   the water plane meets the terrain along a smooth curve instead of triangle steps.
+   ===================================================================== */
+const SHO = TER.shore, SNN = Math.round(W.size / SHO.res) + 1, SDF = new Float32Array(SNN * SNN), SREED = new Float32Array(SNN * SNN);
+const sAt = i => -HALF + i * SHO.res;
+function sampleSDF(x, z) { const fx = clamp((x + HALF) / SHO.res, 0, SNN - 1.0001), fz = clamp((z + HALF) / SHO.res, 0, SNN - 1.0001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, a = j * SNN + i;
+  return lerp(lerp(SDF[a], SDF[a + 1], u), lerp(SDF[a + SNN], SDF[a + SNN + 1], u), v); }
+function sampleS(arr, x, z) { const fx = clamp((x + HALF) / SHO.res, 0, SNN - 1.0001), fz = clamp((z + HALF) / SHO.res, 0, SNN - 1.0001), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, a = j * SNN + i;
+  return lerp(lerp(arr[a], arr[a + 1], u), lerp(arr[a + SNN], arr[a + SNN + 1], u), v); }
+// CPU mirror of the shore shader's value noise (float32 emulated), so vegetation follows the same bank ↔ green border
+const f32 = Math.fround, F45 = f32(45.32), FHA = f32(123.34), FHB = f32(456.21);
+function shH(x, y) { let px = f32(f32(x) * FHA); px = f32(px - Math.floor(px)); let py = f32(f32(y) * FHB); py = f32(py - Math.floor(py));
+  const dt = f32(f32(px * f32(px + F45)) + f32(py * f32(py + F45))); px = f32(px + dt); py = f32(py + dt); const r = f32(px * py); return r - Math.floor(r); }
+function shN(x, y) { const i = Math.floor(x), j = Math.floor(y); let u = x - i, v = y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+  return lerp(lerp(shH(i, j), shH(i + 1, j), u), lerp(shH(i, j + 1), shH(i + 1, j + 1), u), v); }
+function bankEdge(x, z) {   // same maths as shoreShader: t = 0 bare brown bank … 1 green; be = border distance, w = blend half-width
+  const S = SHO, E = S.edge, d = sampleSDF(x, z), n2 = (s, o) => shN(x * s + o, z * s + o);
+  const m = 1 + S.widthNoise * (n2(S.noiseScale, 3.7) * 2 - 1), b1 = S.zones[0] * m * (1 + S.reedMudBoost * sampleS(SREED, x, z)), b2 = Math.max(S.zones[1] * m, b1 + .7), bw = S.blend;
+  const qx = x + (n2(E.warpScale, 21) * 2 - 1) * E.warp, qz = z + (n2(E.warpScale, 47) * 2 - 1) * E.warp, nq = (s, o) => shN(qx * s + o, qz * s + o);
+  const med = clamp(((nq(E.medScale, 5) * .65 + nq(+(E.medScale * 2.06).toFixed(4), 9) * .35) * 2 - 1) * 1.5, -1, 1) * E.medAmp;
+  const fin = clamp((nq(E.fineScale, 13) * 2 - 1) * 1.4, -1, 1) * E.fineAmp;
+  const ws = smooth(.35, .65, n2(E.widthScale, 31)), w = lerp(E.halfWidth[0], E.halfWidth[1], ws), be = Math.max(b2 + med + fin, b1 + bw + .1 + w);
+  const band = (1 - smooth(w, w + E.patchReach, Math.abs(d - be))) * smooth(b1 + bw, b1 + bw + .3, d);
+  const gp = smooth(E.patchThr[0], E.patchThr[1], nq(E.patchScale, 61)) * band, mp = smooth(E.patchThr[0], E.patchThr[1], nq(E.patchScale, 83)) * band;
+  return { d, b1, be, w, t: Math.min(Math.max(smooth(be - w, be + w, d), gp), 1 - mp) };
+}
+let shoreTex = null;
+function computeShore() {
+  const N = SNN, H = new Float32Array(N * N), R = SHO.range[1] + 1, rc = Math.ceil(R / SHO.res);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = coarseHeightAt(sAt(i), sAt(j)) - WL;
+  SDF.fill(R);
+  const seg = (ax, az, bx, bz) => {   // unsigned distance from every nearby sample to one contour segment
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) + HALF) / SHO.res) - rc), i1 = Math.min(N - 1, Math.ceil((Math.max(ax, bx) + HALF) / SHO.res) + rc);
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz) + HALF) / SHO.res) - rc), j1 = Math.min(N - 1, Math.ceil((Math.max(az, bz) + HALF) / SHO.res) + rc);
+    const sx = bx - ax, sz = bz - az, l2 = sx * sx + sz * sz || 1e-9;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = sAt(i), z = sAt(j), t = clamp(((x - ax) * sx + (z - az) * sz) / l2, 0, 1), d = Math.hypot(x - ax - sx * t, z - az - sz * t), k = j * N + i;
+      if (d < SDF[k]) SDF[k] = d; } };
+  for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {   // marching squares on the water level
+    const k = j * N + i, c = [H[k], H[k + 1], H[k + N + 1], H[k + N]], px = [sAt(i), sAt(i + 1), sAt(i + 1), sAt(i)], pz = [sAt(j), sAt(j), sAt(j + 1), sAt(j + 1)], p = [];
+    for (let e = 0; e < 4; e++) { const a = c[e], b = c[(e + 1) % 4]; if ((a < 0) !== (b < 0)) { const t = a / (a - b); p.push(lerp(px[e], px[(e + 1) % 4], t), lerp(pz[e], pz[(e + 1) % 4], t)); } }
+    if (p.length >= 4) seg(p[0], p[1], p[2], p[3]); if (p.length === 8) seg(p[4], p[5], p[6], p[7]); }
+  for (let k = 0; k < N * N; k++) if (H[k] < 0) SDF[k] = -SDF[k];
+  const tmp = new Float32Array(N * N), K = [1, 4, 6, 4, 1];   // slight blur → smooth shoreline curves
+  for (let pass = 0; pass < SHO.blur; pass++) {
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let s = 0; for (let q = -2; q <= 2; q++) s += K[q + 2] * SDF[j * N + clamp(i + q, 0, N - 1)]; tmp[j * N + i] = s / 16; }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let s = 0; for (let q = -2; q <= 2; q++) s += K[q + 2] * tmp[clamp(j + q, 0, N - 1) * N + i]; SDF[j * N + i] = s / 16; } }
+  const data = new Uint8Array(N * N * 4), [d0, d1] = SHO.range;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const k = j * N + i, x = sAt(i), z = sAt(j), Rd = reedInfo(x, z);
+    SREED[k] = Rd.m * (1 - smooth(Rd.W - 1.5, Rd.W + 1.5, Rd.din)) * smooth(-4, -2.5, Rd.din);   // reed shallows (and their bank)
+    data[k * 4] = Math.round(clamp((SDF[k] - d0) / (d1 - d0), 0, 1) * 255); data[k * 4 + 1] = Math.round(SREED[k] * 255);
+    data[k * 4 + 2] = Math.round(clamp(sampleV(TPM, x, z), 0, 1) * 255); data[k * 4 + 3] = 255; }
+  shoreTex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat); shoreTex.magFilter = shoreTex.minFilter = THREE.LinearFilter; shoreTex.needsUpdate = true;
+  // finer shore cells: heights follow the smooth field (h = WL + distance × local slope) right at the edge, blending back to the
+  // coarse surface away from it and to exactly zero change on every vertex that touches a normal cell (no cracks)
+  for (let j = 0; j < TN; j++) for (let i = 0; i < TN; i++)
+    if (Math.min(Math.abs(sampleSDF(vx(i), vx(j))), Math.abs(sampleSDF(vx(i + 1), vx(j))), Math.abs(sampleSDF(vx(i), vx(j + 1))), Math.abs(sampleSDF(vx(i + 1), vx(j + 1)))) < SHO.band) shoreCell[j * TN + i] = 1;
+  const SW = new Float32Array(TV * TV), done = new Uint8Array(FV * FV);
+  for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) { let all = true;
+    for (const [di, dj] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) { const ci = i + di, cj = j + dj; if (ci < 0 || cj < 0 || ci >= TN || cj >= TN || !shoreCell[cj * TN + ci]) { all = false; break; } }
+    SW[j * TV + i] = all ? 1 : 0; }
+  const ch = coarseHeightAt;
+  for (let j = 0; j < TN; j++) for (let i = 0; i < TN; i++) { if (!shoreCell[j * TN + i]) continue;
+    for (let sj = 0; sj <= SR; sj++) for (let si = 0; si <= SR; si++) { const fi = i * SR + si, fj = j * SR + sj, k = fj * FV + fi; if (done[k]) continue; done[k] = 1;
+      const x = -HALF + fi * FC, z = -HALF + fj * FC, d = sampleSDF(x, z);
+      const g = clamp(Math.hypot(ch(x + 1.5, z) - ch(x - 1.5, z), ch(x, z + 1.5) - ch(x, z - 1.5)) / 3, .06, 1.2);
+      FH[k] = lerp(ch(x, z), WL + d * g, sampleV(SW, x, z) * (1 - smooth(SHO.flatten[0], SHO.flatten[1], Math.abs(d)))); } }
+}
+function shoreShader(sh) {   // per-pixel shore zones from the distance texture (smoothstep blends; very low-frequency width noise ±20%)
+  const S = SHO, E = SHO.edge, f = v => v.toFixed(4), [d0, d1] = S.range;
+  Object.assign(sh.uniforms, { uShore: { value: shoreTex }, uFord: { value: new THREE.Vector2(FORD.cx, FORD.cz) },
+    uZMud: { value: C.mudWet }, uZBank: { value: C.bank }, uZDamp: { value: C.damp }, uOlive: { value: C.bankOlive }, uBedL: { value: C.bedLight }, uBedD: { value: C.bedDark },
+    uGravel: { value: C.gravel }, uShelf: { value: C.shelfBed }, uPebble: { value: C.pebble } });
+  sh.vertexShader = 'varying vec3 vShoreW;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    vShoreW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+  sh.fragmentShader = `uniform sampler2D uShore;
+uniform vec2 uFord;
+uniform vec3 uZMud, uZBank, uZDamp, uOlive, uBedL, uBedD, uGravel, uShelf, uPebble;
+varying vec3 vShoreW;
+float shH(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float shN(vec2 p) { vec2 i = floor(p), q = fract(p); q = q * q * (3. - 2. * q);
+  return mix(mix(shH(i), shH(i + vec2(1., 0.)), q.x), mix(shH(i + vec2(0., 1.)), shH(i + vec2(1., 1.)), q.x), q.y); }
+` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  { vec4 S = texture2D(uShore, ((vShoreW.xz + ${f(HALF)}) / ${f(S.res)} + .5) / ${f(SNN)});
+    float d = S.r * ${f(d1 - d0)} + ${f(d0)}, reed = S.g, pm = S.b;
+    if (d < ${f(d1 - .3)}) {
+      float m = 1. + ${f(S.widthNoise)} * (shN(vShoreW.xz * ${f(S.noiseScale)} + 3.7) * 2. - 1.);            // zone widths vary ±20%, order never changes
+      float b1 = ${f(S.zones[0])} * m * (1. + ${f(S.reedMudBoost)} * reed), b2 = max(${f(S.zones[1])} * m, b1 + .7), bw = ${f(S.blend)};
+      // brown bank ↔ green border: domain-warped offset at two scales, varying blend width, patches + olive tone inside the transition only
+      vec2 p = vShoreW.xz, q = p + (vec2(shN(p * ${f(E.warpScale)} + 21.), shN(p * ${f(E.warpScale)} + 47.)) * 2. - 1.) * ${f(E.warp)};
+      float med = clamp(((shN(q * ${f(E.medScale)} + 5.) * .65 + shN(q * ${f(E.medScale * 2.06)} + 9.) * .35) * 2. - 1.) * 1.5, -1., 1.) * ${f(E.medAmp)};   // bays & tongues
+      float fin = clamp((shN(q * ${f(E.fineScale)} + 13.) * 2. - 1.) * 1.4, -1., 1.) * ${f(E.fineAmp)};                                                 // ragged edge
+      float ws = smoothstep(.35, .65, shN(p * ${f(E.widthScale)} + 31.)), w = mix(${f(E.halfWidth[0])}, ${f(E.halfWidth[1])}, ws);                      // crisp ↔ soft
+      float be = max(b2 + med + fin, b1 + bw + .1 + w), b3 = max(${f(S.zones[2])} * m, be + w + .5);
+      float lum = 1. + (shN(vShoreW.xz * .09 + 17.) - .5) * .08;
+      vec3 c = diffuseColor.rgb;
+      c = mix(c, uZDamp * lum, (1. - smoothstep(b3 - bw, b3 + bw, d)) * (1. - .6 * pm));   // damp dark green (paths show through a little)
+      float t = smoothstep(be - w, be + w, d), band = (1. - smoothstep(w, w + ${f(E.patchReach)}, abs(d - be))) * smoothstep(b1 + bw, b1 + bw + .3, d);
+      t = max(t, smoothstep(${f(E.patchThr[0])}, ${f(E.patchThr[1])}, shN(q * ${f(E.patchScale)} + 61.)) * band);         // grass patches reaching into the mud
+      t = min(t, 1. - smoothstep(${f(E.patchThr[0])}, ${f(E.patchThr[1])}, shN(q * ${f(E.patchScale)} + 83.)) * band);    // bare-mud patches reaching into the grass
+      c = mix(mix(uZBank * lum, c, t), uOlive * lum, ws * 4. * t * (1. - t) * ${f(E.olive)});                          // muddy brown bank, olive-brown where soft
+      c = mix(c, uZMud * lum, 1. - smoothstep(b1 - bw, b1 + bw, d));                      // wet dark mud at the waterline (unchanged)
+      float fk = 1. - smoothstep(4., 10., distance(vShoreW.xz, uFord));
+      vec3 bed = mix(uBedL, uBedD, clamp((${f(WL)} - vShoreW.y) / 1.4, 0., 1.) * (1. - fk * .8));   // gravel bed, light & pebbly at the ford
+      bed = mix(bed, uGravel, fk * .45);
+      float peb = smoothstep(.62, .78, shN(vShoreW.xz * 4.5)) * smoothstep(.35, .65, shN(vShoreW.xz * .8 + 5.));
+      bed = mix(bed, mix(uShelf, uPebble, peb * .55) * lum, reed);                               // muddy, pebbly bottom of the reed shallows
+      c = mix(c, bed, 1. - smoothstep(-.75, -.25, d));
+      diffuseColor.rgb = c; } }`);
+}
+
+/* =====================================================================
+   TERRAIN MESH — chunked, faceted, coloured by height & slope
+   ===================================================================== */
+const terrainChunks = [];
+/* Terrain colour = smoothly weighted material layers per VERTEX (no per-face noise):
+   grass, meadow, drier upland, forest floor, village dirt, path, earthworks, bare dirt and
+   rock on slopes (sandstone only in the rock town), damp bank, wet mud, river bed.
+   Only low-frequency noise: ±4.5% brightness and slightly wavy borders. */
+const VCOL = new Float32Array(TV * TV * 3);
+function computeTerrainColors() {
+  const c = new THREE.Color(), rock = new THREE.Color(), bed = new THREE.Color();
+  for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) {
+    const k = j * TV + i, x = vx(i), z = vx(j), h = TH[k];
+    const n1 = fbm(x * .045 + 7, z * .045, 3), wob = vnoise(x * .22 + 3, z * .22 - 5) - .5;
+    const slope = Math.hypot(TH[k + (i < TN ? 1 : 0)] - TH[k - (i > 0 ? 1 : 0)], TH[k + (j < TN ? TV : 0)] - TH[k - (j > 0 ? TV : 0)]) / (2 * TC) + wob * .08;
+    const town = 1 - smooth(TOWN.r + 3, TOWN.r + 9, Math.hypot(x - TOWN.x, z - TOWN.z));
+    const ri = ringInfo(x, z), earthworks = smooth(-4.4, -3.4, ri.s) * (1 - smooth(4.6, 5.6, ri.s));
+    c.copy(C.grass).lerp(C.meadow, smooth(.52, .68, n1) * (1 - TFM[k]) * .7);                         // grass ↔ meadow highlights
+    c.lerp(C.dry, smooth(TER.dryHeight, TER.dryHeight + 5, h + wob * 2) * .7);                         // drier, yellower upland
+    c.lerp(C.forestFloor, smooth(.15, .55, TFM[k] + wob * .15));                                       // olive forest floor at forest edges
+    const dv = Math.hypot(x - VX, z - VZ);
+    c.lerp(C.dirt, (1 - smooth(VIL.r * .5, VIL.r * .72, dv)) * smooth(.42, .62, fbm(x * .16, z * .16, 2)) * .55);   // trampled village ground
+    { const [gx, gz] = toLocal(x, z, GARDEN.x, GARDEN.z, GARDEN.rot), e = Math.min(GARDEN.w / 2 - Math.abs(gx), GARDEN.d / 2 - Math.abs(gz)); c.lerp(C.mud, smooth(-.3, .6, e) * .9); }   // tilled garden soil
+    c.lerp(C.path, smooth(.08, .75, TPM[k] + wob * .12));                                              // paths fade softly into the grass
+    if (earthworks > 0) { const rp = ringProfile(ri.s);
+      c.lerp(C.grassShade, smooth(.4, 1.0, ri.s) * (1 - smooth(4, 4.8, ri.s)) * .7 * earthworks);      // grassy ditch sides
+      c.lerp(C.mud, smooth(-.55, -1.0, rp) * earthworks);                                               // muddy ditch bottom
+      c.lerp(C.path, (1 - smooth(1.1, 1.7, ri.lat)) * earthworks * .9); }                              // causeways & gate passages
+    rock.copy(C.greyA).lerp(C.greyC, smooth(.4, .6, n1)).lerp(C.ssB, town);                            // grey rock, sandstone only in the rock town
+    c.lerp(C.dirt, smooth(.42, .62, slope) * (1 - earthworks));                                        // grass → bare dirt/gravel → rock on steep slopes
+    c.lerp(rock, smooth(.62, .86, slope) * (1 - earthworks) * (1 - smooth(.04, .25, TCUT[k])) * smooth(RH + 3, RH + 7, TRD[k]));   // path cuttings & river banks stay earthy
+    c.lerp(rock, smooth(TER.rockyHeight, TER.rockyHeight + 2, h + wob * 2) * smooth(.5, .62, fbm(x * .09, z * .09, 2)));   // rocky patches on ridge tops
+    // the shore zones (wet mud, muddy bank, damp green) are drawn per pixel by shoreShader from the distance field
+    if (h < WL) { const fk = 1 - smooth(4, 10, Math.hypot(x - FORD.cx, z - FORD.cz));                 // gravel bed (light & pebbly at the ford)
+      bed.copy(C.bedLight).lerp(C.bedDark, clamp((WL - h) / 1.4, 0, 1) * (1 - fk * .8)).lerp(C.gravel, fk * .45); c.lerp(bed, smooth(WL - .05, WL - .4, h)); }
+    const b = 1 + (fbm(x * .03 + 90, z * .03, 2) - .5) * .09;
+    VCOL[k * 3] = c.r * b; VCOL[k * 3 + 1] = c.g * b; VCOL[k * 3 + 2] = c.b * b;
+  }
+}
+function vcolAt(x, z, out) {   // bilinear terrain vertex colour (for the finer shore cells)
+  const fx = clamp((x + HALF) / TC, 0, TN - 1e-4), fz = clamp((z + HALF) / TC, 0, TN - 1e-4), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, a = j * TV + i;
+  for (let c = 0; c < 3; c++) out[c] = lerp(lerp(VCOL[a * 3 + c], VCOL[(a + 1) * 3 + c], u), lerp(VCOL[(a + TV) * 3 + c], VCOL[(a + TV + 1) * 3 + c], u), v);
+}
+const matTerrain = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+matTerrain.onBeforeCompile = sh => { shoreShader(sh); injectCloudShadow(sh); };
+function buildTerrain() {
+  const cpc = Math.round(CS / TC), fc = [0, 0, 0];
+  for (let cz = 0; cz < NCH; cz++) for (let cx = 0; cx < NCH; cx++) {
+    let nCoarse = 0, nFine = 0;
+    for (let j = cz * cpc; j < (cz + 1) * cpc; j++) for (let i = cx * cpc; i < (cx + 1) * cpc; i++) { if (rockCell[j * TN + i]) continue; if (shoreCell[j * TN + i]) nFine++; else nCoarse++; }
+    const pos = new Float32Array((nCoarse + nFine * SR * SR) * 18), col = new Float32Array(pos.length); let o = 0;
+    const tri = (...ks) => { for (const k of ks) { pos[o] = vx(k % TV); pos[o + 1] = TH[k]; pos[o + 2] = vx(Math.floor(k / TV)); col[o] = VCOL[k * 3]; col[o + 1] = VCOL[k * 3 + 1]; col[o + 2] = VCOL[k * 3 + 2]; o += 3; } };
+    const ftri = (...ks) => { for (const k of ks) { const x = -HALF + (k % FV) * FC, z = -HALF + Math.floor(k / FV) * FC; vcolAt(x, z, fc);
+      pos[o] = x; pos[o + 1] = FH[k]; pos[o + 2] = z; col[o] = fc[0]; col[o + 1] = fc[1]; col[o + 2] = fc[2]; o += 3; } };
+    for (let j = cz * cpc; j < (cz + 1) * cpc; j++) for (let i = cx * cpc; i < (cx + 1) * cpc; i++) { if (rockCell[j * TN + i]) continue;   // steep rock cells are replaced by detailed rock faces
+      if (shoreCell[j * TN + i]) { for (let sj = 0; sj < SR; sj++) for (let si = 0; si < SR; si++) {   // finer shore cells (same diagonal as the coarse grid)
+          const a = (j * SR + sj) * FV + i * SR + si, b = a + FV, c = b + 1, d = a + 1; ftri(a, b, d); ftri(b, c, d); } continue; }
+      const a = j * TV + i, b = a + TV, c = b + 1, d = a + 1; tri(a, b, d); tri(b, c, d); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos.slice(0, o), 3)); g.setAttribute('color', new THREE.BufferAttribute(col.slice(0, o), 3));
+    g.computeVertexNormals(); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, matTerrain); m.receiveShadow = true; m.castShadow = true; scene.add(m); terrainChunks.push(m);
+  }
+  buildSkirt();
+}
+/* =====================================================================
+   LARGE ROCK FACES — steep grey slopes are rebuilt as finer meshes (3×3 per cell), displaced as
+   irregularly assembled rock (Voronoi blocks & slabs, domain warp, rare ledges, bulges, gullies) +
+   small lateral jitter; smooth vertex colours (ledges, crevices, warm patches, moss) and a triplanar
+   procedural shader (grain, cracks, very faint irregular bands, lichen).
+   The displacement fades to zero at the patch border, so it joins the terrain without cracks.
+   ===================================================================== */
+const TCUT = new Float32Array(TV * TV);   // how much path cut & fill reshaped each vertex (those banks stay earth, not rock faces)
+const RW = new Float32Array(TV * TV), WV = new Float32Array(TV * TV), rockCell = new Uint8Array(TN * TN), rockChunks = [], ROCK_PLANTS = [];
+function computeRockFaces() {
+  const RF = LAY.rockFaces;
+  for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) { const k = j * TV + i, x = vx(i), z = vx(j), h = TH[k];
+    const slope = Math.hypot(TH[k + (i < TN ? 1 : 0)] - TH[k - (i > 0 ? 1 : 0)], TH[k + (j < TN ? TV : 0)] - TH[k - (j > 0 ? TV : 0)]) / (2 * TC);
+    const ri = ringInfo(x, z), ew = smooth(-4.4, -3.4, ri.s) * (1 - smooth(4.6, 5.6, ri.s));
+    RW[k] = smooth(RF.slope[0], RF.slope[1], slope) * (1 - ew) * (inRockTown(x, z, 6) ? 0 : 1) * smooth(WL + .4, WL + 1.4, h) * (1 - smooth(.05, .3, TPM[k]))
+      * (1 - smooth(.04, .25, TCUT[k])) * smooth(RH + 4, RH + 8, TRD[k]); }   // not on path cuttings or river banks
+  for (let j = 0; j < TN; j++) for (let i = 0; i < TN; i++) { const a = j * TV + i; if (!shoreCell[j * TN + i] && Math.max(RW[a], RW[a + 1], RW[a + TV], RW[a + TV + 1]) > .04) rockCell[j * TN + i] = 1; }
+  for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) { let all = true;   // weight is 0 on any vertex touching a non-rock cell → seamless border
+    for (const [di, dj] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) { const ci = i + di, cj = j + dj; if (ci < 0 || cj < 0 || ci >= TN || cj >= TN || !rockCell[cj * TN + ci]) { all = false; break; } }
+    WV[j * TV + i] = all ? RW[j * TV + i] : 0; }
+}
+/* Irregularly assembled rock: 3D Voronoi blocks in a domain-warped space (strongly varying sizes; each block protrudes,
+   recedes and is tilted on its own), smaller slabs in some regions, grooves between blocks, ridged multi-frequency noise,
+   and sparse features: a few short tilted ledges at random heights, big embedded bulges/slabs, diagonal or vertical
+   gullies and cracks. No periodic term anywhere, so there are no stair-like strata. */
+const h3 = (i, j, k, s) => hash2(i * 1619 + k * 31337 + s * 1013, j * 6971 + s * 7 + k * 3);
+function cell3(x, y, z, s) {   // 3D Voronoi → [F1, F2, cell id, feature point x, y, z]
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z); let f1 = 9, f2 = 9, id = 0, fx = 0, fy = 0, fz = 0;
+  for (let c = -1; c <= 1; c++) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+    const X = ix + a, Y = iy + b, Z = iz + c, px = X + h3(X, Y, Z, s), py = Y + h3(X, Y, Z, s + 1), pz = Z + h3(X, Y, Z, s + 2), d = (px - x) ** 2 + (py - y) ** 2 + (pz - z) ** 2;
+    if (d < f1) { f2 = f1; f1 = d; id = h3(X, Y, Z, s + 3); fx = px; fy = py; fz = pz; } else if (d < f2) f2 = d; }
+  return [Math.sqrt(f1), Math.sqrt(f2), id, fx, fy, fz];
+}
+let RFEAT = new Map(), _rockShade = .5;
+const FBK = 8, fbKey = (x, z) => Math.floor((z + HALF) / FBK) * 1000 + Math.floor((x + HALF) / FBK);
+function setupRockFeatures() {   // sparse ledges, bulges/slabs, gullies & cracks, bucketed by 8-unit squares
+  const RF = LAY.rockFaces, R = mulberry32(CONFIG.seed + 77), cells = []; for (let k = 0; k < TN * TN; k++) if (rockCell[k]) cells.push(k);
+  if (!cells.length) return;
+  const n = cells.length, rv = (a, b) => a + (b - a) * R(), ch = coarseHeightAt;
+  const add = (f, x, z, r) => { for (let bz = Math.floor((z - r + HALF) / FBK); bz <= Math.floor((z + r + HALF) / FBK); bz++) for (let bx = Math.floor((x - r + HALF) / FBK); bx <= Math.floor((x + r + HALF) / FBK); bx++) {
+    const key = bz * 1000 + bx; let l = RFEAT.get(key); if (!l) RFEAT.set(key, l = []); l.push(f); } };
+  const pt = () => { const c = cells[Math.floor(R() * n)]; return [vx(c % TN) + R() * TC, vx(Math.floor(c / TN)) + R() * TC]; };
+  for (let i = 0; i < Math.round(n * RF.ledges); i++) { const [x, z] = pt(), len = rv(...RF.ledgeLen), a = R() * 6.28;   // short ledges, random heights & tilts
+    add({ t: 0, x, z, y: ch(x, z) + rv(-.8, .8), len, H: rv(...RF.ledgeStep), k: rv(.5, .95), tilt: rv(-.28, .28), tx: Math.cos(a), tz: Math.sin(a) }, x, z, len * .5); }
+  for (let i = 0; i < Math.round(n * RF.bulges); i++) { const [x, z] = pt(), r = rv(...RF.bulgeR);                    // embedded boulders and slabs
+    add({ t: 1, x, z, y: ch(x, z) + rv(-.5, .5), r, amp: rv(...RF.bulgeAmp), slab: R() < .5, sy: rv(.45, 1.4) }, x, z, r * 1.4); }
+  const line = (len, w, dep) => { const [x, z] = pt(), y = ch(x, z), gx = ch(x + .5, z) - ch(x - .5, z), gz = ch(x, z + .5) - ch(x, z - .5), gl = Math.hypot(gx, gz) || 1;
+    const hx = -gx / gl, hz = -gz / gl, al = rv(-.9, .9), vl = Math.hypot(1, gl);                                        // vertical (down the face) or diagonal
+    let dx = hx / vl * Math.cos(al) - hz * Math.sin(al), dy = -gl / vl * Math.cos(al), dz = hz / vl * Math.cos(al) + hx * Math.sin(al); const dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
+    add({ t: 2, ax: x - dx * len / 2, ay: y - dy * len / 2, az: z - dz * len / 2, dx, dy, dz, len, w, dep }, x, z, len / 2 + w); };
+  for (let i = 0; i < Math.round(n * RF.gullies); i++) line(rv(3, 9), rv(.45, 1.0), rv(.4, .8));
+  for (let i = 0; i < Math.round(n * RF.cracks); i++) line(rv(1.5, 4.5), rv(.15, .3), rv(.22, .4));
+}
+function rockDisp(x, z, h) {
+  const RF = LAY.rockFaces, wa = RF.warp * 2;
+  const px = x + (fbm(x * .08 + 3, h * .08 + 1, 2) - .5) * wa, py = h + (fbm(z * .08 + 7, x * .08 - 4, 2) - .5) * wa, pz = z + (fbm(h * .08 - 2, z * .08 + 5, 2) - .5) * wa;   // domain warp
+  const s0 = RF.cells[0], B = cell3(px / s0, py / (s0 * .8), pz / s0, 11), k = Math.floor(B[2] * 1e6);                 // big blocks
+  let d = lerp(RF.protrude[0], RF.protrude[1], B[2]) + ((hash2(k, 1) - .5) * (px - B[3] * s0) + (hash2(k, 2) - .5) * (py - B[4] * s0 * .8) + (hash2(k, 3) - .5) * (pz - B[5] * s0)) * 2 * RF.tilt;
+  d -= RF.groove * (1 - smooth(0, .14, B[1] - B[0]));
+  _rockShade = B[2];
+  const sm = smooth(.45, .7, vnoise(x * .06 + 13, z * .06 + h * .05 - 4));                                              // smaller slabs in some regions
+  if (sm > 0) { const s1 = RF.cells[1], sy = lerp(.45, 1.6, hash2(k, 4)), Q = cell3(px / s1, py / (s1 * sy), pz / s1, 23), q = Math.floor(Q[2] * 1e6);
+    d += sm * RF.slabs * ((Q[2] - .5) * 1.6 + ((hash2(q, 1) - .5) * (px - Q[3] * s1) + (hash2(q, 2) - .5) * (pz - Q[5] * s1)) * .8 - .6 * (1 - smooth(0, .12, Q[1] - Q[0])));
+    _rockShade = lerp(B[2], Q[2], sm * .6); }
+  d += ((1 - Math.abs(2 * fbm(x * .5 + 7, z * .5 + h * .3, 3) - 1)) - .5) * RF.ridged + (fbm(x * 1.7 + 2, z * 1.7 + h * .9, 2) - .5) * .12;
+  const list = RFEAT.get(fbKey(x, z));
+  if (list) for (const F of list) {
+    if (F.t === 0) { const m = 1 - smooth(F.len * .3, F.len * .5, Math.hypot(x - F.x, z - F.z)); if (m <= 0) continue;   // one ledge: flat bench + riser
+      const fr = (h - F.y - F.tilt * ((x - F.x) * F.tx + (z - F.z) * F.tz)) / F.H; if (fr > 0 && fr < 1) d += (smooth(.55, 1, fr) - fr) * F.H * F.k * m; }
+    else if (F.t === 1) { const q = Math.hypot(x - F.x, (h - F.y) / F.sy, z - F.z) / F.r; if (q < 1) d += F.amp * (F.slab ? 1 - smooth(.6, 1, q) : (1 - q * q) ** 2); }
+    else { const rx = x - F.ax, ry = h - F.ay, rz = z - F.az, t = clamp(rx * F.dx + ry * F.dy + rz * F.dz, 0, F.len), dist = Math.hypot(rx - F.dx * t, ry - F.dy * t, rz - F.dz * t);
+      if (dist < F.w) d -= F.dep * (1 - smooth(0, F.w, dist)) * smooth(0, F.len * .15, t) * (1 - smooth(F.len * .85, F.len, t)); }
+  }
+  return d;
+}
+const rockY = (x, z) => { const w = sampleV(WV, x, z), h = heightAt(x, z); return w > 0 ? h + rockDisp(x, z, h) * w : h; };
+const rockNormalY = (x, z) => { const e = .22, gx = (rockY(x + e, z) - rockY(x - e, z)) / (2 * e), gz = (rockY(x, z + e) - rockY(x, z - e)) / (2 * e); return 1 / Math.hypot(gx, 1, gz); };
+const _tc = new THREE.Color();
+function rockVertex(x, z, out) {   // → [x, y, z, w] and colour in `out`
+  const w = sampleV(WV, x, z), y = rockY(x, z), shade = _rockShade, J = LAY.rockFaces.jitter * w;
+  const e = .22, y1 = rockY(x + e, z), y0 = rockY(x - e, z), y3 = rockY(x, z + e), y2 = rockY(x, z - e), ny = 1 / Math.hypot((y1 - y0) / (2 * e), 1, (y3 - y2) / (2 * e)), conc = (y0 + y1 + y2 + y3) / 4 - y;
+  out.copy(C.greyA).lerp(C.rkB, vnoise(x * .3 + 4, z * .3)).lerp(C.rkWarm, smooth(.55, .7, fbm(x * .06 + 20, z * .06, 2)) * .7);   // greys + warmer patches
+  out.multiplyScalar(1 + (shade - .5) * .14);                                                                       // each block a slightly different tone
+  out.lerp(C.greyC, smooth(.72, .93, ny) * .65);                                                                   // lighter ledge tops
+  out.lerp(C.moss, smooth(.86, .97, ny) * smooth(.42, .58, vnoise(x * .22 + 7, z * .22)) * .9);                    // moss on flatter ledges
+  out.lerp(C.rkDark, smooth(.55, .2, ny) * .45).lerp(C.rkDark, smooth(.04, .22, conc) * .7);                      // risers, crevices, ledge undersides
+  _tc.setRGB(sampleV(VCOLR, x, z), sampleV(VCOLG, x, z), sampleV(VCOLB, x, z)); out.copy(_tc.lerp(out, smooth(0, .35, w)));   // blend into the surrounding ground
+  return [x + (vnoise(x * .9 + 5, z * .9) - .5) * J, y, z + (vnoise(x * .9, z * .9 + 9) - .5) * J, w];
+}
+let VCOLR, VCOLG, VCOLB;
+function buildRockFaces() {
+  setupRockFeatures();
+  VCOLR = new Float32Array(TV * TV); VCOLG = new Float32Array(TV * TV); VCOLB = new Float32Array(TV * TV);
+  for (let k = 0; k < TV * TV; k++) { VCOLR[k] = VCOL[k * 3]; VCOLG[k] = VCOL[k * 3 + 1]; VCOLB[k] = VCOL[k * 3 + 2]; }
+  const S = LAY.rockFaces.subdiv, st = TC / S, cpc = Math.round(CS / TC), c = new THREE.Color();
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); mat.onBeforeCompile = sh => { rockShader(sh); injectCloudShadow(sh); };
+  for (let cz = 0; cz < NCH; cz++) for (let cx = 0; cx < NCH; cx++) {
+    const pos = [], col = [], aw = [], cache = new Map();
+    const V = (x, z) => { const key = Math.round((x + HALF) / st) * 100003 + Math.round((z + HALF) / st); let v = cache.get(key); if (!v) { v = rockVertex(x, z, c); v.push(c.r, c.g, c.b); cache.set(key, v); } return v; };
+    const put = v => { pos.push(v[0], v[1], v[2]); col.push(v[4], v[5], v[6]); aw.push(v[3]); };
+    for (let j = cz * cpc; j < (cz + 1) * cpc; j++) for (let i = cx * cpc; i < (cx + 1) * cpc; i++) { if (!rockCell[j * TN + i]) continue;
+      for (let sj = 0; sj < S; sj++) for (let si = 0; si < S; si++) { const x0 = vx(i) + si * st, z0 = vx(j) + sj * st;
+        const a = V(x0, z0), b = V(x0, z0 + st), cc = V(x0 + st, z0 + st), d = V(x0 + st, z0); put(a); put(b); put(d); put(b); put(cc); put(d); } }
+    if (!pos.length) continue;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('aRock', new THREE.Float32BufferAttribute(aw, 1));
+    g.computeVertexNormals(); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; scene.add(m); rockChunks.push(m);
+  }
+}
+function rockShader(sh) {   // triplanar procedural rock surface: fine grain, Voronoi crack lines, strata bands, lichen specks
+  sh.vertexShader = 'attribute float aRock;\nvarying float vRock;\nvarying vec3 vRW;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    vRock = aRock; vRW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+  sh.fragmentShader = `varying float vRock;
+varying vec3 vRW;
+float rh21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float rvn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(rh21(i), rh21(i + vec2(1., 0.)), f.x), mix(rh21(i + vec2(0., 1.)), rh21(i + vec2(1., 1.)), f.x), f.y); }
+vec3 rvor(vec2 p) { vec2 i = floor(p), f = fract(p); float d1 = 8., d2 = 8., id = 0.;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(float(x), float(y)), o = vec2(rh21(i + g), rh21(i + g + 17.3)), r = g + o - f; float d = dot(r, r);
+    if (d < d1) { d2 = d1; d1 = d; id = rh21(i + g + 3.1); } else if (d < d2) d2 = d; }
+  return vec3(sqrt(d2) - sqrt(d1), id, sqrt(d1)); }
+vec2 rockTex(vec2 p) { float grain = rvn(p * 5.) * .6 + rvn(p * 11.) * .4; vec3 v = rvor(p * .6);
+  float crack = (1. - smoothstep(.008, .035, v.x)) * smoothstep(.35, .6, rvn(p * .4)), lich = step(.92, v.y) * (1. - smoothstep(.03, .09, v.z));   // sparse, broken crack lines
+  return vec2((1. - .16 * (1. - grain)) * (1. - .25 * crack), lich); }
+` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  { vec3 nW = normalize(cross(dFdx(vRW), dFdy(vRW))), bw = pow(abs(nW), vec3(4.)); bw /= bw.x + bw.y + bw.z;
+    vec2 tx = rockTex(vRW.zy) * bw.x + rockTex(vRW.xz) * bw.y + rockTex(vRW.xy) * bw.z;
+    float band = smoothstep(.82, 1., fract(vRW.y / (1.1 + rvn(vRW.xz * .05) * 1.5) + rvn(vRW.xz * .2) * 1.7 + rvn(vRW.xz * .9) * .3))
+               * smoothstep(.45, .75, rvn(vRW.xz * .07 + vRW.y * .06));   // very subtle, broken, irregular banding
+    diffuseColor.rgb *= mix(1., tx.x * (1. - .035 * band), vRock);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.48, .485, .254), tx.y * vRock * .85); }`);
+}
+function decorateRockFaces() {   // embedded outcrops & slabs, scree at the base and on ledges, grass & bushes on ledges
+  const RF = LAY.rockFaces, cells = []; for (let k = 0; k < TN * TN; k++) if (rockCell[k]) cells.push(k); if (!cells.length) return;
+  const inCell = () => { const c = pickR(cells); return [vx(c % TN) + rand() * TC, vx(Math.floor(c / TN)) + rand() * TC]; };
+  for (let i = 0, t = 0; i < RF.outcrops && t < 3000; t++) { const [x, z] = inCell(); if (sampleV(WV, x, z) < .5 || !canPlace(x, z, 1)) continue; const r = rr(.8, 1.8);
+    OUTCROPS[Math.floor(rand() * 3)].add(x, rockY(x, z) - r * .6, z, rr(0, 6.28), r, rr(.6, 1.4), r * rr(.6, 1), .08, null, rr(-.25, .25), rr(-.25, .25)); markOccupied(x, z, r); i++; }
+  for (let i = 0, t = 0; i < RF.scree && t < 8000; t++) { let [x, z] = inCell();
+    if (rand() < .6) {   // roll downslope to the foot of the face
+      for (let s = 0; s < 14; s++) { const gx = heightAt(x + .5, z) - heightAt(x - .5, z), gz = heightAt(x, z + .5) - heightAt(x, z - .5), gl = Math.hypot(gx, gz) || 1; x -= gx / gl * .5; z -= gz / gl * .5; if (sampleV(RW, x, z) < .1) break; }
+      if (sampleV(RW, x, z) > .25 || slopeAt(x, z) > .5 || heightAt(x, z) < WL + .3 || pathMaskAt(x, z) > .3) continue;
+      const s = rr(.12, .38); GBOULDERS[Math.floor(rand() * 3)].add(x, heightAt(x, z) - s * .3, z, rr(0, 6), s, s * .7, s, .1); }
+    else { if (rockNormalY(x, z) < .85) continue; const s = rr(.1, .28); GBOULDERS[Math.floor(rand() * 3)].add(x, rockY(x, z) - s * .25, z, rr(0, 6), s, s * .7, s, .1); }   // on ledges
+    i++; }
+  for (let i = 0, t = 0; i < RF.ledgePlants && t < 6000; t++) { const [x, z] = inCell(); if (rockNormalY(x, z) < .86 || sampleV(WV, x, z) < .3) continue;
+    ROCK_PLANTS.push({ x, y: rockY(x, z) - .03, z, bush: rand() < .18 }); i++; }
+}
+function buildSkirt() {   // earthy diorama sides (with a turquoise "glass" band where water meets the edge)
+  const parts = [], bottom = W.skirtBottom, quad = (x0, z0, y0a, y0b, x1, z1, y1a, y1b, colr) => { const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y0a, z0, x1, y1a, z1, x1, y1b, z1, x0, y0a, z0, x1, y1b, z1, x0, y0b, z0], 3)); parts.push(paint(g, colr, null, .08)); };
+  const edge = getK => { for (let s = 0; s < TN; s++) { const k0 = getK(s), k1 = getK(s + 1), x0 = vx(k0 % TV), z0 = vx(Math.floor(k0 / TV)), x1 = vx(k1 % TV), z1 = vx(Math.floor(k1 / TV));
+    quad(x0, z0, TH[k0], bottom, x1, z1, TH[k1], bottom, (TH[k0] + TH[k1]) / 2 > 4 ? C.mud : C.wood);
+    if (TH[k0] < WL || TH[k1] < WL) quad(x0, z0, WL, Math.min(WL, TH[k0]), x1, z1, WL, Math.min(WL, TH[k1]), C.water); } };
+  edge(s => s); edge(s => (TN - s) * TV + TN); edge(s => TN * TV + TN - s); edge(s => (TN - s) * TV);
+  scene.add(new THREE.Mesh(merge(parts), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })));
+}
+
+/* =====================================================================
+   WATER — one translucent plane per chunk that actually holds water
+   ===================================================================== */
+const waveTime = { value: 0 };
+function buildWater() {
+  const m = new THREE.MeshLambertMaterial({ color: C.water, transparent: true, opacity: .72, flatShading: true });
+  const S = TER.shore, f = v => v.toFixed(4);
+  m.onBeforeCompile = sh => { sh.uniforms.uTime = waveTime; sh.uniforms.uFord = { value: new THREE.Vector2(FORD.cx, FORD.cz) }; sh.uniforms.uFordColor = { value: C.fordWater }; sh.uniforms.uShore = { value: shoreTex };
+    sh.vertexShader = 'uniform float uTime;\nuniform sampler2D uShore;\nvarying vec3 vWPos;\nvarying float vShallow;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      `#include <begin_vertex>
+       vec4 wpos = modelMatrix * vec4(transformed, 1.0);   // world coords: waves stay seamless across chunks
+       vec4 S = texture2D(uShore, ((wpos.xz + ${f(HALF)}) / ${f(S.res)} + .5) / ${f(SNN)});
+       float calm = smoothstep(0., ${f(S.calm)}, -(S.r * ${f(S.range[1] - S.range[0])} + ${f(S.range[0])})) * (1. - .9 * smoothstep(0., .35, S.g));   // flat at the shoreline → smooth water edge; calm among the reeds
+       transformed.y += (sin(wpos.x * .55 + uTime * 1.6) * .06 + cos(wpos.z * .47 - uTime * 1.3) * .06) * calm;
+       vWPos = wpos.xyz; vShallow = S.g;`);
+    sh.fragmentShader = 'uniform vec2 uFord;\nuniform vec3 uFordColor;\nvarying vec3 vWPos;\nvarying float vShallow;\n' + sh.fragmentShader.replace('vec4 diffuseColor = vec4( diffuse, opacity );',
+      `float fordK = max(1.0 - smoothstep(4.0, 11.0, distance(vWPos.xz, uFord)), vShallow);   // lighter, clearer water over the ford and the reed shallows
+       vec4 diffuseColor = vec4(mix(diffuse, uFordColor, fordK), mix(opacity, .4, fordK));`);
+    injectCloudShadow(sh); };
+  const geo = new THREE.PlaneGeometry(CS, CS, 32, 32); geo.rotateX(-Math.PI / 2);
+  const cpc = Math.round(CS / TC);
+  for (let cz = 0; cz < NCH; cz++) for (let cx = 0; cx < NCH; cx++) {
+    let low = false; for (let j = cz * cpc; j <= (cz + 1) * cpc && !low; j++) for (let i = cx * cpc; i <= (cx + 1) * cpc; i++) if (TH[j * TV + i] < WL + .1) { low = true; break; }
+    if (!low) continue;
+    const w = new THREE.Mesh(geo, m); w.position.set(-HALF + (cx + .5) * CS, WL, -HALF + (cz + .5) * CS); w.receiveShadow = true; w.renderOrder = 3; scene.add(w);
+  }
+}
+
+/* =====================================================================
+   WALKABILITY GRID (water, slopes > 35°, objects) & hero pathfinding
+   ===================================================================== */
+const GN = Math.round(W.size / W.gridCell), GC = W.size / GN;
+const blocked = new Uint8Array(GN * GN), occupied = new Uint8Array(GN * GN);
+const cellOf = v => Math.floor((v + HALF) / GC), cellCenter = i => -HALF + (i + .5) * GC;
+const inGrid = (i, j) => i >= 0 && j >= 0 && i < GN && j < GN;
+const isFree = (i, j) => inGrid(i, j) && !blocked[j * GN + i];
+function forCircle(x, z, r, fn) { const i0 = cellOf(x - r), i1 = cellOf(x + r), j0 = cellOf(z - r), j1 = cellOf(z + r);
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (inGrid(i, j) && Math.hypot(cellCenter(i) - x, cellCenter(j) - z) <= r) fn(j * GN + i);
+  const ic = cellOf(x), jc = cellOf(z); if (inGrid(ic, jc)) fn(jc * GN + ic); }
+const markBlocked = (x, z, r) => forCircle(x, z, r, k => blocked[k] = 1);
+const markOccupied = (x, z, r) => forCircle(x, z, r, k => occupied[k] = 1);
+function canPlace(x, z, r) { let ok = true; forCircle(x, z, r, k => { if (occupied[k]) ok = false; }); return ok; }
+function markRect(cx, cz, hw, hd, rot, pad = .25) {
+  forCircle(cx, cz, Math.hypot(hw, hd) + pad, k => { const [lx, lz] = toLocal(cellCenter(k % GN), cellCenter(Math.floor(k / GN)), cx, cz, rot);
+    if (Math.abs(lx) <= hw + pad && Math.abs(lz) <= hd + pad) { blocked[k] = 1; occupied[k] = 1; } });
+}
+function bridgeLocal(x, z) { const dx = x - BRIDGE.cx, dz = z - BRIDGE.cz; return [dx * BRIDGE.ax + dz * BRIDGE.az, -dx * BRIDGE.az + dz * BRIDGE.ax]; }
+const onBridge = (x, z) => { const [lx, lz] = bridgeLocal(x, z); return Math.abs(lx) <= BRIDGE.hl + .3 && Math.abs(lz) <= BRIDGE.hw; };
+function deckY(lx) { const t = clamp(lx / (2 * BRIDGE.hl) + .5, 0, 1); return Math.max(lerp(BRIDGE.hFar, BRIDGE.hNear, t) + .55 * Math.sin(Math.PI * t), WL + .9); }
+function groundY(x, z) { const h = heightAt(x, z); return onBridge(x, z) ? Math.max(h, deckY(bridgeLocal(x, z)[0])) : h; }
+function inFordZone(x, z) { const dx = x - FORD.cx, dz = z - FORD.cz; return Math.abs(dx * FORD.ax + dz * FORD.az) <= FORD.hl && Math.abs(dx * FORD.tx + dz * FORD.tz) <= LAY.ford.zone + 1; }
+const MAX_WALK = Math.tan(CONFIG.terrain.maxWalkSlopeDeg * Math.PI / 180);
+function finalizeGrid() {
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const k = j * GN + i, x = cellCenter(i), z = cellCenter(j), h = heightAt(x, z);
+    if (i < 1 || j < 1 || i >= GN - 1 || j >= GN - 1) blocked[k] = 1;
+    if (h < WL + .1) blocked[k] = 1;                                   // all water, the ford included
+    if (slopeAt(x, z) > MAX_WALK) blocked[k] = 1;                     // cliffs and slopes steeper than ~35°
+    const ri = ringInfo(x, z);
+    if (ri.s > -3.2 && ri.s < 4.4) blocked[k] = 1;                    // rampart slopes, palisade, towers, ditch
+    if (ri.lat < RING.passageHalf + .1 && ri.s > -4 && ri.s < 4.6) blocked[k] = 0;   // …except the two gate passages + causeways
+    if (inFordZone(x, z) && h > WL - .6) blocked[k] = 0;               // the shallow ford: wade across its full width
+    if (onBridge(x, z)) blocked[k] = 0; }                              // bridge deck
+  for (const s of FORD.stones || []) if (s.r > LAY.ford.bigStone && s.top > WL - .05) markBlocked(s.x, s.z, s.r * .85);   // big ford stones are walked around
+}
+function nearestFree(i, j, maxR = 12) { if (isFree(i, j)) return [i, j];
+  for (let r = 1; r <= maxR; r++) { let best = null, bd = 1e9;
+    for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== r || !isFree(i + di, j + dj)) continue; const d = di * di + dj * dj; if (d < bd) { bd = d; best = [i + di, j + dj]; } }
+    if (best) return best; }
+  return null; }
+const WALK_DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142]];
+function lineFree(ax, az, bx, bz, clr) {
+  const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz), n = Math.ceil(len / .25), px = -dz / (len || 1) * clr, pz = dx / (len || 1) * clr;
+  for (let s = 0; s <= n; s++) { const t = s / n, x = ax + dx * t, z = az + dz * t;
+    if (!isFree(cellOf(x), cellOf(z)) || !isFree(cellOf(x + px), cellOf(z + pz)) || !isFree(cellOf(x - px), cellOf(z - pz))) return false; }
+  return true;
+}
+function findPath(sx, sz, tx, tz) {
+  const s = nearestFree(cellOf(sx), cellOf(sz), 4), t = nearestFree(cellOf(tx), cellOf(tz), 12); if (!s || !t) return null;
+  const goal = t[1] * GN + t[0];
+  const raw = gridAStar(GN, s[1] * GN + s[0], goal, (k, push) => { const ci = k % GN, cj = Math.floor(k / GN);
+    for (const [di, dj, cost] of WALK_DIRS) { const ni = ci + di, nj = cj + dj; if (!isFree(ni, nj)) continue; if (di && dj && (!isFree(ci + di, cj) || !isFree(ci, cj + dj))) continue; push(nj * GN + ni, cost); } },
+    k => { const dx = Math.abs(k % GN - t[0]), dz = Math.abs(Math.floor(k / GN) - t[1]); return Math.max(dx, dz) + .4142 * Math.min(dx, dz); }, 150000);
+  if (!raw) return null;
+  const pts = raw.map(k => ({ x: cellCenter(k % GN), z: cellCenter(Math.floor(k / GN)) }));
+  pts[0] = { x: sx, z: sz }; if (t[0] === cellOf(tx) && t[1] === cellOf(tz)) pts[pts.length - 1] = { x: tx, z: tz };
+  const out = [pts[0]]; let a = 0;   // string pulling
+  while (a < pts.length - 1) { let b = pts.length - 1; while (b > a + 1 && !lineFree(pts[a].x, pts[a].z, pts[b].x, pts[b].z, CONFIG.hero.clearance)) b--; out.push(pts[b]); a = b; }
+  return out.slice(1);
+}
+
+/* =====================================================================
+   FOREST MASK
+   ===================================================================== */
+function computeForest() {
+  for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) { const k = j * TV + i, x = vx(i), z = vx(j);
+    let f = smooth(.47, .6, fbm(x * .022 + 40, z * .022 - 17, 4));
+    f = Math.max(f, uplandAt(x, z) * .85 * smooth(.3, .5, fbm(x * .05 + 3, z * .05, 2) + .2));      // wooded upland
+    f = Math.max(f, .92 * (1 - smooth(TOWN.r, TOWN.r + 22, Math.hypot(x - TOWN.x, z - TOWN.z))));   // the rock town sits inside one large forest
+    f *= smooth(VIL.r + 3, VIL.r + 14, Math.hypot(x - VX, z - VZ));
+    f *= smooth(RH + 1.5, RH + 6, TRD[k]) * smooth(1, 6, lakeEdgeDist(x, z)) * (1 - smooth(.02, .3, TPM[k]));
+    for (const Hl of LAY.hills) if (Hl.clearing) f *= smooth(.35, .6, Math.hypot(x - NX(Hl.x), z - NX(Hl.z)) / NX(Hl.r));   // hilltop clearing
+    const s = Math.hypot((TH[k + (i < TN ? 1 : 0)] - TH[k - (i > 0 ? 1 : 0)]), (TH[k + (j < TN ? TV : 0)] - TH[k - (j > 0 ? TV : 0)])) / (2 * TC);
+    TFM[k] = f * (1 - smooth(.55, .9, s)); }
+}
+
+/* =====================================================================
+   ROCKS — sandstone pillars (mostly on the upland and cliff edges) & boulders
+   ===================================================================== */
+const sandFace = () => (cx, cy, cz, nx, ny, nz, out) => {   // fallen blocks: same palette as the towers, shaded by orientation (no random noise)
+  const lit = nx * SUN_DIR.x + ny * SUN_DIR.y + nz * SUN_DIR.z;
+  out.copy(C.ssMid).lerp(C.ssA, clamp(lit * .5 + .5, 0, 1) * .8); if (ny > .75) out.lerp(C.moss, .45); if (ny < -.3) out.copy(C.ssCrevice);
+};
+const greyFace = (cx, cy, cz, nx, ny, nz, out) => {   // classic grey rock with occasional moss on top faces
+  const lit = nx * SUN_DIR.x + ny * SUN_DIR.y + nz * SUN_DIR.z, r = rand();
+  out.copy(r < .4 ? C.greyA : r < .75 ? C.greyC : C.greyB); if (lit < -.3) out.lerp(C.greyB, .6);
+  if (ny > .72 && rand() < .35) out.lerp(C.moss, .85);
+};
+function sandBlockGeo(seed) { return paint(jitter(new THREE.BoxGeometry(1, 1, 1), .22, seed), sandFace(.05), null, .05); }                              // fallen sandstone block, 12 tris
+function greyBoulderGeo(seed) { const g = jitter(new THREE.DodecahedronGeometry(1, 0), .38, seed); g.scale(1, .72, 1); return paint(g, greyFace, null, .05); }   // 36 tris
+function outcropGeo(seed) { const g = new THREE.CylinderGeometry(.8, 1, 1, 7, 2); g.translate(0, .5, 0); return paint(jitter(g, .3, seed + 11), greyFace, null, .05); }   // 42 tris
+const minGround = (x, z, r) => { let m = heightAt(x, z); for (let a = 0; a < 6.28; a += 1.05) m = Math.min(m, heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r)); return m; };
+let SBLOCKS, GBOULDERS, OUTCROPS;
+function placeGreyBoulder(x, z, s) { if (!canPlace(x, z, s * .8)) return false;
+  GBOULDERS[Math.floor(rand() * 3)].add(x, minGround(x, z, s * .7) - .22 * s, z, rr(0, 6.28), s * rr(.8, 1.2), s * rr(.75, 1.15), s * rr(.8, 1.2)); markBlocked(x, z, s * .85); markOccupied(x, z, s + .4); return true; }
+function placeOutcrop(x, z, r, h) { if (!canPlace(x, z, r)) return false;
+  OUTCROPS[Math.floor(rand() * 3)].add(x, minGround(x, z, r * .8) - .3, z, rr(0, 6.28), r, h, r * rr(.75, 1.1), .08, null, rr(-.08, .08), rr(-.08, .08)); markBlocked(x, z, r * .95); markOccupied(x, z, r + .6); return true; }
+const TOWN_PLANTS = [];   // little pines & bushes growing on tower tops and ledges (planted with the vegetation)
+/* Sandstone towers. Every tower (or every lobe of a massive one) has an OVAL footprint: an ellipse with aspect 1.3–2.2,
+   a random orientation and a low-harmonic outline noise, kept through all stacked bedding layers; each layer varies a
+   little in size, offset and rotation. Shapes: taper (top 40–70% of the base: needles, cones), column (slight bulges
+   and narrowings) and massive (several merged ovals forming a block or wall). A few have a wider weathered cap layer.
+   Per-VERTEX colours (smooth): vertical gradient, darker bedding joints, dark crevices toward neighbouring towers
+   (fake ambient occlusion), dark base, moss on ledges and tops. */
+const OSEG = 12;
+const ovalOutline = (L, th) => 1 + L.n[0] * Math.sin(3 * th + L.p[0]) + L.n[1] * Math.sin(4 * th + L.p[1]) + L.n[2] * Math.sin(5 * th + L.p[2]);
+function ellSupport(L, dx, dz) {   // radius of the base ellipse in world direction (dx, dz)
+  const c = Math.cos(L.rot), s = Math.sin(L.rot), d = Math.hypot(dx, dz) || 1, lx = (dx * c + dz * s) / d, lz = (-dx * s + dz * c) / d;
+  return 1 / Math.hypot(lx / L.a, lz / L.b);
+}
+const lobeGapAt = (L, x, z, env = L.env) => { const d = Math.hypot(x - L.x, z - L.z); return d - ellSupport(L, x - L.x, z - L.z) * env; };
+function lobeGap2(A, B) { const dx = B.x - A.x, dz = B.z - A.z; return Math.hypot(dx, dz) - ellSupport(A, dx, dz) * A.env - ellSupport(B, -dx, -dz) * B.env; }
+function makeLobe(x, z, a, aspect, rot, h, shape, R, capProb) {
+  const T = LAY.rockTown, L = { x, z, a, b: a / aspect, rot, h, shape, n: [0, 1, 2].map(() => T.outline * (.4 + R() * .8)), p: [0, 1, 2].map(() => R() * 6.28), seed: Math.floor(R() * 1e6), layers: [] };
+  const nL = clamp(Math.round(h / lerp(T.layerThick[0], T.layerThick[1], R())), 2, 12), w = Array.from({ length: nL }, () => .7 + R() * .6), sum = w.reduce((p, q) => p + q, 0);
+  const top = lerp(T.taperTop[0], T.taperTop[1], R()), pw = .8 + R() * .5, bulge = (R() - .5) * .24, nar = R() * .12;
+  for (let i = 0; i < nL; i++) { const f = (i + .5) / nL; let s;
+    if (shape === 'taper') s = lerp(1, top, Math.pow(i / (nL - 1), pw)) * (i && i < nL - 1 ? 1 + (R() - .5) * .08 : 1);   // needles & cones: top layer = 40–70% of the base
+    else if (shape === 'column') s = (1 + bulge * Math.sin(Math.PI * f) - nar * f) * (1 + (R() - .5) * .16) * (R() < .15 ? .88 : 1);   // bulges & narrowings
+    else s = (1 - f * R() * .15) * (1 + (R() - .5) * .1);                                                                    // massive
+    L.layers.push({ hh: w[i] / sum * h, s: i === 0 ? Math.max(s, .97) : s, ox: (R() - .5) * .14 * L.b, oz: (R() - .5) * .14 * L.b, dr: (R() - .5) * .22 }); }
+  if (R() < capProb) { const last = L.layers[nL - 1], ch = lerp(.45, .75, R()); last.hh = Math.max(.5, last.hh - ch * .7);   // wider weathered cap layer
+    L.layers.push({ hh: ch, s: last.s * lerp(1.14, 1.26, R()), ox: last.ox, oz: last.oz, dr: last.dr + (R() - .5) * .2, cap: true }); }
+  const no = 1 + L.n[0] + L.n[1] + L.n[2];
+  L.env = Math.max(...L.layers.map(q => q.s * no * 1.06 * 1.05 + Math.hypot(q.ox, q.oz) / L.b));   // widest extent (layers, outline noise, bevel, jitter)
+  L.baseEnv = L.layers[0].s * no * 1.06 * 1.05;
+  return L;
+}
+function lobeGap(o, wx, wy, wz) {   // ≈ horizontal distance from a point to lobe o's surface at that height (negative inside)
+  if (wy < o.base || wy > o.top + .2) return 9;
+  let y = o.base, s = o.layers[o.layers.length - 1].s; for (const q of o.layers) { if (wy <= y + q.hh) { s = q.s; break; } y += q.hh * .97; }
+  const dy = wy - o.base, dx = wx - (o.x + o.lean[0] * dy), dz = wz - (o.z + o.lean[1] * dy), c = Math.cos(o.rot), sn = Math.sin(o.rot), lx = dx * c + dz * sn, lz = -dx * sn + dz * c;
+  const q = Math.hypot(lx / (o.a * s), lz / (o.b * s)) || 1e-6; return Math.hypot(lx, lz) * (1 - 1 / q);
+}
+function sandLobe(L, group, pos, col, R) {   // stacked oval bedding layers (bevelled: inset joints, full middle), rounded weathered top
+  const lay = L.layers, put = (p, c) => { pos.push(p[0], p[1], p[2]); col.push(c[0], c[1], c[2]); };
+  const vcol = (wx, wy, wz, joint, up, dome) => {
+    const hf = clamp((wy - L.base) / (L.top - L.base), 0, 1);
+    _col.copy(C.ssMid).lerp(C.ssB, smooth(0, .45, hf)).lerp(C.ssA, smooth(.4, 1, hf)).multiplyScalar(1 + (vnoise(wx * .5 + L.seed % 97, wy * .35) - .5) * .08);
+    if (joint) _col.lerp(C.ssJoint, .55);                                                             // bedding joints
+    let ao = smooth(1.4, 0, wy - L.ground) * .5;                                                     // darker base
+    for (const o of group) if (o !== L) ao = Math.max(ao, smooth(.8, .05, lobeGap(o, wx, wy, wz)) * (o.tower === L.tower ? .55 : .9));   // chasm walls, merged-oval seams
+    _col.lerp(C.ssCrevice, ao);
+    if (up) _col.lerp(C.moss, dome ? .75 : .5);                                                       // moss on ledges & top
+    return [_col.r, _col.g, _col.b];
+  };
+  const tri = (A, B, Cc) => { put(A[0], A[1]); put(B[0], B[1]); put(Cc[0], Cc[1]); };
+  let y = L.base, ox = 0, oz = 0, plants = 0;
+  for (let li = 0; li < lay.length; li++) {
+    const q = lay[li], last = li === lay.length - 1, y0 = y, y1 = y + q.hh, cx = L.x + ox + q.ox, cz = L.z + oz + q.oz, rot = L.rot + q.dr, cr = Math.cos(rot), sr = Math.sin(rot);
+    const ringPt = (th, rf, yy) => { const lx = Math.cos(th) * L.a * rf, lz = Math.sin(th) * L.b * rf; return [cx + lx * cr - lz * sr, yy, cz + lx * sr + lz * cr]; };
+    const ring = (bevel, yy, row, joint = false, up = false, dome = false) => Array.from({ length: OSEG }, (_, k) => { const th = k / OSEG * 6.2832;
+      const p = ringPt(th, ovalOutline(L, th) * bevel * q.s * (1 + (hash2(k * 13 + li * 977 + row * 7, L.seed) - .5) * .09), yy); return [p, vcol(p[0], p[1], p[2], joint, up, dome)]; });
+    const side = (A, B) => { for (let k = 0; k < OSEG; k++) { const k1 = (k + 1) % OSEG; tri(A[k], B[k], A[k1]); tri(A[k1], B[k], B[k1]); } };
+    const fan = (Rg, yy, upward, dome) => { const c = [[cx, yy, cz], vcol(cx, yy, cz, false, upward, dome)];
+      for (let k = 0; k < OSEG; k++) { const k1 = (k + 1) % OSEG, a = [Rg[k][0], vcol(...Rg[k][0], false, upward, dome)], b = [Rg[k1][0], vcol(...Rg[k1][0], false, upward, dome)];
+        if (upward) tri(c, b, a); else tri(c, a, b); } };
+    const r0 = ring(.92, y0, 0, !q.cap), r1 = ring(1.05, (y0 + y1) / 2, 1), r2 = ring(.92, y1, 2, !q.cap);
+    side(r0, r1); side(r1, r2);
+    if (q.cap || (li > 0 && q.s > lay[li - 1].s * 1.03)) fan(r0, y0, false, false);                 // overhang underside
+    if (!last) { fan(r2, y1, true, false);                                                           // ledge top
+      const nx = lay[li + 1], ledge = (q.s * .9 - nx.s * .9) * L.b;
+      if (ledge > .3 && plants < 2 && R() < LAY.rockTown.ledgePlants) { const th = R() * 6.2832, p = ringPt(th, ovalOutline(L, th) * .9 * (q.s + nx.s) / 2, y1);   // little pine or bush on a wide ledge
+        TOWN_PLANTS.push({ x: p[0], y: y1 - .08, z: p[2], pine: R() < .6, s: .25 + R() * .2 }); plants++; } }
+    else { const dh = Math.min(L.a, L.b) * q.s * .55, rA = ring(.78, y1 + dh * .45, 3, false, true, true), rB = ring(.45, y1 + dh * .85, 4, false, true, true);
+      side(r2, rA); side(rA, rB); fan(rB, y1 + dh, true, true);
+      L.topX = cx; L.topZ = cz; L.topY = y1 + dh; }
+    y = y1 - q.hh * .03; ox += L.lean[0] * q.hh; oz += L.lean[1] * q.hh;
+  }
+}
+function forEllipse(L, s, pad, fn) {   // grid cells inside lobe L's base ellipse (scaled by s, padded)
+  const c = Math.cos(L.rot), sn = Math.sin(L.rot), A = L.a * s + pad, B = L.b * s + pad;
+  forCircle(L.x, L.z, A, k => { const dx = cellCenter(k % GN) - L.x, dz = cellCenter(Math.floor(k / GN)) - L.z, lx = dx * c + dz * sn, lz = -dx * sn + dz * c; if (Math.hypot(lx / A, lz / B) <= 1) fn(k); });
+}
+function shuffleR(arr) { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
+function buildRockTown() {   // single towers, small clusters split by narrow dark chasms, massive merged-oval blocks; strongly varied heights
+  const T = LAY.rockTown, dryAt = (x, z) => pathMaskAt(x, z) < .05 && heightAt(x, z) > WL + .8 && inRockTown(x, z, 1);
+  const nT = T.towers, nTaper = Math.round(nT * T.shapes.taper), nMass = Math.round(nT * T.shapes.massive);
+  const shapes = shuffleR([...Array(nTaper).fill('taper'), ...Array(nMass).fill('massive'), ...Array(nT - nTaper - nMass).fill('column')]);
+  const heights = []; for (const [lo, hi, share] of T.heightBins) for (let i = 0; i < Math.round(share * nT); i++) heights.push(rr(lo, hi));
+  while (heights.length < nT + 4) heights.push(rr(6, 10)); shuffleR(heights);
+  const towers = [], lobesAll = [], clusters = []; let cur = null;
+  for (let si = 0, tries = 0; si < shapes.length && tries < 3000; tries++) {
+    const shape = shapes[si], attach = cur && cur.kind === 'cluster' && shape !== 'massive' && cur.towers.length < cur.size ? pickR(cur.towers) : null;
+    let x, z; if (!attach) { const a = rr(0, 6.28), d = Math.sqrt(rand()) * TOWN.r * .92; x = TOWN.x + Math.cos(a) * d; z = TOWN.z + Math.sin(a) * d; }
+    const px = attach ? attach.x : x, pz = attach ? attach.z : z, nb = towers.filter(t => Math.hypot(t.x - px, t.z - pz) < T.neighborRadius + (attach ? 3 : 0));
+    let hi = -1, bestD = -1;   // neighbouring towers must not have similar heights
+    for (let q = 0; q < heights.length; q++) { const hv = heights[q]; if (shape === 'massive' && hv > 12.5 && heights.some(v => v <= 12.5)) continue;
+      const md = nb.length ? Math.min(...nb.map(t => Math.abs(t.h - hv))) : 99; if (md >= T.neighborDiff) { hi = q; break; } if (md > bestD) { bestD = md; hi = q; } }
+    let h = heights[hi];
+    if (nb.length && Math.min(...nb.map(t => Math.abs(t.h - h))) < T.neighborDiff) for (let q = 0; q < 60; q++) {   // deck has nothing distinct enough here: draw fresh heights from the bins
+      let u = rand(), bin = T.heightBins[0]; for (const B of T.heightBins) { bin = B; if ((u -= B[2]) < 0) break; }
+      const hv = rr(bin[0], shape === 'massive' ? Math.min(bin[1], 12.5) : bin[1]); if (Math.min(...nb.map(t => Math.abs(t.h - hv))) >= T.neighborDiff) { h = hv; hi = -1; break; } }
+    if (tries < 2000 && nb.length && Math.min(...nb.map(t => Math.abs(t.h - h))) < T.neighborDiff) { if (attach && ++cur.fails > 25) cur = null; continue; }   // try another spot
+    const R = mulberry32(Math.floor(rand() * 1e9)), a = rr(T.radius[0], T.radius[1]) * (.8 + h * .025) * (shape === 'massive' ? 1.3 : 1) * (h < 5.5 ? 1.12 : 1), asp = rr(T.aspect[0], T.aspect[1]), rot = rr(0, 6.28);
+    let lobes;
+    if (attach) { const L = makeLobe(0, 0, a, asp, rot, h, shape, R, T.capChance), A = attach.lobes[0], ang = rr(0, 6.28), dx = Math.cos(ang), dz = Math.sin(ang);
+      const dist = ellSupport(A, dx, dz) * A.env + ellSupport(L, -dx, -dz) * L.env + rr(T.chasm[0], T.chasm[1]); L.x = A.x + dx * dist; L.z = A.z + dz * dist; lobes = [L]; }
+    else if (shape === 'massive') { lobes = [makeLobe(x, z, a, asp, rot, h, shape, R, T.capChance)];   // several merged ovals → a block or a wall
+      const n = T.lobes[0] + Math.floor(rand() * (T.lobes[1] - T.lobes[0] + 1)), dir = rot + rr(-.3, .3);
+      for (let k = 1; k < n; k++) { const P = lobes[k - 1], a2 = a * rr(.75, 1.05), d = (P.a + a2) * rr(.4, .6), da = dir + rr(-.45, .45);
+        lobes.push(makeLobe(P.x + Math.cos(da) * d, P.z + Math.sin(da) * d, a2, rr(T.aspect[0], T.aspect[1]), dir + rr(-.35, .35), h * rr(.8, 1.04), shape, R, 0)); } }
+    else lobes = [makeLobe(x, z, a, asp, rot, h, shape, R, T.capChance)];
+    const ok = lobes.every(L => { const c = Math.cos(L.rot), s = Math.sin(L.rot), A = L.a * L.baseEnv, B = L.b * L.baseEnv;
+      if (![[0, 0], [A, 0], [-A, 0], [0, B], [0, -B]].every(([u, v]) => dryAt(L.x + u * c - v * s, L.z + u * s + v * c))) return false;
+      return lobesAll.every(O => lobeGap2(L, O) >= (attach && cur.towers.includes(O.tower) ? T.chasm[0] * .9 : T.groupGap)); });
+    if (!ok) { if (attach && ++cur.fails > 25) cur = null; continue; }
+    const tower = { x: lobes[0].x, z: lobes[0].z, h, shape, lobes }; lobes.forEach(L => L.tower = tower);
+    towers.push(tower); lobesAll.push(...lobes); if (hi >= 0) heights.splice(hi, 1); si++;
+    if (attach) { cur.towers.push(tower); tower.cluster = cur; }
+    else { cur = { kind: shape === 'massive' ? 'massive' : 'cluster', towers: [tower], size: shape === 'massive' ? 1 : rand() < T.clusterChance ? 2 + (rand() < .35 ? 1 : 0) : 1, fails: 0 }; tower.cluster = cur; clusters.push(cur); }
+  }
+  for (const cl of clusters) {   // one merged mesh per cluster; the whole cluster leans together so its chasms stay open
+    const lean = rand() < T.leanChance ? [rr(-T.lean, T.lean), rr(-T.lean, T.lean)] : [0, 0], group = cl.towers.flatMap(t => t.lobes), R = mulberry32(Math.floor(rand() * 1e9)), pos = [], col = [];
+    for (const L of group) { L.lean = lean; L.ground = minGround(L.x, L.z, L.b); L.base = L.ground - .5;
+      L.top = L.base + L.layers.reduce((p, q) => p + q.hh * .97, 0) + Math.min(L.a, L.b) * L.layers[L.layers.length - 1].s * .55; }
+    for (const L of group) sandLobe(L, group, pos, col, R);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, matVC); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
+    for (const L of group) { forEllipse(L, L.baseEnv, .2, k => blocked[k] = 1); forEllipse(L, L.baseEnv, T.groupGap * .5, k => occupied[k] = 1); }
+    for (let i = 1; i < cl.towers.length; i++) for (let j = 0; j < i; j++) {   // chasms inside a cluster are not walkable
+      const A = cl.towers[i], B = cl.towers[j]; if (lobeGap2(A.lobes[0], B.lobes[0]) > T.chasm[1] * 1.6) continue;
+      for (let t = 0; t <= 1.001; t += .1) markBlocked(lerp(A.x, B.x, t), lerp(A.z, B.z, t), .5); }
+    for (const t of cl.towers) for (const L of t.lobes) if ((L === t.lobes[0] || rand() < .5) && rand() < T.topPlants) TOWN_PLANTS.push({ x: L.topX, y: L.topY - .25, z: L.topZ, pine: rand() < .6, s: rr(.35, .6) });
+  }
+  TOWN.towers = towers;
+  for (let i = 0, t = 0; i < T.fallenBlocks && t < 400 && lobesAll.length; t++) {
+    const p = pickR(lobesAll), a = rr(0, 6.28), dx = Math.cos(a), dz = Math.sin(a), d = ellSupport(p, dx, dz) * p.baseEnv + rr(.7, 1.5), x = p.x + dx * d, z = p.z + dz * d, s = rr(.45, .85);
+    if (!dryAt(x, z) || lobesAll.some(q => lobeGapAt(q, x, z, q.baseEnv) < s + .3)) continue;
+    SBLOCKS[Math.floor(rand() * 2)].add(x, heightAt(x, z) - .12, z, rr(0, 6.28), s * rr(1.3, 2), s * rr(.6, .9), s * rr(.9, 1.3), .08, null, rr(-.3, .3), rr(-.3, .3));
+    markBlocked(x, z, s * .9); markOccupied(x, z, s + .3); i++; }
+}
+function buildGreyRocks() {
+  const G = LAY.greyRocks;
+  const dry = (x, z) => pathMaskAt(x, z) < .05 && heightAt(x, z) > WL + .6 && Math.abs(x) < HALF - 4 && Math.abs(z) < HALF - 4 && !inRockTown(x, z, 8) && ringInfo(x, z).s > 6;
+  for (const A of G.areas) { const ax = NX(A.x), az = NX(A.z), ar = NX(A.r);
+    for (let i = 0, t = 0; i < A.outcrops && t < 300; t++) { const a = rr(0, 6.28), d = Math.sqrt(rand()) * ar, x = ax + Math.cos(a) * d, z = az + Math.sin(a) * d; if (dry(x, z) && placeOutcrop(x, z, rr(1.2, 2.6), rr(1.2, 3))) i++; }
+    for (let i = 0; i < A.boulders; i++) { const a = rr(0, 6.28), d = rr(0, ar * 1.3), x = ax + Math.cos(a) * d, z = az + Math.sin(a) * d; if (dry(x, z)) placeGreyBoulder(x, z, rr(.4, 1.1)); } }
+  for (let i = 0, t = 0; i < G.cliffOutcrops && t < 5000; t++) {                       // cliff edges
+    const x = rr(-HALF + 6, HALF - 6), R = ridgeAt(x), z = R.zr - R.w * rr(.2, .8);
+    if (R.w > 12 || !dry(x, z) || slopeAt(x, z) < .8) continue; if (placeOutcrop(x, z, rr(1.2, 2.4), rr(1.4, 3.2))) i++; }
+  for (let i = 0, t = 0; i < G.ridgeTopOutcrops && t < 3000; t++) {                    // ridge tops
+    const x = rr(-HALF + 6, HALF - 6), R = ridgeAt(x), z = R.zr - R.w - rr(3, 50);
+    if (z < -HALF + 5 || !dry(x, z) || uplandAt(x, z) < .95) continue;
+    if (placeOutcrop(x, z, rr(1, 2.2), rr(.8, 2))) { i++; for (let b = 0; b < 2; b++) { const bx = x + rr(-3, 3), bz = z + rr(-3, 3); if (dry(bx, bz)) placeGreyBoulder(bx, bz, rr(.4, .8)); } } }
+  for (let gI = 0, t = 0; gI < G.meadowGroups && t < 2000; t++) {                      // boulder groups in the meadows
+    const x = rr(-HALF + 8, HALF - 8), z = rr(-HALF + 8, HALF - 8); if (!dry(x, z) || forestAt(x, z) > .2 || slopeAt(x, z) > .3) continue; gI++;
+    for (let b = 0, n = 3 + Math.floor(rand() * 3); b < n; b++) { const bx = x + rr(-2.5, 2.5), bz = z + rr(-2.5, 2.5); if (dry(bx, bz)) placeGreyBoulder(bx, bz, rr(.4, 1.2)); } }
+  for (let i = 0, t = 0; i < G.riverRocks && t < 2000; t++) {                          // rocks along the river, partly in the water
+    const q = 1 + Math.floor(rand() * (RIVER.length - 2)), a = RIVER[q - 1], b = RIVER[q + 1], l = Math.hypot(b.x - a.x, b.z - a.z), side = rand() < .5 ? -1 : 1, d = RH + rr(-.4, 1.6);
+    const x = RIVER[q].x - (b.z - a.z) / l * d * side, z = RIVER[q].z + (b.x - a.x) / l * d * side;
+    if (Math.abs(x) > HALF - 3 || Math.abs(z) > HALF - 3 || lakeEdgeDist(x, z) < 2 || Math.hypot(x - BRIDGE.cx, z - BRIDGE.cz) < 9 || Math.hypot(x - FORD.cx, z - FORD.cz) < 11) continue;
+    if (placeGreyBoulder(x, z, rr(.35, .9))) i++; }
+  for (let i = 0; i < G.loose; i++) { const x = rr(-HALF + 4, HALF - 4), z = rr(-HALF + 4, HALF - 4); if (dry(x, z)) placeGreyBoulder(x, z, rr(.3, .7)); }
+}
+function buildRocks() {
+  SBLOCKS = [0, 1].map(s => new ChunkedInstances(sandBlockGeo(s)));
+  GBOULDERS = [0, 1, 2].map(s => new ChunkedInstances(greyBoulderGeo(s))); OUTCROPS = [0, 1, 2].map(s => new ChunkedInstances(outcropGeo(s)));
+  buildRockTown(); buildGreyRocks(); decorateRockFaces();
+  [...SBLOCKS, ...GBOULDERS, ...OUTCROPS].forEach(c => c.build());
+}
+
+/* =====================================================================
+   VILLAGE — houses on levelled pads, palisade, well, fire, garden, dummies
+   ===================================================================== */
+// Thick straw thatch slab (local: x along the ridge, z from ridge (−) to eave (+), y = thickness).
+// Ragged, drooping eave and gable edges; smooth colours: golden straw, weathered toward the ridge, dark underside.
+function thatchSlabGeo(len, sl, th, seed) {
+  const g = new THREE.BoxGeometry(len, th, sl, 6, 1, 2), p = g.attributes.position, nr = g.attributes.normal, ca = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (z > sl / 2 - 1e-3) { const k = hash2(Math.round((x + len) * 40) + seed * 131, 9); p.setZ(i, z + (k - .5) * .24); p.setY(i, y - k * .1); }   // ragged eave
+    if (Math.abs(x) > len / 2 - 1e-3) p.setX(i, x + Math.sign(x) * (hash2(Math.round((z + sl) * 40) + seed * 17, 3) - .5) * .16); }                  // ragged gable edge
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ny = nr.getY(i), nz = nr.getZ(i);
+    if (ny < -.5) _col.copy(C.thatchUnder);                                                        // underside of the eaves
+    else if (nz > .5 || Math.abs(nr.getX(i)) > .5) _col.copy(C.thatchUnder).lerp(C.thatch, y > 0 ? .55 : .2);   // cut straw edge
+    else _col.copy(C.thatch).lerp(C.thatchTop, smooth(sl * .15, -sl * .5, z) * .85);               // weathered toward the ridge
+    _col.multiplyScalar(1 + (vnoise(x * 1.2 + seed, z * 1.2) - .5) * .07);
+    ca[i * 3] = _col.r; ca[i * 3 + 1] = _col.g; ca[i * 3 + 2] = _col.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(ca, 3)); g.deleteAttribute('uv');
+  return g.toNonIndexed();
+}
+function roofParts(w, d, top, slopeDeg, ov, parts, gableCol, seed = 1) {
+  const a = slopeDeg * Math.PI / 180, ta = Math.tan(a), hs = d / 2 + ov, yR = top + (d / 2) * ta, yE = top - ov * ta, th = .38, sl = hs / Math.cos(a), len = w + 1.2;
+  for (const s of [1, -1]) parts.push(thatchSlabGeo(len, sl, th, seed * 7 + (s > 0 ? 1 : 2)).applyMatrix4(
+    M4(0, (yR + yE) / 2 + Math.cos(a) * th / 2, s * hs / 2 + s * Math.sin(a) * th / 2, s * a, s < 0 ? Math.PI : 0, 0)));   // thick, overhanging, eave edge outward
+  { const rb = new THREE.CylinderGeometry(.34, .34, len + .1, 6, 8), p = rb.attributes.position, ca = new Float32Array(p.count * 3);   // rounded, bundled ridge
+    for (let i = 0; i < p.count; i++) { const y = p.getY(i), ring = Math.round((y / (len + .1) + .5) * 8), bound = ring % 2 === 0, r = Math.hypot(p.getX(i), p.getZ(i));
+      if (r > .01) { const k = bound ? .82 : 1.04; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
+      _col.copy(C.thatchTop).lerp(C.thatchUnder, bound ? .45 : 0).multiplyScalar(1 + (vnoise(y * 2 + seed, 1) - .5) * .06); ca[i * 3] = _col.r; ca[i * 3 + 1] = _col.g; ca[i * 3 + 2] = _col.b; }
+    rb.setAttribute('color', new THREE.BufferAttribute(ca, 3)); rb.deleteAttribute('uv'); parts.push(rb.toNonIndexed().applyMatrix4(M4(0, yR + th * .72, 0, 0, 0, Math.PI / 2))); }
+  const sh = new THREE.Shape(); sh.moveTo(-d / 2, 0); sh.lineTo(d / 2, 0); sh.lineTo(0, (d / 2) * ta); sh.closePath();
+  for (const s of [1, -1]) parts.push(paint(new THREE.ExtrudeGeometry(sh, { depth: .12, bevelEnabled: false }), gableCol, M4(s * w / 2 - .06, top, 0, 0, Math.PI / 2, 0)));
+  return yR;
+}
+const smokeSources = [], smokePuffs = [];
+function buildSmoke() {   // faint thin wisps of low-poly puffs rising through the roof ridge
+  const geo = new THREE.IcosahedronGeometry(1, 0);
+  for (const src of smokeSources) for (let i = 0; i < 8; i++) {
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: C.smoke, transparent: true, opacity: 0, depthWrite: false, flatShading: true }));
+    m.renderOrder = 6; scene.add(m); smokePuffs.push({ m, src, ph: i / 8, sp: rr(.9, 1.1) }); }
+}
+function updateSmoke(t) {
+  for (const s of smokePuffs) { const p = (t * .1 * s.sp + s.ph) % 1;
+    s.m.position.set(s.src.x + p * 1.6 + Math.sin(t * .8 + s.ph * 9) * .15, s.src.y + p * 3.4, s.src.z + p * .7);
+    s.m.scale.setScalar(.12 + p * .45); s.m.rotation.set(p * 3, p * 2, 0); s.m.material.opacity = Math.sin(Math.PI * p) * .2; }
+}
+function buildHouse(H) {
+  const parts = [], { w, d } = H; let top;
+  if (H.type === 'log' || H.type === 'long') {          // stacked round logs with interlocking corners
+    const n = 5, lh = .42; top = n * lh;
+    for (let k = 0; k < n; k++) { const c = k % 2 ? C.woodLight : C.wood, y = k * lh + lh / 2;
+      for (const s of [1, -1]) { parts.push(paint(new THREE.CylinderGeometry(.21, .21, w + .5, 5), c, M4(0, y, s * d / 2, 0, 0, Math.PI / 2)));
+        parts.push(paint(new THREE.CylinderGeometry(.21, .21, d + .5, 5), c, M4(s * w / 2, y + lh / 2, 0, Math.PI / 2, 0, 0))); } }
+    parts.push(paint(new THREE.BoxGeometry(w - .2, top, d - .2), C.daub, M4(0, top / 2, 0)));
+  } else if (H.type === 'wattle') {                     // daub walls with timber posts
+    top = 2.0; parts.push(paint(new THREE.BoxGeometry(w, top, d), C.daub, M4(0, top / 2, 0), .04));
+    for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.22, top + .1, .22), C.wood, M4(sx * w / 2, top / 2, sz * d / 2)));
+    for (const sz of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(w + .2, .18, .2), C.wood, M4(0, top - .05, sz * d / 2)));
+  } else { top = .55; parts.push(paint(new THREE.BoxGeometry(w, 1.0, d), C.wood, M4(0, .05, 0))); }   // half-sunken pit house
+  const yR = roofParts(w, d, top, H.type === 'pit' ? 54 : 52, H.type === 'pit' ? .6 : .7, parts, H.type === 'pit' ? C.wood : C.daub, Math.round(H.a));
+  const doorH = H.type === 'pit' ? 1.0 : 1.6;
+  parts.push(paint(new THREE.BoxGeometry(.9, doorH, .12), '#3A2818', M4(0, H.type === 'pit' ? .5 : doorH / 2, d / 2 + .08)));
+  if (H.type === 'pit') parts.push(thatchSlabGeo(1.4, 1.3, .3, 5).applyMatrix4(M4(0, 1.0, d / 2 + .45, .5, 0, 0)));   // thatched porch over the sunken entrance
+  const mesh = new THREE.Mesh(merge(parts), matVC); mesh.castShadow = mesh.receiveShadow = true;   // no chimneys anywhere
+  mesh.position.set(H.x, heightAt(H.x, H.z) - .05, H.z); mesh.rotation.y = H.ry; scene.add(mesh);
+  if (H.smoke) { mesh.updateMatrixWorld(true); smokeSources.push(mesh.localToWorld(new THREE.Vector3(w * .18, yR + .3, .15))); }   // smoke seeping through the thatch
+  markRect(H.x, H.z, w / 2 + .35, d / 2 + .35, H.ry);
+}
+const vanes = [];
+function buildGateTower(g) {   // log tower with gate passage, open doors, lookout gallery, shingled pyramid roof, finial + vane, steps
+  const B = RING.towerHalf, P = RING.passageHalf, wallH = 3.4, passH = 2.3, lh = .34, parts = [], wood = () => pickR(C.palisade);
+  parts.push(paint(new THREE.BoxGeometry(2 * B + .3, 1.5, 2 * B + .3), C.greyB, M4(0, -.75, 0), .1));                   // footing sunk into the rampart
+  for (let y = lh / 2; y < wallH; y += lh) {                                                                             // horizontal log walls
+    for (const s of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.26, lh * .9, 2 * B), wood(), M4(s * B, y, 0)));
+    for (const s of [-1, 1]) { if (y > passH) parts.push(paint(new THREE.BoxGeometry(2 * B + .26, lh * .9, .26), wood(), M4(0, y, s * B)));
+      else for (const t of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(B - P, lh * .9, .26), wood(), M4(t * (B + P) / 2, y, s * B))); } }
+  for (const s of [-1, 1]) { for (const t of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.26, passH + .2, .34), C.wood, M4(t * P, (passH + .2) / 2, s * B)));
+    parts.push(paint(new THREE.BoxGeometry(2 * P + .7, .24, .38), C.wood, M4(0, passH + .12, s * B))); }               // door posts & lintels
+  parts.push(paint(new THREE.BoxGeometry(2 * P, .1, 2 * B), C.path, M4(0, .05, 0)));                                  // passage floor
+  const Gw = B + .45, gy = wallH;                                                                                        // lookout gallery, wider than the base
+  parts.push(paint(new THREE.BoxGeometry(2 * Gw, .22, 2 * Gw), C.wood, M4(0, gy + .11, 0)));
+  for (const s of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.3, .3, 2 * Gw), C.wood, M4(s * (Gw - .25), gy - .12, 0)));
+  for (const a of [-1, -1 / 3, 1 / 3, 1]) for (const b of [-1, 1]) {
+    parts.push(paint(new THREE.BoxGeometry(.18, 1.9, .18), wood(), M4(a * Gw, gy + 1.17, b * Gw)));
+    if (Math.abs(a) < 1) parts.push(paint(new THREE.BoxGeometry(.18, 1.9, .18), wood(), M4(b * Gw, gy + 1.17, a * Gw))); }
+  for (let side = 0; side < 4; side++) { const ry = side * Math.PI / 2, at = (y, geo, col) => parts.push(paint(geo, col, M4(Math.sin(ry) * Gw, y, Math.cos(ry) * Gw, 0, ry, 0)));
+    at(gy + .45, new THREE.BoxGeometry(2 * Gw, .5, .08), wood());               // parapet boards
+    at(gy + 1.0, new THREE.BoxGeometry(2 * Gw + .1, .1, .12), C.woodLight);     // railing (window openings above it, between the posts)
+    at(gy + 2.1, new THREE.BoxGeometry(2 * Gw + .2, .18, .18), C.wood); }       // top beam
+  const roofR = Gw * Math.SQRT2 + .8, roofH = 3.4, roofY = gy + 2.2;             // steep overhanging four-sided roof, dark shingles
+  parts.push(paint(new THREE.ConeGeometry(roofR, roofH, 4, 3), (cx, cy, cz, nx, ny, nz, out) => out.copy(C.shingle).multiplyScalar(.82 + rand() * .32), M4(0, roofY + roofH / 2, 0, 0, Math.PI / 4, 0), .1));
+  parts.push(paint(new THREE.CylinderGeometry(.05, .09, .7, 5), C.wood, M4(0, roofY + roofH + .3, 0)), paint(new THREE.OctahedronGeometry(.13, 0), C.woodLight, M4(0, roofY + roofH + .65, 0)));
+  for (const t of [-1, 1]) { const dx = .17 * t, dz = .985;                     // two heavy door leaves standing open (outward)
+    parts.push(paint(new THREE.BoxGeometry(P, passH - .15, .13), C.wood, M4(t * P + dx * P / 2, (passH - .15) / 2, B + .1 + dz * P / 2, 0, Math.atan2(-dz, dx), 0)));
+    parts.push(paint(new THREE.BoxGeometry(P * .9, .12, .16), C.greyB, M4(t * P + dx * P / 2, passH * .7, B + .1 + dz * P / 2, 0, Math.atan2(-dz, dx), 0))); }
+  const rise = RING.crest / RING.steps, run = RING.stepRun;                     // steps from the causeway up the bank to the gate
+  for (let i = 0; i < RING.steps; i++) { const top = -(i + .5) * rise; parts.push(paint(new THREE.BoxGeometry(2 * P + .5, top + 1.4, run), i % 2 ? C.wood : C.woodLight, M4(0, (top - 1.4) / 2, B + .15 + i * run + run / 2))); }
+  const mesh = new THREE.Mesh(merge(parts), matVC); mesh.castShadow = mesh.receiveShadow = true;
+  mesh.position.set(g.crest.x, heightAt(g.crest.x, g.crest.z), g.crest.z); mesh.rotation.y = Math.atan2(g.dx, g.dz); scene.add(mesh);
+  const vane = new THREE.Mesh(merge([paint(new THREE.BoxGeometry(.75, .04, .04), '#2E2A26', M4(0, 0, 0)), paint(new THREE.BoxGeometry(.03, .24, .34), '#2E2A26', M4(-.3, .1, 0)),
+    paint(new THREE.ConeGeometry(.06, .16, 4), '#2E2A26', M4(.42, 0, 0, 0, 0, -Math.PI / 2))]), matVC);
+  vane.position.set(0, roofY + roofH + .85, 0); vane.userData.ph = rand() * 6; mesh.add(vane); vanes.push(vane);
+}
+function buildFortification() {
+  const geo = merge([paint(new THREE.CylinderGeometry(.18, .21, 2.6, 5), '#FFFFFF', M4(0, 1.3, 0), .08), paint(new THREE.CylinderGeometry(0, .18, .45, 5), '#D6D6D6', M4(0, 2.82, 0), .05)]);
+  const posts = new ChunkedInstances(geo);   // closed ring of sharpened logs on the rampart crest, joining both towers
+  for (let a = 0; a < Math.PI * 2; a += RING.postSpacing / ringRadius(a)) {
+    const R = ringRadius(a), x = VX + Math.cos(a) * R, z = VZ + Math.sin(a) * R; if (ringInfo(x, z).lat < RING.towerHalf + .12) continue;
+    posts.add(x, heightAt(x, z) - .25, z, rr(0, 6), rr(.9, 1.1), rr(.85, 1.12), rr(.9, 1.1), 0, pickR(C.palisade).clone().multiplyScalar(rr(.9, 1.1)), rr(-.05, .05), rr(-.05, .05));
+    markBlocked(x, z, .3); }
+  posts.build();
+  GATES.forEach(buildGateTower);
+  const cand = [];   // small shallow puddles in the lowest spots of the ditch
+  for (let a = 0; a < Math.PI * 2; a += .05) { const R = ringRadius(a) + 2.25, x = VX + Math.cos(a) * R, z = VZ + Math.sin(a) * R; if (ringInfo(x, z).lat > 3.5) cand.push({ x, z, a, h: heightAt(x, z) }); }
+  cand.sort((p, q) => p.h - q.h);
+  const pm = new THREE.MeshLambertMaterial({ color: C.fordWater, transparent: true, opacity: .8, flatShading: true }), used = [];
+  for (const c of cand) { if (used.length >= RING.puddles) break; if (used.some(u => Math.abs(angDiff(u.a, c.a)) < .5)) continue; used.push(c);
+    const m = new THREE.Mesh(new THREE.CircleGeometry(rr(.4, .7), 6).rotateX(-Math.PI / 2), pm); m.scale.set(rr(1.2, 1.8), 1, 1); m.rotation.y = -c.a + Math.PI / 2; m.position.set(c.x, c.h + .04, c.z); m.receiveShadow = true; scene.add(m); }
+  forCircle(VX, VZ, Math.max(RING.rx, RING.rz) * 1.15 + 6, k => { const s = ringInfo(cellCenter(k % GN), cellCenter(Math.floor(k / GN))).s; if (s > -3.4 && s < 4.8) occupied[k] = 1; });   // no scenery on the earthworks
+}
+function placeProp(parts, x, z, ry = 0) { const m = new THREE.Mesh(merge(parts), matVC); m.position.set(x, heightAt(x, z), z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; scene.add(m); return m; }
+let fire;
+function buildVillageProps() {
+  const wp = polar(VIL.well.a, VIL.well.r);
+  placeProp([paint(new THREE.CylinderGeometry(.85, .95, .8, 8, 1, true), C.rock, M4(0, .4, 0)), paint(new THREE.CylinderGeometry(.7, .7, .05, 8), '#2E6E78', M4(0, .3, 0)),
+    paint(new THREE.CylinderGeometry(.9, .9, .12, 8), C.greyC, M4(0, .8, 0)), paint(new THREE.BoxGeometry(.14, 1.9, .14), C.wood, M4(-.95, .95, 0)), paint(new THREE.BoxGeometry(.14, 1.9, .14), C.wood, M4(.95, .95, 0)),
+    paint(new THREE.CylinderGeometry(.07, .07, 2.1, 5), C.woodLight, M4(0, 1.55, 0, 0, 0, Math.PI / 2)), paint(new THREE.BoxGeometry(2.4, .1, 1.0), C.thatch, M4(0, 2.05, .35, .6, 0, 0)),
+    paint(new THREE.BoxGeometry(2.4, .1, 1.0), C.thatch, M4(0, 2.05, -.35, -.6, 0, 0)), paint(new THREE.CylinderGeometry(.16, .13, .26, 6), C.woodLight, M4(0, 1.15, 0))], wp.x, wp.z, rr(0, 3));
+  markBlocked(wp.x, wp.z, 1.05); markOccupied(wp.x, wp.z, 1.6);
+  const fp = polar(VIL.fire.a, VIL.fire.r), fparts = [];
+  for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; fparts.push(paint(jitter(new THREE.DodecahedronGeometry(.2, 0), .08), C.rock, M4(Math.cos(a) * .7, .1, Math.sin(a) * .7))); }
+  for (let i = 0; i < 4; i++) fparts.push(paint(new THREE.CylinderGeometry(.07, .07, 1, 5), C.wood, M4(0, .18, 0, Math.PI / 2 - .35, i * .8, 0)));
+  const fg = placeProp(fparts, fp.x, fp.z); markBlocked(fp.x, fp.z, .9); markOccupied(fp.x, fp.z, 1.5);
+  const flames = [], fm1 = new THREE.MeshBasicMaterial({ color: C.flameOuter }), fm2 = new THREE.MeshBasicMaterial({ color: C.flameInner });
+  for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(.24 - i * .04, .9 - i * .1, 5), i % 2 ? fm2 : fm1); f.position.set(rr(-.1, .1), .5, rr(-.1, .1)); f.rotation.y = rr(0, 6); fg.add(f); flames.push(f); }
+  const light = new THREE.PointLight(C.fireLight, 18, 13, 1.6); light.position.set(0, 1.1, 0); fg.add(light); fire = { flames, light };
+  for (const L of VIL.logStacks) { const p = polar(L.a, L.r), parts = [];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4 - r; c++) parts.push(paint(new THREE.CylinderGeometry(.17, .17, 1.8, 6), r % 2 ? C.woodLight : C.wood, M4(0, .17 + r * .3, (c - (3 - r) / 2) * .36, Math.PI / 2, 0, 0)));
+    const ry = Math.atan2(VX - p.x, VZ - p.z); placeProp(parts, p.x, p.z, ry); markRect(p.x, p.z, .95, .8, ry, .1); }
+  // fenced garden (entrance gap on one side)
+  const gp = [], { w, d } = GARDEN, corners = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]];
+  const rail = (x0, z0, x1, z1) => { const len = Math.hypot(x1 - x0, z1 - z0), a = Math.atan2(z1 - z0, x1 - x0); for (const y of [.4, .75]) gp.push(paint(new THREE.BoxGeometry(len, .06, .06), C.woodLight, M4((x0 + x1) / 2, y, (z0 + z1) / 2, 0, -a, 0))); };
+  for (let s = 0; s < 4; s++) { const [x0, z0] = corners[s], [x1, z1] = corners[(s + 1) % 4], n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 1.2);
+    for (let i = 0; i <= n; i++) { const t = i / n; if (s === 3 && t > .3 && t < .7) continue; gp.push(paint(new THREE.CylinderGeometry(.06, .07, 1, 5), C.wood, M4(lerp(x0, x1, t), .5, lerp(z0, z1, t)))); }
+    if (s === 3) { rail(x0, z0, lerp(x0, x1, .3), lerp(z0, z1, .3)); rail(lerp(x0, x1, .7), lerp(z0, z1, .7), x1, z1); } else rail(x0, z0, x1, z1); }
+  for (let r = -d / 2 + .8; r < d / 2 - .5; r += .8) for (let c = -w / 2 + .8; c < w / 2 - .5; c += .7) gp.push(paint(new THREE.IcosahedronGeometry(.2, 0), rand() < .5 ? C.canopyLight : C.grassShade, M4(c, .15, r + .4)));
+  placeProp(gp, GARDEN.x, GARDEN.z, GARDEN.rot);
+  const c = Math.cos(GARDEN.rot), s = Math.sin(GARDEN.rot), toW = (lx, lz) => [GARDEN.x + lx * c + lz * s, GARDEN.z - lx * s + lz * c];
+  for (let si = 0; si < 4; si++) { const [x0, z0] = corners[si], [x1, z1] = corners[(si + 1) % 4];
+    for (let t = 0; t <= 1; t += .05) { if (si === 3 && t > .3 && t < .7) continue; const [x, z] = toW(lerp(x0, x1, t), lerp(z0, z1, t)); markBlocked(x, z, .2); } }
+  for (let lx = -w / 2; lx <= w / 2; lx += .5) for (let lz = -d / 2; lz <= d / 2; lz += .5) { const [x, z] = toW(lx, lz); markOccupied(x, z, .5); }
+}
+const dummies = [];
+function buildDummies() {
+  for (const [rx, rz] of VIL.dummies) { const x = VX + rx, z = VZ + rz;
+    const parts = [paint(new THREE.CylinderGeometry(.08, .1, 1.9, 6), C.wood, M4(0, .95, 0)), paint(new THREE.CylinderGeometry(.3, .36, .9, 7), C.straw, M4(0, 1.2, 0), .1),
+      paint(new THREE.CylinderGeometry(.33, .33, .07, 7), C.wood, M4(0, 1.0, 0)), paint(new THREE.CylinderGeometry(.33, .33, .07, 7), C.wood, M4(0, 1.45, 0)),
+      paint(new THREE.CylinderGeometry(.09, .09, 1.4, 6), C.straw, M4(0, 1.45, 0, 0, 0, Math.PI / 2), .1), paint(new THREE.IcosahedronGeometry(.25, 0), C.straw, M4(0, 1.95, 0), .1),
+      paint(new THREE.BoxGeometry(.7, .08, .12), C.wood, M4(0, .04, 0)), paint(new THREE.BoxGeometry(.12, .08, .7), C.wood, M4(0, .04, 0))];
+    const mat = matVC.clone(), mesh = new THREE.Mesh(merge(parts), mat); mesh.castShadow = mesh.receiveShadow = true;
+    const g = new THREE.Group(); g.position.set(x, heightAt(x, z), z); g.rotation.y = rr(0, 6); g.add(mesh); scene.add(g);
+    dummies.push({ x, z, g, mat, flash: 0, wobT: 9, axis: new THREE.Vector3(1, 0, 0), baseQ: g.quaternion.clone() }); markBlocked(x, z, .45); markOccupied(x, z, 1.2); }
+}
+function buildBridge() {
+  BRIDGE.hNear = heightAt(BRIDGE.near.x, BRIDGE.near.z) + .12; BRIDGE.hFar = heightAt(BRIDGE.far.x, BRIDGE.far.z) + .12;
+  const parts = [], L = BRIDGE.hl;
+  for (let s = -L; s <= L; s += .36) parts.push(paint(new THREE.BoxGeometry(.32, .12, BRIDGE.hw * 2 + .3), rand() < .5 ? C.wood : C.woodLight, M4(s, deckY(s) - .06, 0, 0, 0, rr(-.03, .03))));
+  for (const side of [-1, 1]) {
+    for (let s = -L; s <= L + .01; s += L / 3) parts.push(paint(new THREE.BoxGeometry(.14, .9, .14), C.wood, M4(s, deckY(s) + .4, side * (BRIDGE.hw + .1))));
+    for (let i = 0; i < 12; i++) { const s0 = -L + i * L / 6, s1 = s0 + L / 6, y0 = deckY(s0) + .8, y1 = deckY(s1) + .8;
+      parts.push(paint(new THREE.BoxGeometry(Math.hypot(s1 - s0, y1 - y0) + .03, .08, .09), C.woodLight, M4((s0 + s1) / 2, (y0 + y1) / 2, side * (BRIDGE.hw + .1), 0, 0, Math.atan2(y1 - y0, s1 - s0)))); }
+    for (const s of [-RH * .5, 0, RH * .5]) { const top = deckY(s), bot = TER.riverBed - .3; parts.push(paint(new THREE.CylinderGeometry(.15, .17, top - bot, 6), C.wood, M4(s, (top + bot) / 2, side * (BRIDGE.hw - .2)))); }
+  }
+  const m = new THREE.Mesh(merge(parts), matVC); m.castShadow = m.receiveShadow = true;
+  m.position.set(BRIDGE.cx, 0, BRIDGE.cz); m.rotation.y = Math.atan2(-BRIDGE.az, BRIDGE.ax); scene.add(m);
+  return m;
+}
+/* ---------- princely court: log long house with shingle roof, porch, courtyard, granary, shed, bench, banner ---------- */
+const banners = [];
+function shingleRows(len, sl, seed) {   // overlapping rows of wooden shingles in slab space (x along the ridge, z ridge(−) → eave(+), y outward)
+  const parts = [], n = Math.ceil(sl / .42), stp = sl / n, pal = C.courtShingle, light = new THREE.Color('#8A8078');
+  for (let i = 0; i < n; i++) { const base = pal[(i + seed) % 3];
+    parts.push(paint(new THREE.BoxGeometry(len, .07, stp * 1.3, 3, 1, 1), (cx, cy, cz) => out(base, cx, i), M4(0, .05 + (i % 2) * .012, -sl / 2 + (i + .5) * stp, -.09, 0, 0), .03)); }
+  function out(base, cx, i) { return _col.copy(base).lerp(light, smooth(.55, .72, fbm(cx * .18 + seed, i * .35, 2)) * .55); }
+  return merge(parts);
+}
+function buildCourt() {
+  const K = COURT, L = K.len, Wd = K.wid, P = K.porch, parts = [], wc = C.courtWood, wallH = 3.3, lh = .47, n = Math.round(wallH / lh), top = .25 + wallH;
+  parts.push(paint(new THREE.BoxGeometry(L + .6, .45, Wd + .6), C.greyB, M4(0, .02, 0), .08));                  // low stone sill
+  parts.push(paint(new THREE.BoxGeometry(L - .3, wallH, Wd - .3), '#3B2A1C', M4(0, .25 + wallH / 2, 0)));        // dark gaps between the logs
+  const doorHW = 1.25, doorH = 2.3;
+  for (let k = 0; k < n; k++) { const y = .25 + k * lh + lh / 2;                                                   // horizontal logs, notched & overlapping corners
+    for (const s of [1, -1]) for (const [a, b] of (s > 0 && y < .25 + doorH ? [[-L / 2 - .4, -doorHW], [doorHW, L / 2 + .4]] : [[-L / 2 - .4, L / 2 + .4]]))
+      parts.push(paint(new THREE.CylinderGeometry(.24, .24, b - a, 6), wc[k % 3], M4((a + b) / 2, y, s * Wd / 2, 0, 0, Math.PI / 2), .04));
+    for (const s of [1, -1]) parts.push(paint(new THREE.CylinderGeometry(.24, .24, Wd + .8, 6), wc[(k + 1) % 3], M4(s * L / 2, y + lh / 2, 0, Math.PI / 2, 0, 0), .04)); }
+  for (const t of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(doorHW - .05, doorH, .12), '#5A3E26', M4(t * doorHW / 2, .25 + doorH / 2, Wd / 2 + .12)));   // wide double main door
+  parts.push(paint(new THREE.BoxGeometry(2 * doorHW + .5, .25, .3), wc[1], M4(0, .25 + doorH + .1, Wd / 2 + .15)));
+  for (const s of [1, -1]) for (const wx of [-7.5, -4.2, 4.2, 7.5]) {                                             // small windows with open shutters
+    parts.push(paint(new THREE.BoxGeometry(.7, .5, .1), '#140E09', M4(wx, 1.9, s * (Wd / 2 + .2))));
+    for (const t of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.36, .52, .05), wc[2], M4(wx + t * .52, 1.9, s * (Wd / 2 + .32), 0, t * s * 1.1, 0))); }
+  const a = 55 * Math.PI / 180, ta = Math.tan(a), ov = .8, hs = Wd / 2 + ov, yR = top + (Wd / 2) * ta, yE = top - ov * ta, sl = hs / Math.cos(a), len = L + 1.2;
+  for (const s of [1, -1]) parts.push(shingleRows(len, sl, s > 0 ? 0 : 1).applyMatrix4(M4(0, (yR + yE) / 2 + Math.cos(a) * .06, s * hs / 2 + s * Math.sin(a) * .06, s * a, s < 0 ? Math.PI : 0, 0)));   // steep shingled gable roof
+  for (const s of [1, -1]) parts.push(paint(new THREE.BoxGeometry(len + .2, .07, .45), wc[0], M4(0, yR + .2, s * .16, s * a, 0, 0)));   // ridge board
+  const sh = new THREE.Shape(); sh.moveTo(-Wd / 2, 0); sh.lineTo(Wd / 2, 0); sh.lineTo(0, (Wd / 2) * ta); sh.closePath();
+  for (const s of [1, -1]) {                                                                                      // gables: board fill, smoke hole, crossed carved boards
+    parts.push(paint(new THREE.ExtrudeGeometry(sh, { depth: .12, bevelEnabled: false }), wc[1], M4(s * L / 2 - .06, top, 0, 0, Math.PI / 2, 0)));
+    parts.push(paint(new THREE.BoxGeometry(.14, .3, .5), '#140E09', M4(s * (L / 2 + .02), yR - 1.1, 0)));
+    for (const side of [1, -1]) { const dc = (sl - 1) / 2, dy = -Math.sin(a), dz = side * Math.cos(a);
+      parts.push(paint(new THREE.BoxGeometry(.12, .32, sl + 1), wc[0], M4(s * (len / 2 + .05), yR + .25 + dy * dc, dz * dc, side * a, 0, 0)));
+      parts.push(paint(new THREE.OctahedronGeometry(.17, 0), wc[2], M4(s * (len / 2 + .05), yR + .25 - dy * 1, -dz * 1))); } }
+  const pl = L * K.porchLen, pz0 = Wd / 2 + ov - .2, pz1 = Wd / 2 + P, py0 = yE + .02, py1 = 2.1;                  // covered porch on carved posts
+  parts.push(paint(new THREE.BoxGeometry(pl, .15, P), wc[2], M4(0, .1, Wd / 2 + P / 2)));
+  for (const px of [-pl / 2 + .3, -pl / 6, pl / 6, pl / 2 - .3]) { if (Math.abs(px) < doorHW + .4) continue;
+    parts.push(paint(new THREE.CylinderGeometry(.13, .16, py1, 6), wc[1], M4(px, py1 / 2, pz1 - .25)), paint(new THREE.CylinderGeometry(.21, .21, .16, 6), wc[0], M4(px, py1 * .55, pz1 - .25)),
+      paint(new THREE.CylinderGeometry(.19, .13, .3, 6), wc[0], M4(px, py1 - .12, pz1 - .25)), paint(new THREE.BoxGeometry(.5, .14, .5), wc[2], M4(px, py1 + .05, pz1 - .25))); }
+  parts.push(paint(new THREE.BoxGeometry(pl + .3, .18, .22), wc[0], M4(0, py1 + .15, pz1 - .25)));
+  { const pa = Math.atan2(py0 - py1, pz1 - pz0), psl = Math.hypot(pz1 - pz0, py0 - py1) + .5;
+    parts.push(shingleRows(pl + .4, psl, 2).applyMatrix4(M4(0, (py0 + py1) / 2 + .18, (pz0 + pz1) / 2 + .1, pa, 0, 0))); }
+  const mesh = new THREE.Mesh(merge(parts), matVC); mesh.castShadow = mesh.receiveShadow = true;
+  mesh.position.set(K.x, heightAt(K.x, K.z) - .05, K.z); mesh.rotation.y = K.ry; scene.add(mesh); mesh.updateMatrixWorld(true);
+  smokeSources.push(mesh.localToWorld(new THREE.Vector3(L / 2 + .3, yR - 1, 0)));                                // faint smoke from the gable smoke hole
+  { const c0 = K.toW(0, 0); markRect(c0.x, c0.z, L / 2 + .45, Wd / 2 + .45, K.ry); }
+  for (const px of [-pl / 2 + .3, -pl / 6, pl / 6, pl / 2 - .3]) { const q = K.toW(px, pz1 - .25); markBlocked(q.x, q.z, .2); }
+  buildCourtyard(pz1);
+  buildGranary(K.granaryP); buildShed(K.shedP);
+}
+function buildCourtyard(z0) {   // low wattle fence with its own gateway, bench on the porch, tall banner pole
+  const K = COURT, z1 = YARD1, hw = K.yardHalf, g = K.yardGate, parts = [], blocks = [];
+  const fence = (x0, zA, x1, zB) => { const len = Math.hypot(x1 - x0, zB - zA), n = Math.max(1, Math.round(len / 1.1)), ang = Math.atan2(zB - zA, x1 - x0);
+    for (let i = 0; i <= n; i++) { const t = i / n; parts.push(paint(new THREE.CylinderGeometry(.05, .06, .95, 4), C.wood, M4(lerp(x0, x1, t), .47, lerp(zA, zB, t)))); }
+    for (const y of [.35, .7]) parts.push(paint(new THREE.BoxGeometry(len, .1, .06), C.woodLight, M4((x0 + x1) / 2, y, (zA + zB) / 2, 0, -ang, 0)));
+    for (let t = 0; t <= 1; t += .5 / len) blocks.push([lerp(x0, x1, t), lerp(zA, zB, t)]); };
+  fence(-hw, z0, -hw, z1); fence(hw, z0, hw, z1); fence(-hw, z1, -g, z1); fence(g, z1, hw, z1);
+  for (const t of [-1, 1]) parts.push(paint(new THREE.CylinderGeometry(.11, .13, 1.9, 6), C.wood, M4(t * g, .95, z1)));   // gateway
+  parts.push(paint(new THREE.BoxGeometry(2 * g + .5, .16, .18), C.wood, M4(0, 1.85, z1)));
+  parts.push(paint(new THREE.BoxGeometry(2.2, .1, .45), C.woodLight, M4(-4.2, .5, z0 - 1.2)), paint(new THREE.BoxGeometry(.12, .4, .4), C.wood, M4(-5.1, .25, z0 - 1.2)), paint(new THREE.BoxGeometry(.12, .4, .4), C.wood, M4(-3.3, .25, z0 - 1.2)));   // bench
+  parts.push(paint(new THREE.CylinderGeometry(.07, .1, 6.5, 6), C.wood, M4(g + 1.2, 3.25, z1 + .6)), paint(new THREE.BoxGeometry(1.5, .08, .08), C.wood, M4(g + 1.9, 6.1, z1 + .6)));   // banner pole
+  const m = new THREE.Mesh(merge(parts), matVC); m.castShadow = m.receiveShadow = true; m.position.set(K.x, heightAt(K.x, K.z) - .05, K.z); m.rotation.y = K.ry; scene.add(m);
+  const flag = new THREE.Mesh(merge([paint(new THREE.BoxGeometry(1.3, .95, .04), C.banner, M4(.65, -.48, 0), .04), paint(new THREE.BoxGeometry(1.3, .16, .05), '#E3B341', M4(.65, -.5, 0), .02)]), matVC);
+  flag.position.set(g + 1.25, 6.05, z1 + .6); m.add(flag); banners.push(flag);
+  for (const [x, z] of blocks) { const q = K.toW(x, z); markBlocked(q.x, q.z, .2); }
+  { const q = K.toW(g + 1.2, z1 + .6); markBlocked(q.x, q.z, .2); }
+}
+function buildGranary(p) {   // raised granary on posts with mushroom stones, plank body, shingle roof, ladder (<600 tris)
+  const parts = [], wc = C.courtWood;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(paint(new THREE.CylinderGeometry(.12, .14, 1.1, 4), wc[1], M4(sx * .95, .55, sz * .95)), paint(new THREE.CylinderGeometry(.28, .22, .12, 5), C.greyA, M4(sx * .95, 1.15, sz * .95)));
+  parts.push(paint(new THREE.BoxGeometry(2.6, .15, 2.6), wc[2], M4(0, 1.27, 0)), paint(new THREE.BoxGeometry(2.3, 1.7, 2.3), wc[0], M4(0, 2.2, 0)));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.18, 1.8, .18), wc[1], M4(sx * 1.15, 2.2, sz * 1.15)));
+  parts.push(paint(new THREE.BoxGeometry(.7, 1.1, .08), '#3A2818', M4(0, 2.05, 1.17)));
+  for (const s of [1, -1]) parts.push(shingleRows(3.1, 1.9, s > 0 ? 0 : 1).applyMatrix4(M4(0, 3.55, s * .72, s * .85, s < 0 ? Math.PI : 0, 0)));
+  for (const t of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.07, 1.6, .07), wc[1], M4(t * .3, .7, 1.75, -.35, 0, 0)));
+  for (let i = 0; i < 4; i++) parts.push(paint(new THREE.BoxGeometry(.6, .05, .07), wc[2], M4(0, .25 + i * .35, 1.98 - i * .13)));
+  const m = new THREE.Mesh(merge(parts), matVC); m.castShadow = m.receiveShadow = true; m.position.set(p.x, heightAt(p.x, p.z) - .05, p.z); m.rotation.y = p.ry; scene.add(m);
+  markRect(p.x, p.z, 1.35, 1.35, p.ry, .1);
+}
+function buildShed(p) {   // small open-fronted stable/shed with a lean-to roof, hay and a manger (<600 tris)
+  const parts = [], wc = C.courtWood;
+  parts.push(paint(new THREE.BoxGeometry(4, 2.2, .15), wc[0], M4(0, 1.1, -1.4)));
+  for (const s of [1, -1]) parts.push(paint(new THREE.BoxGeometry(.15, 2.2, 2.8), wc[1], M4(s * 2, 1.1, 0)));
+  for (const s of [1, -1]) parts.push(paint(new THREE.CylinderGeometry(.1, .12, 1.9, 6), wc[1], M4(s * 1.9, .95, 1.35)));
+  parts.push(shingleRows(4.6, 3.4, 1).applyMatrix4(M4(0, 2.15, 0, -.32, Math.PI, 0)));   // lean-to roof falling to the back
+  parts.push(paint(new THREE.IcosahedronGeometry(.8, 0), C.thatch, M4(-1, .45, -.6, 0, 0, 0, 1.2, .6, 1)), paint(new THREE.BoxGeometry(1.4, .5, .5), wc[2], M4(1, .35, -1)));
+  const m = new THREE.Mesh(merge(parts), matVC); m.castShadow = m.receiveShadow = true; m.position.set(p.x, heightAt(p.x, p.z) - .05, p.z); m.rotation.y = p.ry; scene.add(m);
+  markRect(p.x, p.z, 2.1, 1.5, p.ry, .1);
+}
+function buildVillage() { HOUSES.forEach(buildHouse); buildCourt(); buildSmoke(); buildFortification(); buildVillageProps(); buildDummies(); markOccupied(VX, VZ, 4); }
+
+/* =====================================================================
+   FORD — wide shallow crossing with stepping stones, foam rings, splashes
+   ===================================================================== */
+let fordFX = null;
+function buildFord() {
+  const F = FORD, A = LAY.ford; let u0 = null, u1 = null;
+  for (let u = -F.hl; u <= F.hl; u += .1) if (heightAt(F.cx + F.ax * u, F.cz + F.az * u) < WL - .02) { if (u0 === null) u0 = u; u1 = u; }
+  const P = (u, t) => ({ x: F.cx + F.ax * u + F.tx * t, z: F.cz + F.az * u + F.tz * t });   // u = across the river, t = along the flow
+  const stones = [], fits = (x, z, r) => stones.every(s => Math.hypot(s.x - x, s.z - z) > s.r + r + .06);
+  // 1) a loose zig-zag line of stones across (purely decorative now: the hero wades)
+  for (let u = u0 + .35, t = rr(-1.2, 1.2), side = rand() < .5 ? 1 : -1; u < u1 - .15;) {
+    const p = P(u, t); stones.push({ ...p, u, t, r: rr(.32, .47), top: WL + rr(.12, .34), chain: true });
+    const step = rr(1.0, 1.45), ang = side * rr(.35, .9); side = -side;
+    u += step * Math.cos(ang); t = clamp(t + step * Math.sin(ang), -A.zone, A.zone); }
+  { const l = stones[stones.length - 1]; if (u1 + .3 - l.u > 1.4) { const u = u1 - .3, t = clamp(l.t + rr(-.4, .4), -A.zone, A.zone); stones.push({ ...P(u, t), u, t, r: rr(.32, .45), top: WL + rr(.12, .3), chain: true }); } }   // close the last gap to the far bank
+  // 2) natural scatter around it: clusters, loners, big and small, a few just under the surface
+  const total = A.stones[0] + Math.floor(rand() * (A.stones[1] - A.stones[0] + 1));
+  for (let tries = 0; stones.length < total && tries < 800; tries++) {
+    const cl = rand() < .45 ? pickR(stones) : null, r = rand() < .25 ? rr(.6, .95) : rr(.2, .5);
+    const u = cl ? cl.u + rr(-1.4, 1.4) : rr(u0 - .2, u1 + .2), t = cl ? cl.t + rr(-1.4, 1.4) : rr(-A.zone, A.zone), p = P(u, t);
+    if (Math.abs(t) > A.zone + .5 || heightAt(p.x, p.z) > WL - .05 || !fits(p.x, p.z, r)) continue;
+    const sub = stones.filter(s => s.top < WL).length < A.submerged && rand() < .4;
+    stones.push({ ...p, u, t, r, top: sub ? WL - rr(.04, .12) : WL + rr(.05, .42) * (r > .6 ? 1.25 : 1) }); }
+  F.stones = stones;   // big ones become obstacles in finalizeGrid, small/submerged ones are waded over
+  const parts = [];
+  for (const s of stones) {   // irregular boulders: varied facets, flattened tops, darker wet band at the waterline
+    const bed = heightAt(s.x, s.z) - .25, h = Math.max(.3, s.top - bed), seg = 6 + Math.floor(rand() * 3), g = new THREE.CylinderGeometry(s.r * rr(.6, .85), s.r, h, seg, 3), p = g.attributes.position;
+    const sx = rr(.75, 1.25), sz = rr(.75, 1.25), key0 = Math.floor(rand() * 1e5);
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = hash2(Math.round(x * 97) * 7 + Math.round(y * 89) * 13 + Math.round(z * 83) * 31, key0);
+      p.setXYZ(i, x * sx * (.82 + k * .36), y + (y > h / 2 - 1e-3 ? (k - .5) * .07 : 0), z * sz * (.82 + k * .36)); }
+    parts.push(paint(g, (cx, cy, cz, nx, ny, nz, out) => { greyFace(cx, cy, cz, nx, ny, nz, out); if (ny < .5 && Math.abs(cy - WL) < .2) out.multiplyScalar(.6); },
+      M4(s.x, bed + h / 2, s.z, 0, rr(0, 6.28), 0), .03)); }
+  const mesh = new THREE.Mesh(merge(parts), matVC); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
+  const peb = new ChunkedInstances(paint(jitter(new THREE.DodecahedronGeometry(1, 0), .3, 5), greyFace, null, .1), false);   // pebbles on the visible bed
+  for (let i = 0, t = 0; i < A.pebbles && t < 5000; t++) { const u = rr(-F.hl, F.hl), l = rr(-7, 7), x = F.cx + F.ax * u - F.az * l, z = F.cz + F.az * u + F.ax * l, h = heightAt(x, z);
+    if (h > WL - .08) continue; const s = rr(.06, .16); peb.add(x, h + s * .25, z, rr(0, 6), s, s * .6, s, .25); i++; }
+  peb.build();
+  const rings = [];
+  for (const s of stones) for (let k = 0; k < 2; k++) { const m = new THREE.Mesh(new THREE.RingGeometry(s.r * 1.05, s.r * 1.05 + .09, 10).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: C.foam, transparent: true, opacity: 0, depthWrite: false }));
+    m.position.set(s.x, WL + .09, s.z); m.renderOrder = 5; scene.add(m); rings.push({ m, ph: k * .5 + rand() * .2, w: s.top < WL ? .45 : 1 }); }
+  const SPL = 90, spl = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(.07, 0), new THREE.MeshBasicMaterial({ color: C.foam }), SPL); spl.frustumCulled = false; scene.add(spl);
+  const wade = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(new THREE.RingGeometry(.18, .26, 12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: C.foam, transparent: true, opacity: 0, depthWrite: false }));
+    m.renderOrder = 5; scene.add(m); return { m, life: 0 }; });   // expanding rings at the hero's feet
+  fordFX = { stones: stones.filter(s => s.top > WL), rings, spl, wade, wi: 0, drops: Array.from({ length: SPL }, () => ({ life: 0, p: new THREE.Vector3(0, -99, 0), v: new THREE.Vector3() })), di: 0, acc: 0 };
+  return mesh;
+}
+function spawnWadeSplash(x, z) {   // one footstep in the water: a ripple ring and a few splash drops
+  const F = fordFX, w = F.wade[F.wi = (F.wi + 1) % F.wade.length]; w.life = 1; w.m.position.set(x, WL + .08, z);
+  for (let i = 0; i < 5; i++) { const d = F.drops[F.di = (F.di + 1) % F.drops.length]; d.life = rr(.3, .5); d.p.set(x + rr(-.15, .15), WL + .06, z + rr(-.15, .15)); d.v.set(rr(-.9, .9), rr(1, 1.8), rr(-.9, .9)); }
+}
+function updateFord(dt, t) {
+  const F = fordFX; if (!F) return;
+  for (const r of F.rings) { const p = (t * .55 + r.ph) % 1; r.m.scale.setScalar(1 + p * 1.1); r.m.material.opacity = (1 - p) * .55 * r.w; }
+  for (const w of F.wade) { if (w.life <= 0) { w.m.material.opacity = 0; continue; } w.life -= dt * 1.4; w.m.scale.setScalar(1 + (1 - w.life) * 4); w.m.material.opacity = Math.max(0, w.life) * .7; }
+  F.acc += dt;
+  while (F.acc > .04) { F.acc -= .04; const s = pickR(F.stones), d = F.drops[F.di = (F.di + 1) % F.drops.length];   // spray where the current hits the upstream face
+    d.life = rr(.35, .6); d.p.set(s.x - FORD.tx * s.r * .9 + rr(-.15, .15), WL + .08, s.z - FORD.tz * s.r * .9 + rr(-.15, .15));
+    d.v.set(-FORD.tx * rr(.2, .6) + rr(-.4, .4), rr(.8, 1.6), -FORD.tz * rr(.2, .6) + rr(-.4, .4)); }
+  for (let i = 0; i < F.drops.length; i++) { const d = F.drops[i]; if (d.life > 0) { d.life -= dt; d.v.y -= 6 * dt; d.p.addScaledVector(d.v, dt); }
+    const k = d.life > 0 && d.p.y > WL ? Math.min(1, d.life * 4) : 0; _m.compose(d.p, _q.identity(), _s.set(k, k, k)); F.spl.setMatrixAt(i, _m); }
+  F.spl.instanceMatrix.needsUpdate = true;
+}
+
+/* =====================================================================
+   REED BED — on the shallow shelf at the lake's meadow side: dense reed tufts (green blades mixed with
+   dry yellowish ones), cattails, lily pads at the outer edge. Gentle wind sway in the vertex shader,
+   with the phase varied per instance. The whole bed is water or wet mud and is not walkable.
+   ===================================================================== */
+function ribbonBlade(pos, col, a, ox, oz, H, bend, w0, shadeFn) {   // thin tapering blade, bent outward, 3 segments (6 tris)
+  const ca = Math.cos(a + 1.5708), sa = Math.sin(a + 1.5708), rows = [0, .35, .7, 1].map(t => { const w = w0 * Math.pow(1 - t, .7) + .002, cx = ox + Math.cos(a) * bend * t * t, cz = oz + Math.sin(a) * bend * t * t;
+    return [[cx - ca * w, t * H, cz - sa * w], [cx + ca * w, t * H, cz + sa * w], shadeFn(t)]; });
+  const put = (p, s) => { pos.push(...p); col.push(s[0], s[1], s[2]); };
+  for (let r = 0; r < 3; r++) { const A = rows[r], B = rows[r + 1]; put(A[0], A[2]); put(A[1], A[2]); put(B[0], B[2]); put(A[1], A[2]); put(B[1], B[2]); put(B[0], B[2]); }
+}
+function reedTuftGeo() {   // 3 blades, 18 tris; local height 0…1 drives the sway
+  const pos = [], col = [], g = new THREE.BufferGeometry();
+  for (let b = 0; b < 3; b++) { const a = b * 2.1 + .3; ribbonBlade(pos, col, a, Math.cos(a) * .05, Math.sin(a) * .05, [1, .86, .72][b], .1 + b * .05, .035, t => { const s = lerp(.72, 1.12, t); return [s, s, s]; }); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
+}
+function cattailGeo() {   // stem + two leaves (reed green) + brown cylindrical head and a thin spike
+  const pos = [], col = [], g = new THREE.BufferGeometry(), green = t => { const s = lerp(.6, 1.05, t); return [C.reed.r * s, C.reed.g * s, C.reed.b * s]; };
+  ribbonBlade(pos, col, .4, 0, 0, 1, .02, .012, green); ribbonBlade(pos, col, 2.2, .03, 0, .8, .14, .03, green); ribbonBlade(pos, col, 4.1, -.02, .02, .7, .16, .03, green);
+  const parts = [g];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  parts.push(paint(new THREE.CylinderGeometry(.045, .045, .2, 6, 1), C.cattail, M4(0, .84, 0), .06), paint(new THREE.ConeGeometry(.012, .1, 3), C.reedDry, M4(0, .99, 0), .05));
+  const m = merge(parts); m.computeVertexNormals(); return m;
+}
+function buildReeds() {
+  const RD = REED, half = RD.length / 2, colr = new THREE.Color(), rv = (a, b) => rr(a, b);
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+  mat.onBeforeCompile = sh => { sh.uniforms.uTime = waveTime;
+    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      { vec3 ip = instanceMatrix[3].xyz; float ph = ip.x * 1.7 + ip.z * 2.3 + fract(sin(dot(ip.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.28;   // per-instance phase
+        float k = position.y * position.y * ${RD.sway.toFixed(3)};
+        vec2 sw = vec2(sin(uTime * 1.5 + ph) + .45 * sin(uTime * 2.7 + ph * 1.3) + .6, .5 * cos(uTime * 1.2 + ph * .7) + .2) * k;   // gentle gusts, slight lean downwind
+        transformed += inverse(mat3(instanceMatrix)) * vec3(sw.x, 0., sw.y); }`);
+    injectCloudShadow(sh); };
+  const reeds = new THREE.InstancedMesh(reedTuftGeo(), mat, RD.clumps), cats = new THREE.InstancedMesh(cattailGeo(), mat, RD.cattails);
+  let n = 0, nc = 0;
+  for (let t = 0; t < RD.clumps * 40 && n < RD.clumps; t++) {   // densest at the shore, thinning toward open water, irregular outer edge (reach W varies along the shore)
+    const along = rv(-half - .5, half + .5), W0 = reedInfo(reedPos(along, 1).x, reedPos(along, 1).z).W, din = rv(-.5, W0 * 1.1), p = reedPos(along, din), I = reedInfo(p.x, p.z), h = heightAt(p.x, p.z);
+    const dens = I.m * (1 - smooth(I.W * .55, I.W * 1.08, din)) * smooth(-.6, .1, din) * (.75 + .5 * vnoise(along * .8 + 9, din * .8));
+    if (rand() > dens || h > WL + .22 || h < WL - .8) continue;
+    const s = rv(.8, 1.25), dry = rand() < RD.dryShare;
+    colr.copy(C.reed).lerp(C.reedDry, dry ? rv(.65, 1) : rv(0, .2)).multiplyScalar(rv(.9, 1.08));
+    reeds.setMatrixAt(n, M4(p.x, h - .05, p.z, rv(-.13, .13), rv(0, 6.28), rv(-.13, .13), s, rv(RD.height[0], RD.height[1]) * lerp(1, .75, clamp(din / I.W, 0, 1)), s)); reeds.setColorAt(n, colr); n++;
+    markBlocked(p.x, p.z, 0); markOccupied(p.x, p.z, .4);
+    if (nc < RD.cattails && din > .2 && din < I.W * .85 && rand() < .06) {
+      cats.setMatrixAt(nc, M4(p.x + rv(-.2, .2), h - .05, p.z + rv(-.2, .2), rv(-.08, .08), rv(0, 6.28), rv(-.08, .08), rv(.9, 1.2), rv(1.5, 2.3), rv(.9, 1.2))); cats.setColorAt(nc, colr.setRGB(1, 1, 1).multiplyScalar(rv(.92, 1.06))); nc++; }
+  }
+  reeds.count = n; cats.count = nc;
+  for (const im of [reeds, cats]) { im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); }
+  const padG = new THREE.CircleGeometry(.36, 10, .35, Math.PI * 2 - .7).rotateX(-Math.PI / 2), pads = [new ChunkedInstances(paint(padG.clone(), C.lily, null, .08), false),
+    new ChunkedInstances(merge([paint(padG.clone(), C.lily, null, .08), paint(new THREE.OctahedronGeometry(.07, 0), C.lilyFlower, M4(.05, .05, .05, 0, 0, 0, 1, .7, 1), .04)]), false)];
+  const placed = [];
+  for (let i = 0, t = 0; i < RD.lilyPads && t < 4000; t++) {   // lily pads on the water at the outer edge of the reed bed
+    const along = rv(-half, half), W0 = reedInfo(reedPos(along, 1).x, reedPos(along, 1).z).W, din = rv(W0 * .7, W0 + .5), p = reedPos(along, din), I = reedInfo(p.x, p.z);
+    if (I.m < .35 || heightAt(p.x, p.z) > WL - .2 || placed.some(q => Math.hypot(q.x - p.x, q.z - p.z) < .65)) continue;
+    pads[rand() < .2 ? 1 : 0].add(p.x, WL + .045, p.z, rv(0, 6.28), rv(.7, 1.3), 1, undefined, .1); placed.push(p); i++; }
+  pads.forEach(c => c.build());
+}
+
+/* =====================================================================
+   VEGETATION (chunked instancing)
+   ===================================================================== */
+function canopyFace(cx, cy, cz, nx, ny, nz, out) { out.copy(C.canopyDark).lerp(C.canopyLight, clamp(ny * .6 + .45 + (rand() - .5) * .3, 0, 1)); }
+function deciduousGeo(blobs, detail, seed) {   // ≤300 tris
+  const R = mulberry32(seed), parts = [paint(new THREE.CylinderGeometry(.13, .22, 2.6, 6, 1, true), C.wood, M4(0, 1.0, 0))];
+  for (let i = 0; i < blobs; i++) { const a = R() * 6.28, d = i === 0 ? 0 : .55 + R() * .45, r = (i === 0 ? 1.2 : .85) + R() * .3;
+    parts.push(paint(jitter(new THREE.IcosahedronGeometry(r, detail), .18), canopyFace, M4(Math.cos(a) * d, 2.6 + (i === 0 ? .35 : R() * .6), Math.sin(a) * d, 0, 0, 0, 1, .9, 1), .05)); }
+  return merge(parts);
+}
+function coniferGeo(tiers, seed) {
+  const R = mulberry32(seed), parts = [paint(new THREE.CylinderGeometry(.1, .17, 1.8, 6, 1, true), C.wood, M4(0, .5, 0))];
+  for (let i = 0; i < tiers; i++) { const t = i / (tiers - 1), r = lerp(1.35, .6, t), h = lerp(1.9, 1.4, t);
+    parts.push(paint(new THREE.ConeGeometry(r, h, 7), (cx, cy, cz, nx, ny, nz, out) => out.copy(C.conifer).multiplyScalar(ny < -.5 ? .7 : .9 + rand() * .25), M4(0, 1.2 + i * 1.05 + h / 2, 0, rr(-.05, .05), R() * 6.28, rr(-.05, .05)), .04)); }
+  return merge(parts);
+}
+function pineGeo(seed) {   // Scots pine, ≤250 tris: crooked trunk (grey-brown → orange-red), bare lower 2/3, flat umbrella crown
+  const R = mulberry32(seed), parts = [], H = 7.5 + R() * 2, crownY = H * .7;
+  let x = 0, z = 0;
+  for (let i = 0; i < 4; i++) { const y0 = H * .82 * i / 4, y1 = H * .82 * (i + 1) / 4, nx = x + (R() - .5) * .4, nz = z + (R() - .5) * .4, len = y1 - y0;
+    parts.push(paint(new THREE.CylinderGeometry(.13 - i * .022, .2 - i * .022, len + .05, 6, 1, true), (cx, cy) => _col.copy(C.pineBarkLow).lerp(C.pineBark, smooth(H * .3, H * .6, cy)),
+      M4((x + nx) / 2, (y0 + y1) / 2, (z + nz) / 2, (nz - z) / len, 0, -(nx - x) / len), .03)); x = nx; z = nz; }
+  const tx = x, tz = z, n = 3 + Math.floor(R() * 4);
+  for (let i = 0; i < n; i++) { const top = i === 0, a = R() * 6.28, d = top ? 0 : .7 + R() * .7, by = top ? H * .9 : crownY + R() * H * .2, r = top ? 1.25 : .8 + R() * .5;
+    const cx = tx + Math.cos(a) * d, cz = tz + Math.sin(a) * d;
+    if (!top) parts.push(paint(new THREE.CylinderGeometry(.035, .06, d + .2, 4, 1, true), C.pineBark, M4((tx + cx) / 2, by - .25, (tz + cz) / 2, Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1), .03));
+    parts.push(paint(jitter(new THREE.IcosahedronGeometry(r, 0), .2, seed + i), (px, py, pz, nx, ny) => _col.copy(C.pineB).lerp(C.pineA, clamp(ny * .5 + .5, 0, 1)), M4(cx, by, cz, 0, R() * 6, 0, 1, .38, 1), .03)); }
+  return merge(parts);
+}
+function birchGeo(seed) {   // slender white trunk with dark marks, small light crown (~130 tris)
+  const R = mulberry32(seed), parts = [], H = 5 + R() * 1.5;
+  parts.push(paint(new THREE.CylinderGeometry(.08, .14, H, 6, 4, true), (cx, cy) => _col.copy(hash2(Math.round(cy * 3.3), seed) < .3 ? C.birchMark : C.birchBark), M4(0, H / 2, 0), .02));
+  for (let i = 0; i < 4; i++) { const a = R() * 6.28, d = i ? .4 + R() * .3 : 0;
+    parts.push(paint(jitter(new THREE.IcosahedronGeometry(.6 + R() * .3, 0), .15, seed + i), (px, py, pz, nx, ny) => _col.copy(C.birchLeaf).multiplyScalar(.8 + .25 * (ny * .5 + .5)), M4(Math.cos(a) * d, H * .78 + R() * H * .25, Math.sin(a) * d, 0, 0, 0, 1, 1.35, 1), .03)); }
+  return merge(parts);
+}
+function bushGeo(seed) { const R = mulberry32(seed), parts = [], n = 2 + Math.floor(R() * 2);
+  for (let i = 0; i < n; i++) { const a = R() * 6.28, d = i ? .35 : 0, r = .45 + R() * .25; parts.push(paint(jitter(new THREE.IcosahedronGeometry(r, 0), .12), canopyFace, M4(Math.cos(a) * d, r * .7, Math.sin(a) * d, 0, 0, 0, 1, .8, 1), .06)); }
+  return merge(parts); }
+function grassGeo() { const parts = []; for (let i = 0; i < 3; i++) { const a = i * 2.1;
+  parts.push(paint(new THREE.ConeGeometry(.06, .5 + i * .08, 3, 1, true), (cx, cy, cz, nx, ny, nz, out) => out.copy(C.grassShade).lerp(C.meadow, rand() * .5), M4(Math.cos(a) * .08, .25, Math.sin(a) * .08, Math.sin(a) * .35, 0, -Math.cos(a) * .35), .05)); }
+  return merge(parts); }
+function flowerGeo() { return merge([paint(new THREE.OctahedronGeometry(.11, 0), '#FFFFFF', M4(0, .32, 0), 0), paint(new THREE.CylinderGeometry(.015, .015, .3, 3, 1, true), '#8FB860', M4(0, .15, 0), 0)]); }
+function scatter(count, accept, place) { let n = 0; for (let t = 0; t < count * 25 && n < count; t++) { const x = rr(-HALF + 2, HALF - 2), z = rr(-HALF + 2, HALF - 2); if (accept(x, z)) { place(x, z); n++; } } }
+function buildVegetation() {
+  const N = CONFIG.counts;
+  const DEC = [deciduousGeo(2, 1, 11), deciduousGeo(3, 1, 23), deciduousGeo(4, 0, 37)].map(g => new ChunkedInstances(g));
+  const CON = [coniferGeo(3, 5), coniferGeo(4, 9), coniferGeo(4, 13)].map(g => new ChunkedInstances(g));
+  const BUSH = [bushGeo(41), bushGeo(57)].map(g => new ChunkedInstances(g)), GRASS = new ChunkedInstances(grassGeo(), false), FLOW = new ChunkedInstances(flowerGeo(), false);
+  const ground = (x, z, maxSlope = .75) => heightAt(x, z) > WL + .6 && pathMaskAt(x, z) < .05 && slopeAt(x, z) < maxSlope;
+  const free = (x, z) => !occupied[cellOf(z) * GN + cellOf(x)];
+  const PINE = [pineGeo(61), pineGeo(73), pineGeo(89)].map(g => new ChunkedInstances(g)), BIRCH = [birchGeo(97), birchGeo(103)].map(g => new ChunkedInstances(g));
+  const pick = set => set[Math.floor(rand() * set.length)];
+  const townCore = (x, z) => 1 - smooth(TOWN.r - 2, TOWN.r + 4, Math.hypot(x - TOWN.x, z - TOWN.z));   // thinner among the towers so they stay readable
+  scatter(N.trees, (x, z) => ground(x, z) && Math.hypot(x - VX, z - VZ) > VIL.r + 3 && canPlace(x, z, 1.1) && rand() < (forestAt(x, z) * .95 + .01) * (1 - townCore(x, z) * .6), (x, z) => {
+    const town = 1 - smooth(TOWN.r + 4, TOWN.r + 22, Math.hypot(x - TOWN.x, z - TOWN.z)), r = rand(), s = rr(.8, 1.2), y = heightAt(x, z) - .15;
+    if (town > .05) {   // sandstone forest: Scots pines dominate, a few birches and spruces toward its edges
+      const pineP = town > .6 ? .88 : N.pineShareTown * .7, birchP = town > .6 ? .05 : .16;
+      if (r < pineP) pick(PINE).add(x, y, z, rr(0, 6.28), s, s * rr(.75, 1.25), s, .12, null, rr(-.08, .08), rr(-.08, .08));
+      else if (r < pineP + birchP) pick(BIRCH).add(x, y, z, rr(0, 6.28), s, s * rr(.85, 1.15), s, .1);
+      else pick(CON).add(x, y, z, rr(0, 6.28), s, s * rr(.9, 1.1), s, .14);
+    } else if (r < N.pineShareElsewhere) pick(PINE).add(x, y, z, rr(0, 6.28), s, s * rr(.75, 1.25), s, .12, null, rr(-.08, .08), rr(-.08, .08));
+    else { const conifer = rand() < lerp(N.coniferShareLow, N.coniferShareUpland, uplandAt(x, z)); pick(conifer ? CON : DEC).add(x, y, z, rr(0, 6.28), s, s * rr(.9, 1.1), s, .14); }
+    markBlocked(x, z, .3); markOccupied(x, z, 1.1); });
+  for (const p of ROCK_PLANTS) { const s = rr(.7, 1.1); if (p.bush) BUSH[rand() < .5 ? 0 : 1].add(p.x, p.y - .05, p.z, rr(0, 6.28), s * .8, s * .7, s * .8, .14); else GRASS.add(p.x, p.y, p.z, rr(0, 6.28), s, s * rr(.8, 1.2), s, .16); }   // tufts & bushes on rock ledges
+  for (const p of TOWN_PLANTS) { if (p.pine) pick(PINE).add(p.x, p.y, p.z, rr(0, 6.28), p.s, p.s * rr(.8, 1.2), p.s, .12, null, rr(-.12, .12), rr(-.12, .12));   // pines & bushes on tower tops
+    else pick(BUSH).add(p.x, p.y, p.z, rr(0, 6.28), p.s * 1.4, p.s * 1.2, p.s * 1.4, .14); }
+  scatter(N.bushes, (x, z) => ground(x, z) && canPlace(x, z, .7) && rand() < (forestAt(x, z) > .05 && forestAt(x, z) < .8 ? .6 : .08),
+    (x, z) => { const s = rr(.8, 1.2); BUSH[rand() < .5 ? 0 : 1].add(x, heightAt(x, z) - .08, z, rr(0, 6.28), s, s * rr(.85, 1.1), s, .14); markOccupied(x, z, .7); });
+  const shoreDens = (x, z, flowers) => { if (sampleSDF(x, z) > 4.5) return 1; const E = bankEdge(x, z);   // sparser toward the mud, none on the bare bank
+    return flowers ? smooth(.6, 1, E.t) * smooth(E.be + E.w, E.be + E.w + 1.5, E.d) : E.t * (.35 + .65 * smooth(E.be - E.w, E.be + E.w + 1.2, E.d)); };
+  scatter(N.grass, (x, z) => ground(x, z, .65) && free(x, z) && rand() < (1 - forestAt(x, z) * .6) * shoreDens(x, z, false),
+    (x, z) => { const s = rr(.8, 1.2); GRASS.add(x, heightAt(x, z) - .03, z, rr(0, 6.28), s, s * rr(.8, 1.2), s, .16); });
+  scatter(N.flowers, (x, z) => ground(x, z, .5) && forestAt(x, z) < .15 && free(x, z) && rand() < shoreDens(x, z, true),
+    (x, z) => { const s = rr(.8, 1.2); FLOW.add(x, heightAt(x, z) - .02, z, rr(0, 6.28), s, s, s, 0, pickR(C.flowers).clone()); });
+  { // a few single grass tufts and small pebbles inside the brown bank, near its border with the green
+    const E0 = SHO.edge, cand = []; for (let k = 0; k < SNN * SNN; k++) if (SDF[k] > .5 && SDF[k] < 3) cand.push(k);
+    const PEB = new ChunkedInstances(paint(jitter(new THREE.DodecahedronGeometry(1, 0), .3, 9), greyFace, null, .1), false);
+    const bankSpot = () => { const k = pickR(cand), x = sAt(k % SNN) + rr(-.25, .25), z = sAt(Math.floor(k / SNN)) + rr(-.25, .25), E = bankEdge(x, z);
+      return E.t < .15 && E.d > E.b1 + .25 && E.d > E.be - E.w - .9 && heightAt(x, z) > WL + .05 && pathMaskAt(x, z) < .05 && slopeAt(x, z) < .6 && free(x, z) && !onBridge(x, z) ? [x, z] : null; };
+    for (let i = 0, t = 0; cand.length && i < E0.tufts && t < E0.tufts * 30; t++) { const p = bankSpot(); if (!p) continue; const s = rr(.5, .8);
+      GRASS.add(p[0], heightAt(p[0], p[1]) - .03, p[1], rr(0, 6.28), s, s * rr(.8, 1.2), s, .16); i++; }
+    for (let i = 0, t = 0; cand.length && i < E0.pebbles && t < E0.pebbles * 30; t++) { const p = bankSpot(); if (!p) continue; const s = rr(.05, .13);
+      PEB.add(p[0], heightAt(p[0], p[1]) + s * .15, p[1], rr(0, 6.28), s, s * rr(.5, .8), s * rr(.8, 1.2), .2); i++; }
+    PEB.build(); }
+  [...DEC, ...CON, ...PINE, ...BIRCH, ...BUSH, GRASS, FLOW].forEach(c => c.build());
+}
+
+/* =====================================================================
+   SKY LIFE: birds & clouds
+   ===================================================================== */
+const birds = [], clouds = [];
+function buildSkyLife() {
+  const wingG = new THREE.BufferGeometry(); wingG.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, .25, 0, 0, -.15, .9, 0, -.35], 3)); wingG.computeVertexNormals();
+  const bm = new THREE.MeshLambertMaterial({ color: C.bird, side: THREE.DoubleSide, flatShading: true });
+  for (let i = 0; i < CONFIG.counts.birds; i++) { const g = new THREE.Group(), l = new THREE.Mesh(wingG, bm), r = new THREE.Mesh(wingG, bm); r.scale.x = -1; g.add(l, r); g.scale.setScalar(rr(.8, 1.2)); scene.add(g);
+    birds.push({ g, l, r, cx: rr(-HALF * .7, HALF * .7), cz: rr(-HALF * .7, HALF * .7), cy: rr(24, 30), rad: rr(10, 24), speed: rr(.25, .45) * (rand() < .5 ? 1 : -1), ph: rr(0, 6.28), flap: rr(7, 10) }); }
+  const CL = CONFIG.clouds, top = new THREE.Color(CL.top), under = new THREE.Color(CL.under);
+  for (let i = 0; i < CONFIG.counts.clouds; i++) {   // softer, smaller clusters of flattened icospheres, white with blue-grey undersides
+    const parts = [], n = 3 + Math.floor(rand() * 3); let ext = 0;
+    for (let k = 0; k < n; k++) { const r = rr(1.5, 2.7), ox = k * 2 - n + rr(-.4, .4), oz = rr(-1, 1); ext = Math.max(ext, Math.abs(ox) + r, Math.abs(oz) + r);
+      parts.push(paint(new THREE.IcosahedronGeometry(r, 0), (cx, cy, cz, nx, ny, nz, out) => out.copy(under).lerp(top, smooth(-.4, .5, ny)), M4(ox, rr(-.2, .4), oz, 0, rr(0, 3), 0, 1, .42, 1), 0)); }
+    const cm = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: CL.opacity, depthWrite: false });
+    const m = new THREE.Mesh(merge(parts), cm), x = rr(-HALF, HALF), z = rr(-HALF, HALF); m.position.set(x, cloudTargetY(x, z, ext), z); m.renderOrder = 4; scene.add(m);
+    clouds.push({ m, v: rr(CL.speed[0], CL.speed[1]), ext, fade: 1 });
+  }
+}
+const WIND = new THREE.Vector2(...CONFIG.clouds.wind).normalize();
+function cloudTargetY(x, z, ext) {   // keep clouds well above the terrain (and trees/towers) under them and just ahead of them
+  const CL = CONFIG.clouds; let m = 0;
+  for (const [ox, oz] of [[0, 0], [ext, 0], [-ext, 0], [0, ext], [0, -ext], [WIND.x * CL.lookAhead, WIND.y * CL.lookAhead]]) m = Math.max(m, heightAt(clamp(x + ox, -HALF, HALF), clamp(z + oz, -HALF, HALF)));
+  return Math.max(CL.minY, m + CL.clearance);
+}
+function updateSkyLife(dt, t, focus) {
+  for (const b of birds) { b.ph += b.speed * dt; const sg = Math.sign(b.speed);
+    b.g.position.set(b.cx + Math.cos(b.ph) * b.rad, b.cy + Math.sin(t * .7 + b.rad) * 1.2, b.cz + Math.sin(b.ph) * b.rad); b.g.rotation.y = Math.atan2(-Math.sin(b.ph) * sg, Math.cos(b.ph) * sg);
+    const f = Math.sin(t * b.flap + b.rad) * .55; b.l.rotation.z = f; b.r.rotation.z = -f; }
+  const CL = CONFIG.clouds, E = HALF + 25;
+  clouds.forEach((c, i) => { const p = c.m.position;
+    p.x += WIND.x * c.v * dt; p.z += WIND.y * c.v * dt;                                   // one consistent wind, wrapping at the world edges
+    if (p.x > E) p.x -= 2 * E; if (p.x < -E) p.x += 2 * E; if (p.z > E) p.z -= 2 * E; if (p.z < -E) p.z += 2 * E;
+    const ty = cloudTargetY(p.x, p.z, c.ext); p.y += (ty - p.y) * Math.min(1, dt * (ty > p.y ? CL.rise * 2 : CL.rise * .5));   // rise early over hills, sink slowly
+    const back = (p.y - focus.y) / ISO_DIR.y, fx = p.x - ISO_DIR.x * back, fz = p.z - ISO_DIR.z * back;   // where it covers the ground on screen
+    c.fade = lerp(c.fade, Math.hypot(fx - focus.x, fz - focus.z) < c.ext + 9 ? 0 : 1, 1 - Math.exp(-dt * 3));   // never hide the hero
+    c.m.material.opacity = CL.opacity * (.05 + .95 * c.fade);
+    const g = heightAt(clamp(p.x, -HALF, HALF), clamp(p.z, -HALF, HALF)), sd = (p.y - g) / SUN_DIR.y;      // ground shadow: projected along the sunlight
+    if (i < CLOUD_N) cloudU.value[i].set(p.x - SUN_DIR.x * sd, p.z - SUN_DIR.z * sd, c.ext * CL.shadowRadius); });
+}
+
+/* =====================================================================
+   HERO (with an x-ray silhouette so hills, rocks and trees never hide him)
+   ===================================================================== */
+const hero = { x: 0, z: 0, rot: 0, targetRot: 0, path: [], speed: 0, attackT: -1, cooldown: 0, hitDone: false, phase: 0, hits: 0 };
+function buildHero() {
+  const mats = {}; const mat = c => mats[c] || (mats[c] = new THREE.MeshLambertMaterial({ color: C[c] || new THREE.Color(c), flatShading: true }));
+  const part = (par, geo, c, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, mat(c)); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(sx, sy, sz); o.castShadow = true; o.receiveShadow = true; par.add(o); return o; };
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const legs = [-1, 1].map(s => { const g = new THREE.Group(); g.position.set(.12 * s, .9, 0); body.add(g);
+    part(g, new THREE.CylinderGeometry(.09, .07, .8, 6), 'pants', 0, -.4, 0); part(g, new THREE.CylinderGeometry(.076, .076, .3, 6), 'wraps', 0, -.62, 0); part(g, new THREE.BoxGeometry(.14, .12, .26), '#3E2C1E', 0, -.84, .04); return g; });
+  const torso = new THREE.Group(); torso.position.y = .9; body.add(torso);
+  part(torso, new THREE.CylinderGeometry(.21, .27, .66, 8), 'tunic', 0, .33, 0); part(torso, new THREE.CylinderGeometry(.27, .34, .32, 8), 'tunic', 0, -.04, 0);
+  part(torso, new THREE.CylinderGeometry(.265, .265, .07, 8), '#3A2616', 0, .1, 0); part(torso, new THREE.BoxGeometry(.08, .07, .04), 'metal', 0, .1, .27);
+  const arms = {}; for (const s of [-1, 1]) { const g = new THREE.Group(); g.position.set(.29 * s, .6, 0); torso.add(g);
+    part(g, new THREE.CylinderGeometry(.07, .06, .56, 6), 'tunic', 0, -.28, 0); part(g, new THREE.IcosahedronGeometry(.07, 0), 'skin', 0, -.6, 0); arms[s < 0 ? 'R' : 'L'] = g; }
+  const head = new THREE.Group(); head.position.y = .78; torso.add(head);
+  part(head, new THREE.CylinderGeometry(.06, .07, .12, 6), 'skin', 0, -.03, 0); part(head, new THREE.IcosahedronGeometry(.15, 1), 'skin', 0, .13, 0, 0, 0, 0, 1, 1.08, 1);
+  part(head, new THREE.DodecahedronGeometry(.1, 0), 'hair', 0, .04, .08, 0, 0, 0, 1, .9, .8);
+  part(head, new THREE.ConeGeometry(.165, .25, 8), 'metal', 0, .3, 0); part(head, new THREE.CylinderGeometry(.168, .168, .05, 8), 'metal', 0, .19, 0); part(head, new THREE.BoxGeometry(.025, .12, .02), 'metal', 0, .12, .155);
+  const axe = new THREE.Group(); axe.position.set(0, -.6, 0); axe.rotation.x = -1.05; arms.R.add(axe);   // blade leads the chop (local −z)
+  part(axe, new THREE.CylinderGeometry(.025, .03, .82, 5), 'woodLight', 0, -.32, 0); part(axe, new THREE.BoxGeometry(.04, .22, .2), 'metal', 0, -.66, -.11); part(axe, new THREE.BoxGeometry(.035, .14, .1), 'metal', 0, -.57, -.19, .55, 0, 0);
+  const shield = new THREE.Group(); shield.position.set(.09, -.35, .05); arms.L.add(shield);
+  part(shield, new THREE.CylinderGeometry(.34, .34, .05, 10), 'shield', 0, 0, 0, 0, 0, Math.PI / 2); part(shield, new THREE.BoxGeometry(.056, .62, .1), 'shieldPaint', 0, 0, 0); part(shield, new THREE.IcosahedronGeometry(.07, 0), 'metal', .04, 0, 0);
+  // x-ray silhouette: drawn in the opaque pass before the hero, only where scenery is in front of him
+  const sil = new THREE.MeshBasicMaterial({ color: C.silhouette, depthFunc: THREE.GreaterDepth, depthWrite: false, transparent: false, opacity: .55,
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation });
+  const meshes = []; root.traverse(o => { if (o.isMesh) meshes.push(o); });
+  for (const m of meshes) { m.renderOrder = 2; const s = new THREE.Mesh(m.geometry, sil); s.renderOrder = 1; m.add(s); }
+  scene.add(root); Object.assign(hero, { root, body, torso, legs, arms, head });
+}
+function animateHero(dt, t) {
+  const spd = hero.speed, amp = Math.min(.8, spd * .14), idle = spd < .1;
+  if (!idle) hero.phase += dt * (3 + spd * 1.2);
+  const s = Math.sin(hero.phase);
+  hero.legs[0].rotation.x = lerp(hero.legs[0].rotation.x, s * amp, .35); hero.legs[1].rotation.x = lerp(hero.legs[1].rotation.x, -s * amp, .35);
+  hero.body.position.y = idle ? 0 : Math.abs(Math.cos(hero.phase)) * amp * .08;
+  hero.torso.scale.y = idle ? 1 + Math.sin(t * 2.2) * .015 : 1;
+  hero.head.rotation.y = idle ? Math.sin(t * .6) * .25 : lerp(hero.head.rotation.y, 0, .1);
+  hero.arms.L.rotation.x = lerp(hero.arms.L.rotation.x, idle ? -.15 + Math.sin(t * 2.2) * .04 : -s * amp * .7, .25);
+  if (hero.attackT >= 0) {
+    const a = hero.attackT, eo = x => 1 - (1 - x) ** 2, ei = x => x * x; let ax, tw;
+    if (a < .32) { const k = eo(a / .32); ax = lerp(-.3, -3.2, k); tw = lerp(0, .55, k); }
+    else if (a < .55) { const k = ei((a - .32) / .23); ax = lerp(-3.2, -.1, k); tw = lerp(.55, -.5, k); }
+    else { const k = (a - .55) / .45; ax = lerp(-.1, -.3, k); tw = lerp(-.5, 0, k); }
+    hero.arms.R.rotation.x = ax; hero.arms.R.rotation.z = -.3 * Math.sin(a * Math.PI); hero.torso.rotation.y = tw;
+  } else {
+    hero.arms.R.rotation.x = lerp(hero.arms.R.rotation.x, idle ? -.3 + Math.sin(t * 2.2 + 1) * .04 : -.3 + s * amp * .45, .2);
+    hero.arms.R.rotation.z = lerp(hero.arms.R.rotation.z, 0, .2); hero.torso.rotation.y = lerp(hero.torso.rotation.y, 0, .2);
+  }
+}
+function updateHero(dt, t) {
+  const H = CONFIG.hero; hero.cooldown -= dt;
+  if (hero.attackT >= 0) { hero.attackT += dt / H.attackDuration; if (!hero.hitDone && hero.attackT > .45) { hero.hitDone = true; resolveHit(); } if (hero.attackT >= 1) hero.attackT = -1; }
+  let spd = 0;
+  const wading = groundY(hero.x, hero.z) < WL - .05;                                                 // in the shallow ford, water up to the calves
+  if (hero.path.length && hero.attackT < 0) {
+    const wp0 = hero.path[0], d0 = Math.hypot(wp0.x - hero.x, wp0.z - hero.z) || 1;
+    const ahead = .6, grade = (groundY(hero.x + (wp0.x - hero.x) / d0 * ahead, hero.z + (wp0.z - hero.z) / d0 * ahead) - groundY(hero.x, hero.z)) / ahead;
+    spd = H.speed * clamp(1 - (grade > 0 ? grade * H.uphillSlow : grade * H.downhillFast), H.minSpeedFactor, H.maxSpeedFactor);   // slower uphill, faster downhill
+    if (wading) spd = H.speed * LAY.ford.wadeSpeed;
+    let step = spd * dt;
+    while (step > 0 && hero.path.length) { const wp = hero.path[0], dx = wp.x - hero.x, dz = wp.z - hero.z, d = Math.hypot(dx, dz);
+      if (d < 1e-3) { hero.path.shift(); continue; } hero.targetRot = Math.atan2(dx, dz);
+      if (d <= step) { hero.x = wp.x; hero.z = wp.z; step -= d; hero.path.shift(); } else { hero.x += dx / d * step; hero.z += dz / d * step; step = 0; } }
+  }
+  hero.y = groundY(hero.x, hero.z);
+  hero.speed = lerp(hero.speed, spd, 1 - Math.exp(-dt * 12));
+  hero.rot += angDiff(hero.rot, hero.targetRot) * Math.min(1, dt * H.turnSpeed);
+  animateHero(dt, t);
+  const stepN = Math.floor(hero.phase / Math.PI);                                                    // a splash + ripple ring with each step in the water
+  if (wading && spd > 0 && stepN !== hero.lastStep) { const side = stepN % 2 ? .13 : -.13; spawnWadeSplash(hero.x + Math.cos(hero.rot) * side, hero.z - Math.sin(hero.rot) * side); }
+  hero.lastStep = stepN;
+  hero.root.position.set(hero.x, hero.y, hero.z); hero.root.rotation.y = hero.rot;
+}
+function startAttack(point) {
+  if (hero.cooldown > 0 || hero.attackT >= 0) return;
+  if (point) { hero.targetRot = Math.atan2(point.x - hero.x, point.z - hero.z); hero.rot += angDiff(hero.rot, hero.targetRot) * .6; }
+  hero.attackT = 0; hero.hitDone = false; hero.cooldown = CONFIG.hero.attackCooldown + CONFIG.hero.attackDuration;
+}
+function resolveHit() {
+  for (const d of dummies) { const dx = d.x - hero.x, dz = d.z - hero.z, dist = Math.hypot(dx, dz);
+    if (dist > CONFIG.hero.attackRange + .4 || Math.abs(angDiff(hero.rot, Math.atan2(dx, dz))) > CONFIG.hero.attackArc) continue;
+    d.flash = .18; d.wobT = 0; d.axis.set(dz, 0, -dx).normalize(); hero.hits++;
+    spawnStraw(d.x - dx / dist * .3, groundY(d.x, d.z) + 1.3, d.z - dz / dist * .3, dx / dist, dz / dist); }
+}
+
+/* ---------- hit effects & click marker ---------- */
+const STRAW_N = 160, strawMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(.05, .05, .2), new THREE.MeshLambertMaterial({ color: C.straw, flatShading: true }), STRAW_N);
+const straws = Array.from({ length: STRAW_N }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler() })); let strawIdx = 0; strawMesh.frustumCulled = false;
+function spawnStraw(x, y, z, dx, dz) { for (let i = 0; i < 14; i++) { const s = straws[strawIdx = (strawIdx + 1) % STRAW_N]; s.life = rr(.6, 1.1); s.p.set(x, y, z);
+  s.v.set(dx * rr(1, 3) + rr(-1.5, 1.5), rr(1.5, 4), dz * rr(1, 3) + rr(-1.5, 1.5)); s.r.set(rr(0, 6), rr(0, 6), rr(0, 6)); } }
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _ax = new THREE.Quaternion();
+const marker = new THREE.Mesh(new THREE.RingGeometry(.3, .45, 6).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#FFF4C8', transparent: true, opacity: 0, depthWrite: false }));
+function updateEffects(dt) {
+  for (let i = 0; i < STRAW_N; i++) { const s = straws[i];
+    if (s.life > 0) { s.life -= dt; s.v.y -= 9 * dt; s.p.addScaledVector(s.v, dt); const gy = groundY(s.p.x, s.p.z) + .03; if (s.p.y < gy) { s.p.y = gy; s.v.set(0, 0, 0); } s.r.x += dt * 6; }
+    const k = s.life > 0 ? Math.min(1, s.life * 3) : 0; _m.compose(s.p, _q.setFromEuler(s.r), _s.set(k, k, k)); strawMesh.setMatrixAt(i, _m); }
+  strawMesh.instanceMatrix.needsUpdate = true;
+  for (const d of dummies) { d.flash = Math.max(0, d.flash - dt); d.mat.emissive.setRGB(d.flash * 4, d.flash * 3.2, d.flash * 2.2);
+    d.wobT += dt; d.g.quaternion.copy(d.baseQ).premultiply(_ax.setFromAxisAngle(d.axis, .32 * Math.exp(-d.wobT * 4) * Math.sin(d.wobT * 14))); }
+  if (marker.material.opacity > 0) { marker.material.opacity = Math.max(0, marker.material.opacity - dt * 1.2); marker.scale.setScalar(1 + (1 - marker.material.opacity) * .8); }
+}
+
+/* =====================================================================
+   INPUT
+   ===================================================================== */
+const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), mouse = { x: 0, y: 0, rmb: false, lastPick: 0 };
+let pickTargets = [];
+function setRay(x, y) { ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); raycaster.setFromCamera(ndc, camera); }
+function pickGround(x, y) { setRay(x, y); const hit = raycaster.intersectObjects(pickTargets, false)[0]; return hit ? hit.point : null; }
+function pickAttackPoint(x, y) {   // clicking a dummy aims at it (a ground ray lands behind it in iso view); else aim-assist toward a dummy in reach
+  setRay(x, y); const hit = raycaster.intersectObjects(dummies.map(d => d.g), true)[0];
+  if (hit) { const d = dummies.find(d => hit.object.parent === d.g || hit.object.parent?.parent === d.g); if (d) return { x: d.x, z: d.z }; }
+  const p = pickGround(x, y); if (!p) return null;
+  const aim = Math.atan2(p.x - hero.x, p.z - hero.z);
+  for (const d of dummies) if (Math.hypot(d.x - hero.x, d.z - hero.z) < CONFIG.hero.attackRange + .6 && Math.abs(angDiff(aim, Math.atan2(d.x - hero.x, d.z - hero.z))) < .8) return { x: d.x, z: d.z };
+  return p;
+}
+function walkTo(p, showMarker) {
+  const path = findPath(hero.x, hero.z, p.x, p.z); if (!path || !path.length) return;
+  hero.path = path;
+  if (showMarker) { const end = path[path.length - 1]; marker.position.set(end.x, groundY(end.x, end.z) + .06, end.z); marker.material.opacity = 1; marker.scale.setScalar(1); }
+}
+function setupInput() {
+  const cv = renderer.domElement;
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('pointerdown', e => { mouse.x = e.clientX; mouse.y = e.clientY;
+    if (e.button === 2) { mouse.rmb = true; const p = pickGround(e.clientX, e.clientY); if (p) walkTo(p, true); mouse.lastPick = performance.now(); }
+    if (e.button === 0) startAttack(pickAttackPoint(e.clientX, e.clientY)); });
+  addEventListener('pointerup', e => { if (e.button === 2) mouse.rmb = false; });
+  addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+  addEventListener('blur', () => mouse.rmb = false);
+}
+function updateInput() {
+  if (!mouse.rmb || performance.now() - mouse.lastPick < CONFIG.hero.repathInterval * 1000) return;
+  mouse.lastPick = performance.now(); const p = pickGround(mouse.x, mouse.y); if (p) walkTo(p, false);
+}
+
+/* =====================================================================
+   BOOT & LOOP
+   ===================================================================== */
+const loading = document.getElementById('loading'), step = async msg => { loading.textContent = msg; await tick(); };
+setupLighting(); setupCamera();
+await step('Shaping the land…'); buildHeightmap();
+await step('Treading the paths…'); planPaths(); computeForest();
+await step('Smoothing the shores…'); computeShore();
+await step('Painting the terrain…'); computeTerrainColors(); computeRockFaces(); buildTerrain(); buildRockFaces(); buildWater();
+await step('Raising the rocks…'); buildRocks(); buildVillage();
+const bridgeMesh = buildBridge(), fordMesh = buildFord(); buildReeds();
+await step('Planting the forests…'); buildVegetation(); finalizeGrid();
+buildSkyLife(); buildHero(); scene.add(strawMesh, marker);
+pickTargets = [...terrainChunks, ...rockChunks, bridgeMesh, fordMesh];
+{ const s = nearestFree(cellOf(VX + VIL.heroStart[0]), cellOf(VZ + VIL.heroStart[1])); hero.x = cellCenter(s[0]); hero.z = cellCenter(s[1]); hero.rot = hero.targetRot = Math.PI / 4; hero.y = groundY(hero.x, hero.z); }
+setupInput();
+updateCamera(0, new THREE.Vector3(hero.x, groundY(hero.x, hero.z), hero.z), true);
+loading.remove();
+Object.assign(window, { renderer, scene, camera, hero, dummies, findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf });   // console debugging & smoke checks
+
+const timer = new THREE.Timer(); timer.connect(document);
+const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
+const focus = new THREE.Vector3();
+renderer.setAnimationLoop(() => {
+  timer.update(); const dt = Math.min(Math.max(timer.getDelta(), 0), .1), t = timer.getElapsed();
+  waveTime.value = t;
+  updateInput(); updateHero(dt, t); updateEffects(dt); updateSkyLife(dt, t, focus); updateFord(dt, t);
+  for (const v of vanes) v.rotation.y = .6 + Math.sin(t * .3 + v.userData.ph) * .8;
+  updateSmoke(t);
+  for (const f of banners) { f.rotation.y = Math.sin(t * 1.3) * .3; f.rotation.z = Math.sin(t * 2.1) * .05; }
+  fire.flames.forEach((f, i) => { f.scale.set(1 + Math.sin(t * 13 + i) * .15, .75 + Math.abs(Math.sin(t * 9 + i * 2.1)) * .6, 1 + Math.cos(t * 11 + i) * .15); f.rotation.y += dt * (1 + i * .4); });
+  fire.light.intensity = 16 + Math.sin(t * 17) * 3 + Math.sin(t * 7.3) * 3;
+  focus.set(hero.x, hero.y, hero.z); updateCamera(dt, focus); updateShadowCamera(focus);
+  renderer.render(scene, camera);
+  statsEl.textContent = 'Dummy hits: ' + hero.hits;
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc > 1) { const r = renderer.info.render; perfEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${r.calls} draws · ${(r.triangles / 1000).toFixed(0)}k tris`; fpsAcc = 0; fpsN = 0; }
+});
+</script>
+</body>
+</html>
