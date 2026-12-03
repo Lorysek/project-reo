@@ -1,6 +1,6 @@
 # Bohemian Diorama: Design Document
 
-The state of `index.html` as currently implemented. Every number below comes from the `CONFIG` object at the top of the script, or from the code that uses it. "Measured" marks a value read from the running game.
+The state of the game as currently implemented (`index.html` + the ES modules in `src/`). Every number below comes from the `CONFIG` object in `src/config.js`, or from the code that uses it. "Measured" marks a value read from the running game.
 
 ---
 
@@ -16,7 +16,7 @@ The state of `index.html` as currently implemented. Every number below comes fro
 
 | Constraint | Implementation |
 |---|---|
-| Single file | Everything is in `index.html`: HTML, CSS and one `<script type="module">`. |
+| ES modules | `index.html` holds only the import map, the HUD/loading markup, the CSS and one `<script type="module" src="src/main.js">`. All code lives in native ES modules under `src/` (§2.1), loaded directly by the browser. |
 | No build, no npm | three.js **r187** (`three@0.187.0`) from jsDelivr via an import map. The only addon is `BufferGeometryUtils.mergeGeometries`. |
 | No assets | No image files, models or fonts. All geometry is built in code and colours are vertex colours. The only texture is the **shoreline distance field**, a `DataTexture` computed in code at startup (§5.1). Procedural GLSL adds detail on the rock faces, the shore zones and the reed sway. |
 | Deterministic | A seeded `mulberry32` RNG (`seed: 9031`) and hash-based value noise, so the world is identical on every reload. Generation order matters: changing the order of the build calls changes the world. |
@@ -27,26 +27,41 @@ The state of `index.html` as currently implemented. Every number below comes fro
 | Target | 60 fps on a mid-range laptop. **Not verified:** the preview browser used during development throttles rendering. The HUD shows live fps, draw calls and triangles. |
 | Debug | `window.{renderer, scene, camera, hero, dummies, findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf}` are exposed for console checks. |
 
-Running it: open `index.html` in a browser with internet access (for the CDN). During development it was served by a small PowerShell static server (`.claude/launch.json`, port 8765); the game doesn't need it.
+Running it: serve the project folder over HTTP (`npx serve`, or any static server that sends `.js` as `text/javascript`) and open the printed localhost URL; internet access is needed for the CDN. Opening `index.html` straight from disk (`file://`) does **not** work, because browsers block ES-module imports from `file://`. During development a small PowerShell static server with JS MIME types was used (`.claude/launch.json`, port 8765). GitHub Pages serves the same files unchanged.
 
-### 2.1 Code structure (sections in the script)
+### 2.1 Code structure (ES modules in `src/`)
 
-1. `CONFIG`: all constants.
-2. RNG, noise and math helpers; `paint()`, which bakes one colour per face into vertex colours; `jitter()`.
-3. Renderer, camera and lighting; cloud-shadow shader injection.
-4. **Chunks** (`ChunkedInstances`).
-5. Layout geometry: river polyline, lake and its reed-bed frame (`reedInfo`), ridge, crossings, houses, court, fortification ring.
-6. Heightmap → paths (planning + cut & fill) → forest mask → **shorelines** (distance field, DataTexture, finer shore cells) → terrain colours → rock-face masks.
-7. Terrain mesh (chunked, with the shore shader), rock faces, skirt, water.
-8. Walk grid and A*.
-9. Rocks (sandstone rock town, grey rocks, rock-face decoration).
-10. Village: houses, smoke, princely court, fortification, props, dummies, bridge.
-11. Ford.
-12. Reed bed.
-13. Vegetation.
-14. Sky life: birds and clouds.
-15. Hero, effects, input.
-16. Boot sequence and loop.
+Every module exports plain functions/constants and imports exactly what it uses; there are no globals besides the debug handles on `window`. World data (heightmap arrays, shore distance field, walk grid, layout objects) belongs to the module that computes it and is imported explicitly by its readers. Runtime handles are passed explicitly: builders that add meshes take `scene` as their first argument (`buildTerrain(scene)`, `buildVillage(scene)`, `ChunkedInstances.build(scene)` …), and input gets a small context object `ctx = { renderer, scene, camera }`.
+
+| Folder / file | Contents |
+|---|---|
+| `main.js` | Entry point: renderer and scene, the **boot sequence** (fixed order, see below), hero start, debug handles on `window`, the game loop. |
+| `config.js` | `CONFIG`: every constant (sizes, colours, counts, layout, seed). |
+| `utils/random.js` | `mulberry32`, the single world stream `rand`, `rr`, `pickR`. |
+| `utils/noise.js`, `utils/math.js` | `hash2`, `vnoise`, `fbm`; `clamp`, `lerp`, `smooth`, `angDiff`. |
+| `utils/geometry.js` | `M4`, `paint()` (one colour per face baked into vertex colours), `merge`, `jitter()`. |
+| `world/constants.js` | Palette `C` (THREE.Color per `CONFIG.colors` entry) and world aliases (`W`, `TER`, `HALF`, `LAY`, `VIL`, `WL`, `NX`, `VX/VZ`, `polar`). |
+| `world/materials.js`, `world/chunks.js` | Shared vertex-colour material `matVC`; **chunks** (`ChunkedInstances`, `chunkOf`). |
+| `world/layout.js` | River polyline, lake and reed-bed frame (`reedInfo`), ridge, crossings (`BRIDGE`, `FORD`), rock town, houses, court, fortification ring (`ringInfo`, `GATES`). |
+| `world/heightmap.js` | Heightmap, faceted `heightAt`, refined shore cells, path/river/forest masks. |
+| `world/paths.js` | Path planning (slope-aware A*) with cut & fill. |
+| `world/shoreline.js` | Shore distance field (`computeShore`, DataTexture) and the CPU mirror of the bank-edge noise (`bankEdge`). |
+| `world/terrain.js` | Terrain colours and chunked terrain mesh; diorama skirt. |
+| `world/rockFaces.js` | Large rock faces: masks, Voronoi features, displaced meshes, decoration. |
+| `world/water.js` | Water planes and the wave-time uniform. |
+| `world/rocks.js`, `world/sandstone.js` | Grey boulders, outcrops, fallen blocks (`buildRocks`); the sandstone rock town (oval-lobed towers). |
+| `world/village.js`, `world/court.js`, `world/bridge.js` | Houses, smoke, palisade and gate towers, props, fire, dummies (`buildVillage`); princely court and banners; the bridge. |
+| `world/ford.js`, `world/reeds.js` | Ford (stones, foam rings, wading splashes); lake reed bed. |
+| `world/vegetation.js` | Forest mask (`computeForest`) and all instanced vegetation. |
+| `world/sky.js`, `world/lighting.js` | Birds and clouds (they feed the cloud-shadow uniform); sun + hemisphere light, `SUN_DIR`, shadow-frustum follow. |
+| `shaders/` | Shader injections: `cloudShadow.js` (all lit materials), `shore.js` (terrain shore zones), `rock.js` (rock faces), `water.js` (waves, ford/reed shallows). The reed sway shader stays next to the reeds in `world/reeds.js`. |
+| `nav/grid.js`, `nav/ground.js` | Walk grid (`blocked`/`occupied`, `markRect`, `finalizeGrid`, `nearestFree`); walkable height (`groundY`, bridge deck, ford zone). |
+| `nav/astar.js`, `nav/pathfinding.js` | Generic grid A* with a min-heap; hero `findPath` with string pulling. |
+| `hero/` | `state.js` (hero state), `model.js` (model, silhouette, animation), `movement.js` (walking, wading), `combat.js` (swing, hits), `effects.js` (straw bursts, dummy wobble, click marker). |
+| `camera/camera.js` | Isometric camera rig (`createCameraRig`, `updateCamera`): follow, zoom, resize, fog. |
+| `input/input.js` | Mouse handling and picking (`setupInput(ctx, pickTargets)` returns the per-frame update). |
+
+**Boot order (must not change — every step draws from the one seeded `rand` stream):** lighting, camera → `buildHeightmap` → `planPaths`, `computeForest` → `computeShore` → `computeTerrainColors`, `computeRockFaces`, `buildTerrain`, `buildRockFaces`, `buildWater` → `buildRocks`, `buildVillage` → `buildBridge`, `buildFord`, `buildReeds` → `buildVegetation`, `finalizeGrid` → `buildSkyLife`, `buildHero`. Module top-level code never draws random numbers, so import order does not affect the world.
 
 ---
 

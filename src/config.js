@@ -1,0 +1,116 @@
+// All tunable constants: sizes, colours, counts, layout and the world seed.
+
+/* =====================================================================
+   CONFIG — every tunable constant lives here.
+   Map positions and radii in `layout` are FRACTIONS of half the world size,
+   so changing world.size scales the whole map. Object sizes are world units.
+   ===================================================================== */
+export const CONFIG = {
+  seed: 9031,
+  world: { size: 256, chunkSize: 32, terrainCell: 1.0, gridCell: 1, pathGridCell: 2, waterLevel: 2, skirtBottom: -5 },
+  terrain: {
+    noiseScale: .011, octaves: 5, plainBase: 4.6, plainAmp: 5,          // meadow plains ≈ 3–7
+    ridgeBase: 12, ridgeAmp: 6.5,                                       // upland top ≈ 12–18
+    valleyStart: 4.0, valleyEnd: 2.6, valleyWidth: 34,                  // valley floor falls toward the lake
+    riverBed: .6, fordBed: 1.6, lakeShore: 2.6, lakeBed: .2, basinWidth: 30,
+    terraceBlend: 16, maxHeight: 18.5,
+    maxWalkSlopeDeg: 35, steepFaceDeg: 35, wetBand: 1.6, dryHeight: 8, rockyHeight: 14.5,
+    // shorelines: zones by DISTANCE to the water edge (signed distance field → DataTexture → per-pixel in the terrain shader)
+    shore: { res: .5, range: [-4, 5], blur: 2,                        // field grid (world units), stored distance range, blur passes
+             zones: [.5, 1.5, 3], blend: .2, widthNoise: .2, noiseScale: .025, reedMudBoost: .9,   // wet mud | muddy bank | damp green | grass
+             refine: 4, band: 2.2, flatten: [1.0, 1.8], calm: 2.5,    // finer terrain (4×4 per cell) within `band` of the shore; waves calm near it
+             // brown bank ↔ green border: warped offset (medium ±0.6 / fine ±0.15), blend half-width 0.1–0.75, patches & olive tone in the transition
+             edge: { warp: 2.2, warpScale: .11, medScale: .16, medAmp: .6, fineScale: 1.3, fineAmp: .15, widthScale: .07, halfWidth: [.1, .75],
+                     patchScale: 1.6, patchThr: [.68, .74], patchReach: .5, olive: .85, tufts: 260, pebbles: 320 } },
+  },
+  view: { height: 36, zoom: 1, zoomMin: 0.5, zoomMax: 2.4, distance: 130, followSharpness: 6, heightSharpness: 3.5 },
+  maxPixelRatio: 2,
+  colors: {
+    grass: '#8DC63F', grassShade: '#6BAA2E', meadow: '#A8D65A', lush: '#5E9E32', dry: '#B6C65C',
+    canopyLight: '#7CC242', canopyDark: '#4E8F2A', conifer: '#3F7D3A',
+    sandLight: '#D9B98A', sandMid: '#C49A6C', sandDark: '#A87E55',
+    path: '#9C7A54', wood: '#6B4A2F', woodLight: '#8A6440', thatch: '#C9A65A', rock: '#9AA3B0',
+    water: '#7FE3D0', skyTop: '#5BB4F0', skyBottom: '#CDE6F5',
+    daub: '#E4D5B0', straw: '#DCC06E', metal: '#BAC1C9', tunic: '#A8442E', pants: '#5A4A3A', wraps: '#CDB88E',
+    skin: '#E8B58E', hair: '#6A4428', shield: '#8E5A32', shieldPaint: '#B8402A', cloud: '#FFFFFF', bird: '#33404A',
+    flameOuter: '#FF7F24', flameInner: '#FFD45A', fireLight: '#FF9A48', sun: '#FFE4BC', hemiGround: '#7A9A4A', silhouette: '#5A9AFF',
+    greyA: '#8E949B', greyB: '#6F757C', greyC: '#A9AEB3', moss: '#6E8B4E', mud: '#7A5E40',          // grey rock (everywhere but the rock town)
+    gravel: '#B3AEA2', bedLight: '#9A968A', bedDark: '#6C685F', fordWater: '#A6EDE0', foam: '#FFFFFF', shingle: '#4A4540',
+    palisade: ['#7A6A58', '#5E5044', '#8C7D6A'],
+    rkB: '#7A8087', rkWarm: '#8A8278', rkDark: '#5F656B',                                               // rock faces
+    courtWood: ['#7A5A3C', '#6B4A2F', '#8C6A48'], courtShingle: ['#5A5048', '#6B5F55', '#4A4540'], banner: '#9E2B25',   // princely court
+    forestFloor: '#5C7F35', damp: '#5E8F35', mudWet: '#4F3E2E', bank: '#6E5640', bankOlive: '#6F6A3E', dirt: '#8A7558',   // terrain layers + shore zones
+    shelfBed: '#7D6B52', pebble: '#A29B8C',                                                             // muddy, pebbly bottom of the reed shallows
+    reed: '#6F8F3A', reedDry: '#B5A65A', cattail: '#5A3E2A', lily: '#4F7D36', lilyFlower: '#F2EEE4',   // reed bed
+    thatchTop: '#A88A4A', thatchUnder: '#7E6534', smoke: '#D8D4CC',                                     // thatch roofs
+    ssA: '#C8BFAE', ssB: '#B5AC9A', ssMid: '#9E9584', ssJoint: '#847B6C', ssCrevice: '#5A544A',        // sandstone towers
+    pineBark: '#B5653A', pineBarkLow: '#6B5A4A', pineA: '#3E6B3A', pineB: '#2F5530', birchBark: '#E6E2D6', birchMark: '#2E2C2A', birchLeaf: '#9BC24A',
+    flowers: ['#E8433A', '#FFFFFF', '#F5CF2E', '#5C7CE8', '#B266D6'],
+  },
+  layout: {
+    ridge: { z: -.46, wave: .07, waveFreq: 3.2, gentleFreq: 2.6, gentlePhase: 1, cliffWidth: 5, slopeWidth: 24 },
+    hills: [
+      { x: .31, z: .48, r: .23, h: 9, flat: .12, clearing: true },       // clearing on top, view over the valley
+      { x: -.2, z: .69, r: .18, h: 7, flat: .08 },
+      { x: .72, z: .55, r: .16, h: 6.5, flat: .08 },
+    ],
+    lake: { x: -.64, z: .406, r: .133,
+            // shallow reed bed on the meadow side: `angle` = direction from the lake centre (deg), sizes in world units
+            reeds: { angle: 215, length: 13, reach: [3, 5], depth: [.15, .55], clumps: 1600, cattails: 55, lilyPads: 28,
+                     height: [1, 2.5], dryShare: .3, sway: .09 } },
+    river: { halfWidth: 3.2, points: [[1.03, -.234], [.78, -.14], [.547, -.016], [.35, .06], [.156, .11], [-.04, .08], [-.234, .156], [-.43, .28], [-.64, .406]] },
+    bridgeHint: [.297, .0625], fordHint: [-.117, .11],
+    village: { x: .156, z: -.22, r: 30, terrace: 6.4, tilt: .02,
+      houses: [   // a = angle around the village centre (deg), r = distance (world units); the 30°/210° gate axis stays clear,
+                  // the northern half belongs to the princely court
+        { type: 'log', a: 60, r: 11, w: 5, d: 4, smoke: true }, { type: 'wattle', a: 105, r: 10.5, w: 4.6, d: 3.6 },
+        { type: 'pit', a: 150, r: 10, w: 4, d: 4 }, { type: 'log', a: 185, r: 12.5, w: 5, d: 4 },
+        { type: 'long', a: 85, r: 17, w: 7, d: 4.2, smoke: true }, { type: 'pit', a: 125, r: 16.5, w: 3.6, d: 3.6 },
+      ],
+      // princely court: long house (len × wid), porch on the front long side, fenced courtyard in front of it (world units)
+      court: { a: 300, r: 12.5, len: 21, wid: 7.5, porch: 2.4, porchLen: .7, yardDepth: 4.1, yardHalf: 7, yardGate: 1.3, raise: .35,
+               granary: { a: 240, r: 12 }, shed: { a: 5, r: 13 } },
+      // closed palisade ring on a rampart, ditch outside it, two gate towers (world units)
+      ring: { rx: 26, rz: 24, wobble: .05, crest: 1.0, ditchDepth: 1.25, gates: [30, 210], towerHalf: 1.7, passageHalf: .9, causewayHalf: 1.25,
+              innerReach: -3.9, outerReach: 5.4, postSpacing: .42, puddles: 6, steps: 4, stepRun: .4 },
+      well: { a: 105, r: 5 }, fire: { a: 75, r: 5 },
+      logStacks: [{ a: 45, r: 16.5 }, { a: 225, r: 17 }],
+      garden: { a: 160, r: 16.8, w: 6, d: 4 },
+      dummies: [[36, -4], [38.5, -7.5], [35.5, -11]],
+      heroStart: [3, 2] },
+    // routes between points of interest; 'VILLAGE', 'GATE_A' / 'GATE_B' (the two gate towers), 'BRIDGE', 'FORD' or [x, z]
+    routes: [
+      ['VILLAGE', 'GATE_A', 'BRIDGE', [.31, .48]],
+      ['VILLAGE', 'GATE_B', [-.47, -.72]],
+      ['VILLAGE', 'GATE_B', [-.55, .28]],
+      ['VILLAGE', 'GATE_B', 'FORD', [-.2, .69]],
+      ['VILLAGE', 'GATE_A', [.98, -.31]],
+      ['VILLAGE', 'GATE_A', [.16, -.78]],
+      [[.31, .48], [.72, .55]],
+    ],
+    pathHalfWidth: 1.1, pathMaxGrade: .24, pathGradeCost: 16, pathReuse: .55,
+    // the ONLY sandstone: a rock town inside one upland forest (pillar sizes in world units)
+    // towers have OVAL (noisy elliptical) footprints; shapes: taper (needles/cones), column, massive (merged ovals)
+    rockTown: { x: -.47, z: -.74, r: .12, towers: 18, shapes: { taper: .4, column: .4, massive: .2 },
+                radius: [.95, 1.55], aspect: [1.3, 2.2], outline: .055, taperTop: [.4, .7], capChance: .2, lobes: [2, 4],
+                heightBins: [[3, 5, .22], [6, 10, .45], [10.5, 13.5, .16], [14, 18, .17]],   // [min, max, share]: stumps, many medium, some tall, a few dominant
+                neighborDiff: 2.6, neighborRadius: 7, clusterChance: .55, layerThick: [1.0, 1.6],
+                chasm: [.25, .5], groupGap: 1.9, lean: .05, leanChance: .3, fallenBlocks: 14, topPlants: .45, ledgePlants: .3 },
+    // grey rock everywhere else
+    greyRocks: {
+      areas: [{ x: .16, z: -.8, r: .09, outcrops: 7, boulders: 10 }, { x: .66, z: -.7, r: .08, outcrops: 6, boulders: 8 }, { x: .8, z: .2, r: .05, outcrops: 2, boulders: 7 }],
+      cliffOutcrops: 16, ridgeTopOutcrops: 14, meadowGroups: 10, riverRocks: 26, loose: 50 },
+    ford: { widen: 2.4, stones: [14, 20], zone: 3.5, submerged: 3, pebbles: 200, wadeSpeed: .6, bigStone: .45, bankWiden: 2.5 },   // zone = half-width along the flow
+    // large grey rock faces: finer displaced patches on steep slopes, assembled from irregular Voronoi blocks and slabs
+    rockFaces: { slope: [.5, .75], subdiv: 3, jitter: .35, outcrops: 45, scree: 420, ledgePlants: 260,
+                 cells: [3.4, 1.2], warp: 2.4, protrude: [-.45, .6], tilt: .32, groove: .26, slabs: .5, ridged: .3,   // block sizes, domain warp, block offsets
+                 ledges: .035, ledgeLen: [2.5, 7], ledgeStep: [1.0, 2.2],                                               // per rock cell: rare, short, tilted ledges
+                 bulges: .02, bulgeR: [1.3, 2.8], bulgeAmp: [.5, 1.1], gullies: .012, cracks: .05 },
+  },
+  clouds: { clearance: 18, minY: 30, lookAhead: 12, rise: .6, opacity: .7, wind: [1, .35], speed: [.8, 1.5], top: '#E8EEF4', under: '#C9D3DD', shadow: .13, shadowRadius: 1.1 },
+  counts: { trees: 3800, coniferShareLow: .3, coniferShareUpland: .75, pineShareTown: .78, pineShareElsewhere: .03, townTreeBoost: 1.0, bushes: 1100, grass: 11000, flowers: 3000, looseBoulders: 70, birds: 10, clouds: 12 },
+  hero: { speed: 5.5, turnSpeed: 12, attackCooldown: 0.55, attackDuration: 0.42, attackRange: 2.3, attackArc: 1.15, repathInterval: 0.2, clearance: 0.32,
+          uphillSlow: .9, downhillFast: .55, minSpeedFactor: .6, maxSpeedFactor: 1.25 },
+  light: { elevationDeg: 45, azimuthDeg: 200, sunIntensity: 2.3, hemiIntensity: 1.9, shadowSize: 36, shadowMapSize: 2048 },
+  fog: { near: 0, far: 130 },   // measured beyond the camera follow distance
+};
