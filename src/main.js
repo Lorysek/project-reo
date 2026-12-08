@@ -20,18 +20,23 @@ import { buildFord, updateFord } from './world/ford.js';
 import { buildReeds } from './world/reeds.js';
 import { buildVegetation, computeForest } from './world/vegetation.js';
 import { buildSkyLife, updateSkyLife } from './world/sky.js';
-import { marker, strawMesh, updateEffects } from './hero/effects.js';
+import { marker, splinterMesh, strawMesh, updateEffects } from './hero/effects.js';
 import { EntityManager } from './entities/EntityManager.js';
 import { Player } from './entities/Player.js';
 import { Dummy } from './entities/Dummy.js';
 import { registerEntityTypes } from './entities/types.js';
 import { spawnEncounters } from './entities/spawns.js';
+import { dropIntoBag, rollEnemyLoot } from './entities/LootBag.js';
 import { createCombatFx } from './combat/fx.js';
-import { getWeapon } from './combat/swing.js';
+import { resetSkillMessages } from './combat/skills.js';
 import { combatEvents } from './utils/events.js';
 import { gameState } from './state/gameState.js';
 import { createSaveSystem } from './state/session.js';
-import { createMessages } from './ui/messages.js';
+import { ITEMS, makeItem } from './items/items.js';
+import { createInventory } from './items/inventory.js';
+import { createItemRenderer } from './items/icons.js';
+import { createMessages, createSkillLog } from './ui/messages.js';
+import { createCharWindow } from './ui/charWindow.js';
 import { setupMenu } from './ui/menu.js';
 import { createDebug } from './debug/debug.js';
 import { createCameraRig, updateCamera } from './camera/camera.js';
@@ -63,7 +68,7 @@ await step('Painting the terrain…'); computeTerrainColors(); computeRockFaces(
 await step('Raising the rocks…'); buildRocks(scene); buildVillage(scene);
 const bridgeMesh = buildBridge(scene), fordMesh = buildFord(scene); buildReeds(scene);
 await step('Planting the forests…'); buildVegetation(scene); finalizeGrid();
-buildSkyLife(scene); const player = new Player(scene); scene.add(strawMesh, marker);   // the Player builds the hero model
+buildSkyLife(scene); const player = new Player(scene); scene.add(strawMesh, splinterMesh, marker);   // the Player builds the hero model
 const pickTargets = [...terrainChunks, ...rockChunks, bridgeMesh, fordMesh];
 { const s = nearestFree(cellOf(VX + VIL.heroStart[0]), cellOf(VZ + VIL.heroStart[1])); player.teleport(cellCenter(s[0]), cellCenter(s[1]), Math.PI / 4); player.setSpawn(); }
 entities.add(player);
@@ -73,25 +78,45 @@ spawnEncounters(scene, entities);                                           // b
 // UI, save system, debug mode. Loading a save replaces gameState; entities re-bind to it and the camera snaps to the hero.
 const focus = new THREE.Vector3();
 const snapCamera = () => { focus.set(player.x, player.y, player.z); updateCamera(rig, 0, focus, true); marker.material.opacity = 0; };
-const notify = createMessages();
-const saves = createSaveSystem({ scene, entities, notify, onStateApplied: () => { entities.syncMeshes(); snapCamera(); } });
+const notify = createMessages(), skillGain = createSkillLog();
+// items: the pack and equipment (items/inventory.js); a thrown-away item lands in a bag just behind the hero
+const dropToGround = inst => { const a = player.rot + Math.PI; dropIntoBag(scene, entities, player.x + Math.sin(a) * .5, player.z + Math.cos(a) * .5, [inst]); };
+const inventory = createInventory({ entities, notify, dropToGround });
+const itemArt = createItemRenderer();   // item icons (rendered once now) + the hero preview of the character window
+const charWin = createCharWindow({ player, inventory, icons: itemArt.icons, preview: itemArt, onToggle: open => { entities.aiPaused = open; } });   // enemy AI pauses while it is open
+const saves = createSaveSystem({ scene, entities, notify, onStateApplied: () => { entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = null; inventory.events.emit('changed'); } });
 const menu = setupMenu(saves), debug = createDebug(ctx), fx = createCombatFx(ctx);
 const paused = () => menu.isOpen;
-const updateInput = setupInput(ctx, pickTargets, { isPaused: paused, canTeleport: () => debug.enabled, onTeleport: (x, z) => { player.teleport(x, z); entities.syncMeshes(); snapCamera(); } });
-const equip = id => { if (player.equip(id)) { const W = getWeapon(id); notify(`${W.name}: swing ${W.swingTime} s · reach ${W.reach}`); } };
+// loot bags: a left click opens one within reach, or walks to it and opens it on arrival
+let pendingLoot = null;
+const inLootRange = b => Math.hypot(b.x - player.x, b.z - player.z) <= CONFIG.inventory.lootRange;
+const updateInput = setupInput(ctx, pickTargets, { isPaused: paused, canTeleport: () => debug.enabled, onTeleport: (x, z) => { player.teleport(x, z); entities.syncMeshes(); snapCamera(); },
+  onLoot: bag => { if (inLootRange(bag)) { pendingLoot = null; charWin.openLoot(bag); } else if (updateInput.walkTo(bag, true)) pendingLoot = bag; },
+  onWalk: () => { pendingLoot = null; } });
+inventory.events.on('lootChanged', bag => { if (bag.empty) entities.remove(bag); });   // an emptied bag disappears
+const quickEquip = cls => { if (inventory.quickEquip(cls)) notify(`${player.weapon.name}: švih ${player.weapon.swingTime} s · dosah ${player.weapon.reach}`); };
+const giveAll = () => { for (const id of Object.keys(ITEMS)) inventory.addToPack(makeItem(id, ITEMS[id].stackable ? 10 : 1)); notify('Debug: one of every item added to the pack'); };
+const toggleChar = () => { if (!menu.isOpen) charWin.toggle(); };
 setupHotkeys({ F5: () => saves.save(), F9: () => saves.load(), F3: () => debug.toggle(),
-  Escape: () => { if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc clears the target first
-  ...Object.fromEntries(CONFIG.combat.debugWeaponKeys.map((id, i) => [String(i + 1), () => equip(id)])) });   // temporary: 1 / 2 / 3 switch weapons
+  Escape: () => { if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
+  c: toggleChar, C: toggleChar, i: toggleChar, I: toggleChar,
+  g: () => { if (debug.enabled) giveAll(); }, G: () => { if (debug.enabled) giveAll(); },
+  ...Object.fromEntries(CONFIG.combat.quickEquipKeys.map((cls, i) => [String(i + 1), () => quickEquip(cls)])) });   // 1 / 2 / 3: equip a dagger / sword / axe from the pack
 combatEvents.on('death', ({ entity, killer }) => {
   if (entity === player) notify('You have fallen…', 'error');
-  else if (killer === player && entity.type === 'enemy') gameState.stats.kills++;
+  else if (entity.type === 'enemy') {
+    if (killer === player) gameState.stats.kills++;
+    const items = rollEnemyLoot(entity), a = Math.random() * Math.PI * 2;   // a loot bag beside the body
+    if (items.length) dropIntoBag(scene, entities, entity.x + Math.cos(a) * .7, entity.z + Math.sin(a) * .7, items);
+  }
 });
+combatEvents.on('skill', skillGain);
 combatEvents.on('respawn', ({ entity }) => { if (entity === player) { entities.syncMeshes(); snapCamera(); notify('You rise again'); } });
 entities.syncMeshes(); snapCamera();
-saves.loadOnStart();
+resetSkillMessages(); saves.loadOnStart();
 loading.remove();
 Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
-  game: { gameState, entities, player, saves, menu, debug, fx } });   // console debugging & smoke checks
+  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);
 const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
@@ -107,8 +132,12 @@ renderer.setAnimationLoop(() => {
   fire.light.intensity = 16 + Math.sin(t * 17) * 3 + Math.sin(t * 7.3) * 3;
   focus.set(player.x, player.y, player.z); updateCamera(rig, dt, focus); updateShadowCamera(sun, focus); fx.update(dt);   // fx adds the shake after the camera is placed
   renderer.render(scene, camera);
+  charWin.update(dt, t);
+  if (pendingLoot && (!pendingLoot.manager || !player.alive)) pendingLoot = null;
+  if (pendingLoot && inLootRange(pendingLoot)) { charWin.openLoot(pendingLoot); pendingLoot = null; }
+  else if (pendingLoot && !player.path.length) pendingLoot = null;   // stopped short of it (blocked)
   saves.update(dt); debug.update(dt);
-  statsEl.textContent = `Health ${Math.ceil(player.health)} / ${player.maxHealth} · ${getWeapon(player.weaponId).name} · Kills ${gameState.stats.kills} · Dummy hits ${gameState.stats.dummyHits}`;
+  statsEl.textContent = `Health ${Math.ceil(player.health)} / ${player.maxHealth} · ${player.weapon.name} · Kills ${gameState.stats.kills} · Dummy hits ${gameState.stats.dummyHits}`;
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 1) { const r = renderer.info.render; perfEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${r.calls} draws · ${(r.triangles / 1000).toFixed(0)}k tris`; fpsAcc = 0; fpsN = 0; }
 });

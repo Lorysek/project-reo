@@ -1,34 +1,41 @@
-// Fighter: an entity with a character model, a weapon and a swing timer (the Player and every Enemy).
-// Saved: position, rotation, health, dead, weapon. Transient: swing timer, walk cycle, knockback, hit flash.
+// Fighter: an entity with a character model, worn equipment and a swing timer (the Player and every Enemy).
+// Saved: position, rotation, health, dead, equipment { head, chest, legs, weapon, shield } (item instances).
+// Transient: swing timer, walk cycle, knockback, hit flash, shield raise.
 import { CONFIG } from '../config.js';
 import { Entity } from './Entity.js';
-import { animateCharacter, buildCharacterModel, setFlash, setSilhouette, setWeaponModel } from '../hero/model.js';
-import { aimAngle, createCombat, setWeapon, updateCombat } from '../combat/swing.js';
+import { animateCharacter, buildCharacterModel, setEquipmentModel, setFlash, setSilhouette } from '../hero/model.js';
+import { aimAngle, createCombat, getWeapon, setWeapon, updateCombat } from '../combat/swing.js';
+import { makeEquipment } from '../items/items.js';
 import { groundY } from '../nav/ground.js';
 import { cellOf, isFree } from '../nav/grid.js';
 
 export class Fighter extends Entity {
-  // stats = { maxHealth, weapon, attack, defense, regen, regenDelay, radius, look, team }
+  // stats = { maxHealth, defense, regen, regenDelay, radius, look, team, damageScale? }; state.equipment = item instances by slot
   constructor(scene, type, id, state, stats) {
-    super(type, id, { health: stats.maxHealth, maxHealth: stats.maxHealth, weapon: stats.weapon, ...state });
+    super(type, id, { health: stats.maxHealth, maxHealth: stats.maxHealth, equipment: makeEquipment(), ...state });
     this.stats = stats; this.team = stats.team; this.hittable = true; this.radius = stats.radius ?? .4;
     this.parts = buildCharacterModel(scene, stats.look);
     this.mesh = this.parts.root; this.mesh.userData.entity = this;
-    this.combat = createCombat(this.state.weapon, stats.attack, stats.defense);
-    setWeaponModel(this.parts, this.state.weapon);
+    this.combat = createCombat(this.weaponId);
+    setEquipmentModel(this.parts, this.equipment);
     this.resetFighter();
   }
 
   resetFighter() {
-    Object.assign(this, { speed: 0, phase: 0, flash: 0, knock: null, sinceHurt: 99, deadT: this.state.dead ? 99 : 0, aimYaw: 0 });
-    const c = this.combat; Object.assign(c, createCombat(this.state.weapon, c.attack, c.defense));
+    Object.assign(this, { speed: 0, phase: 0, flash: 0, knock: null, sinceHurt: 99, deadT: this.state.dead ? 99 : 0, aimYaw: 0, blockT: 0 });
+    Object.assign(this.combat, createCombat(this.weaponId));
   }
 
-  get weaponId() { return this.state.weapon; }
-  equip(id) {
-    if (!CONFIG.weapons[id]) return false;
-    this.state.weapon = id; setWeapon(this.combat, id); setWeaponModel(this.parts, id);
-    return true;
+  get equipment() { return this.state.equipment; }
+  get weaponId() { return this.state.equipment?.weapon?.id ?? null; }
+  get weapon() { return getWeapon(this.weaponId); }
+  get defense() { return this.stats.defense ?? 0; }   // subtracted from an attacker's hit chance
+  skill() { return 0; }                                // 0–100 by skill key (weapon class or 'blocking')
+
+  // After the equipment record changed: weapon timer, weapon mesh and worn armour follow it.
+  refreshEquipment() {
+    if (this.combat.weapon !== this.weaponId) setWeapon(this.combat, this.weaponId);
+    setEquipmentModel(this.parts, this.equipment);
   }
 
   onHit(hit) {
@@ -41,9 +48,11 @@ export class Fighter extends Entity {
     return true;
   }
 
+  onBlock() { this.blockT = CONFIG.combat.blockTime; this.sinceHurt = 0; }   // the shield took it: no damage, raise the shield
+
   canRegen() { return true; }   // health regenerates after regenDelay s without being hurt (enemies: only out of a fight)
 
-  die() { super.die(); this.deadT = 0; this.knock = null; this.combat.target = null; this.combat.phase = 'idle'; this.combat.freeReq = null; }
+  die() { super.die(); this.deadT = 0; this.knock = null; this.blockT = 0; this.combat.target = null; this.combat.phase = 'idle'; this.combat.freeReq = null; }
 
   // Shared per-frame fighter work, called by subclasses after they moved: combat, knockback, regen, flash, animation.
   updateFighter(dt, t) {
@@ -52,7 +61,7 @@ export class Fighter extends Entity {
       updateCombat(this, dt);
       this.applyKnockback(dt);
       this.separate();
-      this.sinceHurt += dt;
+      this.sinceHurt += dt; this.blockT = Math.max(0, this.blockT - dt);
       const S = this.stats;
       if (S.regen && this.sinceHurt > S.regenDelay && this.canRegen() && this.state.health < this.state.maxHealth) this.state.health = Math.min(this.state.maxHealth, this.state.health + S.regen * dt);
     }
@@ -93,7 +102,8 @@ export class Fighter extends Entity {
 
   onStateLoaded() {
     this.state.y = groundY(this.state.x, this.state.z);
-    if (this.combat.weapon !== this.state.weapon) setWeaponModel(this.parts, this.state.weapon);
+    this.state.equipment = { ...makeEquipment(), ...this.state.equipment };
+    this.refreshEquipment();
     this.resetFighter();
   }
 }

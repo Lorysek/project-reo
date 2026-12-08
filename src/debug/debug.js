@@ -58,7 +58,7 @@ export function createDebug({ scene, renderer, entities }, el = document.getElem
       `Health ${p.health} / ${p.maxHealth}  ·  path ${p.path.length} pts`,
       `Entities ${entities.count}  (${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')})`,
       'Grid: red blocked · green free',
-      'Shift + right mouse: teleport',
+      'Shift + right mouse: teleport  ·  G: one of every item',
     ].join('\n');
   }
 

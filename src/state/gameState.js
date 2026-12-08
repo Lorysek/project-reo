@@ -1,24 +1,36 @@
 // The single central game state: every piece of data that changes during play, as plain JSON-serializable data.
 // three.js objects never live here; entities read their record from it and sync their meshes each frame.
 import { CONFIG } from '../config.js';
+import { makeEquipment, makeItem } from '../items/items.js';
 
 /* =====================================================================
    GAME STATE
-   - player:   the hero's record (position, rotation, health, max health, equipped weapon), bound to the Player entity
-   - inventory: items (empty for now)
-   - quests:   quest flags, keyed by quest id (empty for now)
-   - entities: records of the world / spawned entities, keyed by entity id (dummies, later enemies and NPCs);
-               a defeated entity keeps its record with `dead: true`
-   - stats:    counters (dummy hits, kills)
-   - time:     game time in seconds (advances only while the game is not paused)
-   - seed:     the world seed; the world is regenerated from it, never saved
+   - player:    the hero's record (position, rotation, health, max health, equipment { head, chest, legs, weapon, shield }),
+                bound to the Player entity
+   - inventory: the pack, cols × rows cells (CONFIG.inventory), each an item instance { id, n } or null
+   - skills:    the hero's skill counters n (successful uses) by key: dagger, sword, axe, blocking
+   - quests:    quest flags, keyed by quest id (empty for now)
+   - entities:  records of the world / spawned entities, keyed by entity id (dummies, enemies, loot bags);
+                a defeated entity keeps its record with `dead: true`
+   - stats:     counters (dummy hits, kills)
+   - time:      game time in seconds (advances only while the game is not paused)
+   - seed:      the world seed; the world is regenerated from it, never saved
    ===================================================================== */
+export const packSize = () => CONFIG.inventory.cols * CONFIG.inventory.rows;
+
+export function starterInventory() {
+  const inv = new Array(packSize()).fill(null);
+  CONFIG.player.inventory.forEach(([id, n], i) => { inv[i] = makeItem(id, n); });
+  return inv;
+}
+
 export function createGameState() {
   return {
     seed: CONFIG.seed,
     time: 0,
-    player: { x: 0, y: 0, z: 0, rot: 0, health: CONFIG.player.maxHealth, maxHealth: CONFIG.player.maxHealth, weapon: CONFIG.player.weapon },
-    inventory: [],
+    player: { x: 0, y: 0, z: 0, rot: 0, health: CONFIG.player.maxHealth, maxHealth: CONFIG.player.maxHealth, equipment: makeEquipment(CONFIG.player.equipment) },
+    inventory: starterInventory(),
+    skills: { dagger: 0, sword: 0, axe: 0, blocking: 0 },
     quests: {},
     entities: {},
     stats: { dummyHits: 0, kills: 0 },
@@ -29,6 +41,7 @@ export const gameState = createGameState();
 
 // Replace the contents in place, so every module holding `gameState` sees the new data.
 // Missing keys fall back to the defaults (also one level down, e.g. a player record without maxHealth).
+// The pack is always padded / cut to the grid size.
 export function replaceGameState(data = {}) {
   const def = createGameState(), src = structuredClone(data);
   for (const k of Object.keys(gameState)) delete gameState[k];
@@ -36,5 +49,7 @@ export function replaceGameState(data = {}) {
     const d = def[k], v = src[k];
     gameState[k] = v === undefined ? d : isPlainObject(d) && isPlainObject(v) && k !== 'entities' && k !== 'quests' ? { ...d, ...v } : v;
   }
+  const inv = Array.isArray(gameState.inventory) ? gameState.inventory : [];
+  gameState.inventory = Array.from({ length: packSize() }, (_, i) => inv[i] || null);
 }
 const isPlainObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);

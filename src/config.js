@@ -46,6 +46,8 @@ export const CONFIG = {
     ssA: '#C8BFAE', ssB: '#B5AC9A', ssMid: '#9E9584', ssJoint: '#847B6C', ssCrevice: '#5A544A',        // sandstone towers
     pineBark: '#B5653A', pineBarkLow: '#6B5A4A', pineA: '#3E6B3A', pineB: '#2F5530', birchBark: '#E6E2D6', birchMark: '#2E2C2A', birchLeaf: '#9BC24A',
     flowers: ['#E8433A', '#FFFFFF', '#F5CF2E', '#5C7CE8', '#B266D6'],
+    gambeson: '#CDBB8C', gambesonSeam: '#A8956A', leatherArmor: '#7A5233', leatherDark: '#553823', mail: '#9DA4AC', mailDark: '#767D85',   // armour
+    coin: '#D4D2CA', bread: '#B9824A', breadTop: '#D9A464', sack: '#B59A6A', sackTie: '#6B4A2F', splinter: '#B08050', boots: '#3E2C1E',   // items, loot bag
     banditTunic: '#6B6048', banditPants: '#4A4038', banditHood: '#4F5A3C', banditHair: '#3E2C1E', leather: '#7A5A3A', enemySilhouette: '#E0563A',   // bandit
   },
   layout: {
@@ -112,45 +114,68 @@ export const CONFIG = {
   counts: { trees: 3800, coniferShareLow: .3, coniferShareUpland: .75, pineShareTown: .78, pineShareElsewhere: .03, townTreeBoost: 1.0, bushes: 1100, grass: 11000, flowers: 3000, looseBoulders: 70, birds: 10, clouds: 12 },
   hero: { speed: 5.5, turnSpeed: 12, repathInterval: 0.2, clearance: 0.32,
           uphillSlow: .9, downhillFast: .55, minSpeedFactor: .6, maxSpeedFactor: 1.25 },
-  // the hero as a fighter: starting weapon, attack / defense skill, health regeneration out of combat, respawn delay (s)
-  player: { maxHealth: 100, weapon: 'axe', attack: 60, defense: 40, regen: 1.5, regenDelay: 5, respawnTime: 3.5,
-            look: { tunic: 'tunic', pants: 'pants', wraps: 'wraps', skin: 'skin', hair: 'hair', head: 'helmet', helmet: 'metal', shield: true, silhouette: 'silhouette' } },
+  // the hero as a fighter: starting equipment and pack (item ids from src/items/items.js), defense modifier (subtracted from
+  // an attacker's hit chance), health regeneration out of combat, respawn delay (s). Head gear, armour and shield follow the equipment.
+  player: { maxHealth: 100, defense: 0, regen: 1.5, regenDelay: 5, respawnTime: 3.5,
+            equipment: { head: null, chest: 'gambeson', legs: 'leg_wraps', weapon: 'sword', shield: 'round_shield' },
+            inventory: [['coins', 25]],
+            look: { tunic: 'tunic', pants: 'pants', skin: 'skin', hair: 'hair', head: 'bare', silhouette: 'silhouette' } },
 
   /* ---------- combat (swing timer, Ultima Online style) ----------
      A weapon's timer recharges over `swingTime` seconds, also while moving. When it is ready the swing is HELD until the
      target is within `reach` (units from the attacker's centre to the target's edge), then it starts at once.
-     The hit is decided at the end of the wind-up (`windup` × swingTime); `damage` = [min, max]; `accuracy` adds to the
-     hit chance; `knockback` = units pushed; `shake` = camera trauma when the hero is involved; `model` = mesh to show. */
-  weapons: {
-    dagger: { name: 'Dagger', model: 'dagger', swingTime: 1.2, reach: 1.4, damage: [3, 6], windup: .3, accuracy: .05, knockback: .2, shake: 0 },
-    sword: { name: 'Sword', model: 'sword', swingTime: 1.8, reach: 1.8, damage: [6, 11], windup: .3, accuracy: 0, knockback: .35, shake: .15 },
-    axe: { name: 'Axe', model: 'axe', swingTime: 2.6, reach: 2.0, damage: [10, 18], windup: .3, accuracy: -.05, knockback: .6, shake: .45 },
-  },
+     The hit is decided at the end of the wind-up (`windup` × swingTime). Weapons are items: their stats (damage, swingTime,
+     reach, windup, accuracy, knockback, shake, model, weaponClass) live in src/items/items.js. */
   combat: {
     strikeTime: .14, followTime: .3,           // swing animation after the wind-up: fast strike, slower follow-through (s)
     moveSlow: .85,                             // movement speed factor during the wind-up and strike
-    baseHit: .7, skillFactor: .01, hitChance: [.15, .95],   // hit chance = baseHit + (attack − defense) × skillFactor + accuracy, clamped
+    baseHit: .55, hitPerSkill: .003, hitChance: [.1, .95],   // hit chance = baseHit + skill × hitPerSkill + accuracy − target defense, clamped
+    damagePerSkill: 1 / 200,                   // damage × (1 + skill × damagePerSkill): up to +50% at skill 100
+    hitLocations: [['chest', .5], ['legs', .3], ['head', .2]], headDamage: 1.25, armorK: 10,   // reduction = AR / (AR + armorK), armour of the hit location only
+    blockTime: .38,                            // shield-raise animation after a block (s)
+    // with no weapon equipped
+    unarmed: { id: null, name: 'Pěsti', model: 'none', weaponClass: null, swingTime: 1.0, reach: 1.1, damage: [1, 3], windup: .3, accuracy: 0, knockback: .1, shake: 0 },
     freeSwingArc: 1.15, freeSwingBuffer: .4,   // a free swing hits everything within ±arc (rad); a click while recharging waits this long (s)
     maxTwist: 1.5, twistSharpness: 10,         // upper body turns up to ±1.5 rad toward the target
     knockbackTime: .15, flashTime: .18, separation: .75,    // knockback duration, hit-flash time (s), min distance between fighters
-    debugWeaponKeys: ['dagger', 'sword', 'axe'],            // keys 1 / 2 / 3 (temporary, for testing)
-    fx: { targetColor: '#E8533A', chargeColor: '#F4EEDC', readyColor: '#FFD45A', whooshColor: '#FFFFFF',
-          ringOpacity: .85, indicatorRadius: [.62, .74], numberTime: .9, numberRise: 1.1,
+    quickEquipKeys: ['dagger', 'sword', 'axe'],             // keys 1 / 2 / 3 equip the first weapon of that class from the pack
+    fx: { targetColor: '#E8533A', chargeColor: '#F4EEDC', readyColor: '#FFD45A', whooshColor: '#FFFFFF', thunkColor: '#E8C898',
+          ringOpacity: .85, indicatorRadius: [.62, .74], numberTime: .9, numberRise: 1.1, missTrail: .3,
           shakeDecay: 1.6, shakeOffset: .45, shakeStrength: 1 },   // shake = trauma², decays per second; strength 0 turns it off
   },
-  // enemy types: stats, weapon (a key of `weapons`) with its damage × damageScale, AI ranges (units), speeds, flee below fleeHealth × max health,
-  // re-engage at recoverHealth × max, idle time [min, max] (s), model look (colour keys from `colors`)
+  // enemy types: health, damage × damageScale, defense modifier (subtracted from the attacker's hit chance), fixed skill values
+  // (weapon classes and blocking, 0–100), AI ranges (units), speeds, idle time [min, max] (s), model look (colour keys from `colors`).
+  // loadouts: equipment per group member (member i wears loadouts[i % n]; item ids from src/items/items.js).
+  // loot: each worn piece drops with `dropChance`, plus coins [min, max] and extras [id, chance, count].
   enemyTypes: {
-    bandit: { name: 'Bandit', maxHealth: 45, weapon: 'axe', damageScale: .6, attack: 45, defense: 30, radius: .4,
+    bandit: { name: 'Bandit', maxHealth: 45, damageScale: .6, defense: .05, radius: .4,
+              skills: { dagger: 25, sword: 25, axe: 30, blocking: 20 },
               walkSpeed: 2.2, runSpeed: 4.4, sightRange: 9, loseRange: 16, patrolRadius: 6, idleTime: [2, 5],
-              fleeHealth: .25, recoverHealth: .6, regen: 2, regenDelay: 6, repathInterval: .4,
-              look: { tunic: 'banditTunic', pants: 'banditPants', wraps: 'leather', skin: 'skin', hair: 'banditHair', head: 'hood', hood: 'banditHood', shield: false, silhouette: 'enemySilhouette' } },
+              regen: 2, regenDelay: 6, repathInterval: .4,
+              loadouts: [
+                { weapon: 'axe', chest: 'gambeson', legs: 'leg_wraps' },
+                { weapon: 'sax', head: 'leather_cap', chest: 'leather_armor', legs: 'leg_wraps' },
+                { weapon: 'sword', head: 'leather_cap', chest: 'gambeson', legs: 'leather_greaves', shield: 'round_shield' },
+                { weapon: 'bearded_axe', head: 'spangenhelm', chest: 'mail_shirt', legs: 'leg_wraps' },
+              ],
+              loot: { dropChance: .4, coins: [2, 15], extra: [['bread', .35, 1]] },
+              look: { tunic: 'banditTunic', pants: 'banditPants', skin: 'skin', hair: 'banditHair', head: 'hood', hood: 'banditHood', silhouette: 'enemySilhouette' } },
   },
   // groups placed with the world: `near` is relative to the village centre (like the dummies); the group gathers around the
   // most forest-edge-like free cell within `search` units; members spread on a golden-angle spiral (`spread` units)
   encounters: [
     { type: 'bandit', count: 4, near: [28, -26], search: 8, spread: 2.2 },
   ],
+  /* ---------- skills (use-based, asymptotic): value = 100 × (1 − (1 − r)^n), n = successful uses ----------
+     Weapon skills count landed hits on enemies (on training dummies only while the skill is below dummyCap);
+     Blocking counts successful blocks. A rise of at least `announceStep` shows a small message. */
+  skills: { weaponRate: .0015, blockingRate: .006, dummyCap: 30, announceStep: .1, messageTime: 2.6,
+            names: { dagger: 'Dýky', sword: 'Meče', axe: 'Sekery', blocking: 'Blokování' } },
+  // items, pack and loot: pack grid (one item per cell), carry capacity (kg) with speed factors by load ratio; pickups are
+  // refused above refuseAt × capacity; loot bags open within lootRange; a dropped item joins a bag within bagMerge
+  inventory: { cols: 10, rows: 20, capacity: 50, slowAt: .75, slowFactor: .9, overFactor: .5, refuseAt: 1.3,
+               lootRange: 2.2, bagMerge: 1.2, iconSize: 96, previewSpin: .35 },
+  audio: { volume: .45 },   // synthesized sound effects (the shield thunk); 0 = silent
   // save / load: localStorage key, autosave period (s), on-screen message time (s), export file name prefix
   save: { storageKey: 'bohemian-diorama.save', autosaveInterval: 60, messageTime: 2.2, exportName: 'bohemian-diorama-save' },
   // debug mode (F3): walk-grid overlay colours and opacity, hero path line colour, panel refresh (s)

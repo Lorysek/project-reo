@@ -1,16 +1,19 @@
-// The player entity: the hero. Saved record = gameState.player (position, rotation, health, max health, weapon);
-// the path, swing timer, combat target and animation are transient and reset on load.
+// The player entity: the hero. Saved record = gameState.player (position, rotation, health, max health, equipment);
+// skills (gameState.skills) and the pack (gameState.inventory) belong to the hero too. The path, swing timer, combat
+// target and animation are transient and reset on load.
 // Death: the hero falls, and after CONFIG.player.respawnTime stands up again at the start with full health.
 import { CONFIG } from '../config.js';
 import { Fighter } from './Fighter.js';
 import { updateHeroMovement } from '../hero/movement.js';
 import { groundY } from '../nav/ground.js';
 import { combatEvents } from '../utils/events.js';
+import { makeEquipment } from '../items/items.js';
+import { heroSkill } from '../combat/skills.js';
 
 export class Player extends Fighter {
   constructor(scene) {
     const P = CONFIG.player;
-    super(scene, 'player', 'player', {}, { ...P, radius: .35, team: 'hero' });
+    super(scene, 'player', 'player', { equipment: makeEquipment(P.equipment) }, { ...P, radius: .35, team: 'hero' });
     this.persistent = false;   // saved through gameState.player, not gameState.entities
     this.resetTransient();
   }
@@ -20,11 +23,13 @@ export class Player extends Fighter {
     this.resetFighter();
   }
 
+  skill(key) { return heroSkill(key); }
+
   get target() { return this.combat.target; }
-  setTarget(e) { this.combat.target = e && e !== this && e.alive ? e : null; this.combat.freeReq = null; }
+  setTarget(e) { this.combat.target = e && e !== this && e.alive && e.hittable ? e : null; this.combat.freeReq = null; }
 
   update(dt, t) {
-    if (this.alive) updateHeroMovement(this, dt);   // walking, wading, turning (slowed while swinging)
+    if (this.alive) updateHeroMovement(this, dt);   // walking, wading, turning (slowed while swinging and by the load)
     this.updateFighter(dt, t);
     if (!this.alive && this.deadT >= CONFIG.player.respawnTime) this.respawn();
   }

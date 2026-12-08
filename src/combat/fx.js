@@ -1,10 +1,13 @@
 // Combat feedback (visual only, it never changes the simulation): target ring, swing-timer ring at the hero's feet,
-// whoosh arcs, floating damage / miss numbers, the target's health bar, and trauma-based camera shake.
+// whoosh arcs (the weapon trail), floating damage numbers, the shield-block thunk, the target's health bar, and
+// trauma-based camera shake. A missed swing shows no text: only its trail.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { clamp } from '../utils/math.js';
 import { combatEvents } from '../utils/events.js';
 import { chargeProgress, isReady } from './swing.js';
+import { spawnSplinters } from '../hero/effects.js';
+import { playThunk } from '../audio/sfx.js';
 
 const FX = () => CONFIG.combat.fx;
 
@@ -34,10 +37,24 @@ export function createCombatFx({ scene, camera, entities }, layer = document.get
     return { m, t: 0 };
   });
   let wi = 0;
-  function whoosh(e, angle, strong) {
-    const w = whooshes[wi = (wi + 1) % whooshes.length], reach = e.combat ? CONFIG.weapons[e.combat.weapon]?.reach ?? 1.5 : 1.5;
+  function whoosh(e, angle, peak) {
+    const w = whooshes[wi = (wi + 1) % whooshes.length], reach = e.weapon?.reach ?? 1.5;
     w.m.position.set(e.x, e.y + 1.05, e.z); w.m.rotation.set(0, angle, 0); w.m.scale.setScalar(reach * .9);
-    w.t = .28; w.peak = strong ? .75 : .35; w.m.visible = true;
+    w.t = .28; w.peak = peak; w.m.visible = true;
+  }
+
+  /* ---------- shield thunk: a short wooden-coloured ring that pops at the shield, facing the camera ---------- */
+  const thunks = Array.from({ length: 4 }, () => {
+    const m = new THREE.Mesh(new THREE.RingGeometry(.16, .26, 10), new THREE.MeshBasicMaterial({ color: F.thunkColor, transparent: true, opacity: 0, depthWrite: false, depthTest: false, side: THREE.DoubleSide, fog: false }));
+    m.renderOrder = 6; m.visible = false; m.frustumCulled = false; scene.add(m); return { m, t: 0 };
+  });
+  let ti = 0; const _sp = new THREE.Vector3();
+  function thunk(target, attacker) {
+    (target.parts?.gear.shield || target.mesh).getWorldPosition(_sp);
+    const k = thunks[ti = (ti + 1) % thunks.length]; k.m.position.copy(_sp); k.t = .24; k.m.visible = true;
+    const d = Math.hypot(target.x - attacker.x, target.z - attacker.z) || 1;
+    spawnSplinters(_sp.x, _sp.y, _sp.z, (target.x - attacker.x) / d, (target.z - attacker.z) / d);
+    playThunk(target === entities.player || attacker === entities.player ? 1 : .5);
   }
 
   /* ---------- floating numbers (DOM) ---------- */
@@ -58,10 +75,10 @@ export function createCombatFx({ scene, camera, entities }, layer = document.get
   const _r = new THREE.Vector3(), _u = new THREE.Vector3(), _p = new THREE.Vector3();
 
   /* ---------- events ---------- */
-  combatEvents.on('swing', ({ attacker, angle }) => { if (angle !== null) whoosh(attacker, angle, false); });
-  combatEvents.on('miss', ({ attacker, target, reason }) => {
-    if (reason === 'whiff' && attacker.combat.swingAngle !== null) whoosh(attacker, attacker.combat.swingAngle, true);
-    if (target) number(target, reason === 'whiff' ? 'whiff' : 'miss', 'miss');   // a free swing into thin air gets the whoosh only
+  combatEvents.on('swing', ({ attacker, angle }) => { if (angle !== null) whoosh(attacker, angle, F.missTrail); });   // every strike leaves a faint trail; a miss shows nothing more
+  combatEvents.on('block', ({ attacker, target }) => {
+    thunk(target, attacker);
+    if (attacker === entities.player || target === entities.player) trauma = clamp(trauma + .12, 0, 1);
   });
   combatEvents.on('hit', ({ attacker, target, damage, weapon }) => {
     const p = entities.player;
@@ -89,6 +106,7 @@ export function createCombatFx({ scene, camera, entities }, layer = document.get
       arc.material.opacity = pulse; arc.scale.setScalar(held ? 1.08 : 1); track.scale.copy(arc.scale);
     }
     // whooshes fade
+    for (const k of thunks) if (k.t > 0) { k.t -= dt; const a = 1 - Math.max(0, k.t) / .24; k.m.quaternion.copy(camera.quaternion); k.m.scale.setScalar(1 + a * 1.6); k.m.material.opacity = (1 - a) * .9; if (k.t <= 0) k.m.visible = false; }
     for (const w of whooshes) if (w.t > 0) { w.t -= dt; w.m.material.opacity = Math.max(0, w.t / .28) * w.peak; w.m.scale.multiplyScalar(1 + dt * .8); if (w.t <= 0) w.m.visible = false; }
     // numbers rise, pop and fade
     for (const n of pool) {

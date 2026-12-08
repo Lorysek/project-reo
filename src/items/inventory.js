@@ -1,0 +1,121 @@
+// The hero's pack and equipment: weight and carry capacity, and every item move the UI can ask for
+// (pack ↔ equipment slot ↔ loot bag ↔ ground). The data lives in gameState (inventory, player.equipment) and in the
+// loot bag records; this module only changes that data and announces it ('changed'), the views follow.
+import { CONFIG } from '../config.js';
+import { gameState } from '../state/gameState.js';
+import { createEmitter } from '../utils/events.js';
+import { SLOTS, getItem, itemWeight } from './items.js';
+import { addToBag } from '../entities/LootBag.js';
+
+/* ---------- weight and carry capacity (pure, read every frame by the hero's movement) ---------- */
+export function carriedWeight() {
+  let w = 0;
+  for (const it of gameState.inventory) w += itemWeight(it);
+  for (const s of SLOTS) w += itemWeight(gameState.player.equipment?.[s]);
+  return w;
+}
+export const loadRatio = () => carriedWeight() / CONFIG.inventory.capacity;
+// up to slowAt × capacity: full speed; up to the capacity: slowFactor; over it: overFactor
+export function loadSpeedFactor(r = loadRatio()) {
+  const I = CONFIG.inventory;
+  return r > 1 ? I.overFactor : r > I.slowAt ? I.slowFactor : 1;
+}
+
+/* =====================================================================
+   ITEM REFERENCES: where an item is
+   { kind: 'inv', i } pack cell · { kind: 'equip', slot } worn · { kind: 'loot', bag, i } in a loot bag (entity) · { kind: 'ground' }
+   ===================================================================== */
+// ctx = { entities, notify(text, kind) }; dropToGround(inst) spawns or fills a loot bag at the hero's feet
+export function createInventory({ entities, notify, dropToGround }) {
+  const events = createEmitter();
+  const inv = () => gameState.inventory, eq = () => gameState.player.equipment;
+  const changed = () => { entities.player.refreshEquipment(); events.emit('changed'); };
+  const fail = msg => { if (msg) notify(msg, 'error'); return false; };
+
+  function get(ref) {
+    if (ref.kind === 'inv') return inv()[ref.i] || null;
+    if (ref.kind === 'equip') return eq()[ref.slot] || null;
+    if (ref.kind === 'loot') return ref.bag.state.items[ref.i] || null;
+    return null;
+  }
+  function set(ref, inst) {
+    if (ref.kind === 'inv') inv()[ref.i] = inst || null;
+    else if (ref.kind === 'equip') eq()[ref.slot] = inst || null;
+    else if (ref.kind === 'loot') { if (inst) ref.bag.state.items[ref.i] = inst; else ref.bag.state.items.splice(ref.i, 1); }
+  }
+  const fits = (inst, slot) => !inst || getItem(inst.id)?.slot === slot;
+  const firstFree = () => inv().findIndex(c => !c);
+  const heavy = kg => carriedWeight() + kg > CONFIG.inventory.refuseAt * CONFIG.inventory.capacity + 1e-9;
+  const refuseHeavy = () => fail(`Příliš těžké: víc než ${Math.round(CONFIG.inventory.refuseAt * CONFIG.inventory.capacity)} kg neuneseš`);
+
+  // Put an item into the pack: onto a stack of the same kind, else the first free cell (or `prefer` if it is free).
+  function addToPack(inst, prefer = -1) {
+    const it = getItem(inst.id); if (!it) return false;
+    if (it.stackable) { const s = inv().find(c => c && c.id === inst.id); if (s) { s.n += inst.n; return true; } }
+    const i = prefer >= 0 && !inv()[prefer] ? prefer : firstFree(); if (i < 0) return false;
+    inv()[i] = { ...inst }; return true;
+  }
+
+  // Drop / unequip helper: an item leaving a slot goes to the pack, or to the ground if the pack is full.
+  const stow = inst => { if (inst && !addToPack(inst)) dropToGround(inst); };
+
+  // Move an item from one place to another; returns true if anything changed.
+  function move(from, to) {
+    const a = get(from); if (!a) return false;
+    if (from.kind === to.kind && (from.i === to.i && from.bag === to.bag) && from.slot === to.slot) return false;
+    const fromBag = from.kind === 'loot';
+    if (fromBag && to.kind !== 'loot' && to.kind !== 'ground' && heavy(itemWeight(a))) return refuseHeavy();
+    if (to.kind === 'ground') { set(from, null); dropToGround(a); return done(from, to); }
+    if (to.kind === 'loot') {   // into a bag (from the pack or a slot)
+      if (from.kind === 'loot' && from.bag === to.bag) return false;
+      set(from, null); addToBag(to.bag, a); return done(from, to);
+    }
+    if (to.kind === 'equip') {   // equip, swapping with what is worn
+      if (!fits(a, to.slot)) return fail(`${getItem(a.id).name} nepatří do slotu`);
+      const old = get(to);
+      set(from, null); set(to, a);
+      if (old) { if (from.kind === 'inv' && !inv()[from.i]) inv()[from.i] = old; else stow(old); }
+      return done(from, to);
+    }
+    // to the pack
+    const b = get(to), ia = getItem(a.id);
+    if (b && b.id === a.id && ia.stackable) { b.n += a.n; set(from, null); return done(from, to); }   // merge stacks
+    if (!b) { set(to, a); set(from, null); return done(from, to); }
+    if (from.kind === 'inv') { inv()[from.i] = b; inv()[to.i] = a; return done(from, to); }         // swap two pack cells
+    if (from.kind === 'equip' && fits(b, from.slot)) { set(from, b); set(to, a); return done(from, to); }   // swap with a fitting item
+    if (!addToPack(a)) return fail('Batoh je plný');                                             // occupied: first free cell instead
+    set(from, null); return done(from, to);
+  }
+  function done(...refs) { for (const r of refs) if (r.kind === 'loot') events.emit('lootChanged', r.bag); changed(); return true; }
+
+  // Double-click: equip from the pack (swap) or unequip to the pack.
+  function equipFromPack(i) { const a = inv()[i], slot = getItem(a?.id)?.slot; return slot ? move({ kind: 'inv', i }, { kind: 'equip', slot }) : false; }
+  function unequip(slot) {
+    const a = eq()[slot]; if (!a) return false;
+    const i = firstFree(); if (i < 0) return fail('Batoh je plný');
+    return move({ kind: 'equip', slot }, { kind: 'inv', i });
+  }
+
+  // Take everything from a bag that fits under the weight limit; returns true if the bag is now empty.
+  function takeAll(bag) {
+    let refused = false, full = false;
+    for (let i = 0; i < bag.state.items.length;) {
+      const a = bag.state.items[i];
+      if (heavy(itemWeight(a))) { refused = true; i++; continue; }
+      if (!addToPack(a)) { full = true; i++; continue; }
+      bag.state.items.splice(i, 1);
+    }
+    if (refused) refuseHeavy(); else if (full) fail('Batoh je plný');
+    events.emit('lootChanged', bag); changed();
+    return !bag.state.items.length;
+  }
+
+  // Keys 1 / 2 / 3: equip the first weapon of a class from the pack.
+  function quickEquip(weaponClass) {
+    const i = inv().findIndex(c => c && getItem(c.id)?.stats.weaponClass === weaponClass);
+    if (i < 0) return fail('V batohu není žádná zbraň této třídy');
+    return equipFromPack(i);
+  }
+
+  return { events, get, move, equipFromPack, unequip, takeAll, quickEquip, addToPack: inst => { const ok = addToPack(inst); if (ok) changed(); return ok; }, stow };
+}

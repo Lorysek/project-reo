@@ -23,7 +23,7 @@ export function spawnEncounters(scene, entities) {
       const a = i * 2.39996, r = E.spread * Math.sqrt(i + .5);   // golden-angle spiral
       const s = nearestFree(cellOf(c.x + Math.cos(a) * r), cellOf(c.z + Math.sin(a) * r), 6); if (!s) continue;
       const x = cellCenter(s[0]), z = cellCenter(s[1]);
-      const e = new Enemy(scene, `${E.type}-${gi}-${i}`, { x, z, rot: a, enemyType: E.type });
+      const e = new Enemy(scene, `${E.type}-${gi}-${i}`, { x, z, rot: a, enemyType: E.type, member: i });   // member i wears loadout i
       e.setSpawn(); entities.add(e);
     }
   });

@@ -2,26 +2,44 @@
 // The world is never saved: it is regenerated from the seed. A save holds `gameState`, with only the
 // entities that changed since the world was generated.
 import { CONFIG } from '../config.js';
-import { gameState } from './gameState.js';
+import { gameState, starterInventory } from './gameState.js';
+import { makeEquipment, makeItem } from '../items/items.js';
 
 /* =====================================================================
-   SAVE FORMAT (version 2)
-   { format: 'bohemian-diorama-save', version: 2, savedAt: ISO time,
-     state: { seed, time, player: { x, y, z, rot, health, maxHealth, weapon, … }, inventory: [], quests: {},
-              entities: { id: record } (changed / dynamic entities only), stats: { dummyHits, kills } } }
-   Version history: 1 = first format; 2 = the player's equipped weapon, enemy records with enemyType, stats.kills.
+   SAVE FORMAT (version 3)
+   { format: 'bohemian-diorama-save', version: 3, savedAt: ISO time,
+     state: { seed, time, player: { x, y, z, rot, health, maxHealth, equipment: { head, chest, legs, weapon, shield } },
+              inventory: [cols × rows cells: { id, n } | null], skills: { dagger, sword, axe, blocking } (use counters),
+              quests: {}, entities: { id: record } (changed / dynamic entities only, loot bags included), stats: { dummyHits, kills } } }
+   Version history: 1 = first format; 2 = the player's equipped weapon, enemy records with enemyType, stats.kills;
+   3 = items: equipment records instead of a weapon id, the pack, skill counters, loot bags; enemies no longer flee.
    Older versions are upgraded step by step through MIGRATIONS[v] (v → v + 1); a newer version,
    a different seed or a broken file is rejected with a reason and the running game is left untouched.
    ===================================================================== */
 export const SAVE_FORMAT = 'bohemian-diorama-save';
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
+const OLD_WEAPONS = { dagger: 'sax', sword: 'sword', axe: 'axe' };   // version 2 weapon ids → item ids
 const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 1
   1: save => {
     const s = save.state || {};
-    if (s.player && !s.player.weapon) s.player.weapon = CONFIG.player.weapon;   // the hero carried the axe before weapons existed
+    if (s.player && !s.player.weapon) s.player.weapon = 'axe';   // the hero carried the axe before weapons existed
     for (const r of Object.values(s.entities || {})) if (r && r.type === 'enemy') { r.enemyType ??= 'bandit'; delete r.kind; }   // placeholder enemies had a `kind`
     s.stats = { kills: 0, ...s.stats };
     save.version = 2; return save;
+  },
+  2: save => {   // weapons became items: starter equipment with the weapon the hero carried, the starter pack, zero skills
+    const s = save.state || {};
+    if (s.player) {
+      s.player.equipment = makeEquipment(CONFIG.player.equipment);
+      s.player.equipment.weapon = makeItem(OLD_WEAPONS[s.player.weapon] || CONFIG.player.equipment.weapon);
+      delete s.player.weapon;
+    }
+    s.inventory = starterInventory();
+    s.skills = { dagger: 0, sword: 0, axe: 0, blocking: 0 };
+    for (const r of Object.values(s.entities || {})) if (r && r.type === 'enemy') {   // enemies wear their loadout (from the spawn record)
+      delete r.weapon; if (r.ai === 'flee') r.ai = 'idle';
+    }
+    save.version = 3; return save;
   },
 };
 
@@ -51,6 +69,7 @@ export function readSave(save) {
   const p = s.player;
   if (!p || ![p.x, p.z].every(Number.isFinite)) throw new SaveError('save has no valid player position');
   if (s.entities != null && (typeof s.entities !== 'object' || Array.isArray(s.entities))) throw new SaveError('save has invalid entities');
+  if (s.inventory != null && !Array.isArray(s.inventory)) throw new SaveError('save has an invalid inventory');
   return s;
 }
 

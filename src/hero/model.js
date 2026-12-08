@@ -1,22 +1,24 @@
-// Character model (hero and enemies): low-poly body, swappable weapon mesh, optional x-ray silhouette, and the
-// procedural animation with an upper / lower body split (legs walk, torso and arms aim and swing).
+// Character model (hero and enemies): low-poly body, worn equipment (head gear, chest armour, leg armour, shield and the
+// weapon, all from items/models.js), optional x-ray silhouette, and the procedural animation with an upper / lower body
+// split (legs walk, torso and arms aim and swing; the left arm raises the shield on a block).
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { angDiff, clamp, lerp } from '../utils/math.js';
 import { C } from '../world/constants.js';
 import { getWeapon, windupTime } from '../combat/swing.js';
+import { getItem } from '../items/items.js';
+import { ITEM_MODELS, makePartFn } from '../items/models.js';
 
 const colorOf = c => C[c] || new THREE.Color(c);
 
-// look = { tunic, pants, wraps, skin, hair, head: 'helmet' | 'hood', helmet, hood, shield, silhouette } (colour keys from CONFIG.colors;
-// silhouette = false, or the colour key of the x-ray silhouette shown where scenery hides the character)
-// → parts { root, body, torso, legs, arms, head, hand, weapon, mats, sil }
+// look = { tunic, pants, skin, hair, head: 'bare' | 'hood', hood, silhouette } (colour keys from CONFIG.colors;
+// head = what shows with no head gear; silhouette = false, or the colour key of the x-ray silhouette shown where scenery
+// hides the character) → parts { root, body, torso, legs, arms, head, hand, gear, weapon, mats, sil, part, look }
 export function buildCharacterModel(scene, look) {
-  const mats = {}; const mat = c => mats[c] || (mats[c] = new THREE.MeshLambertMaterial({ color: colorOf(c), flatShading: true }));
-  const part = (par, geo, c, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => { const o = new THREE.Mesh(geo, mat(c)); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(sx, sy, sz); o.castShadow = true; o.receiveShadow = true; par.add(o); return o; };
+  const { p: part, mats } = makePartFn();
   const L = look, root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const legs = [-1, 1].map(s => { const g = new THREE.Group(); g.position.set(.12 * s, .9, 0); body.add(g);
-    part(g, new THREE.CylinderGeometry(.09, .07, .8, 6), L.pants, 0, -.4, 0); part(g, new THREE.CylinderGeometry(.076, .076, .3, 6), L.wraps, 0, -.62, 0); part(g, new THREE.BoxGeometry(.14, .12, .26), '#3E2C1E', 0, -.84, .04); return g; });
+    part(g, new THREE.CylinderGeometry(.09, .07, .8, 6), L.pants, 0, -.4, 0); part(g, new THREE.BoxGeometry(.14, .12, .26), 'boots', 0, -.84, .04); return g; });
   const torso = new THREE.Group(); torso.position.y = .9; body.add(torso);
   part(torso, new THREE.CylinderGeometry(.21, .27, .66, 8), L.tunic, 0, .33, 0); part(torso, new THREE.CylinderGeometry(.27, .34, .32, 8), L.tunic, 0, -.04, 0);
   part(torso, new THREE.CylinderGeometry(.265, .265, .07, 8), '#3A2616', 0, .1, 0); part(torso, new THREE.BoxGeometry(.08, .07, .04), 'metal', 0, .1, .27);
@@ -24,20 +26,17 @@ export function buildCharacterModel(scene, look) {
     part(g, new THREE.CylinderGeometry(.07, .06, .56, 6), L.tunic, 0, -.28, 0); part(g, new THREE.IcosahedronGeometry(.07, 0), L.skin, 0, -.6, 0); arms[s < 0 ? 'R' : 'L'] = g; }
   const head = new THREE.Group(); head.position.y = .78; torso.add(head);
   part(head, new THREE.CylinderGeometry(.06, .07, .12, 6), L.skin, 0, -.03, 0); part(head, new THREE.IcosahedronGeometry(.15, 1), L.skin, 0, .13, 0, 0, 0, 0, 1, 1.08, 1);
-  part(head, new THREE.DodecahedronGeometry(.1, 0), L.hair, 0, .04, .08, 0, 0, 0, 1, .9, .8);
-  if (L.head === 'helmet') {   // conical helmet with a nose guard
-    part(head, new THREE.ConeGeometry(.165, .25, 8), L.helmet, 0, .3, 0); part(head, new THREE.CylinderGeometry(.168, .168, .05, 8), L.helmet, 0, .19, 0); part(head, new THREE.BoxGeometry(.025, .12, .02), L.helmet, 0, .12, .155);
-  } else if (L.head === 'hood') {   // pointed cloth hood with a short cape over the shoulders
-    part(head, new THREE.ConeGeometry(.2, .38, 7), L.hood, 0, .26, -.03, -.18, 0, 0); part(head, new THREE.CylinderGeometry(.19, .2, .14, 7), L.hood, 0, .13, -.02);
-    part(torso, new THREE.CylinderGeometry(.24, .36, .22, 7), L.hood, 0, .6, 0);
-  }
+  part(head, new THREE.DodecahedronGeometry(.1, 0), L.hair, 0, .04, .08, 0, 0, 0, 1, .9, .8);   // beard
+  part(head, new THREE.IcosahedronGeometry(.14, 0), L.hair, 0, .19, -.04, 0, 0, 0, 1, .7, 1);    // hair, under any head gear
   const hand = new THREE.Group(); hand.position.set(0, -.6, 0); hand.rotation.x = -1.05; arms.R.add(hand);   // the weapon's blade leads the chop (local −z)
-  if (L.shield) { const shield = new THREE.Group(); shield.position.set(.09, -.35, .05); arms.L.add(shield);
-    part(shield, new THREE.CylinderGeometry(.34, .34, .05, 10), 'shield', 0, 0, 0, 0, 0, Math.PI / 2); part(shield, new THREE.BoxGeometry(.056, .62, .1), 'shieldPaint', 0, 0, 0); part(shield, new THREE.IcosahedronGeometry(.07, 0), 'metal', .04, 0, 0); }
+  // gear holders, rebuilt by setEquipmentModel
+  const gear = { head: new THREE.Group(), chest: new THREE.Group(), armR: new THREE.Group(), armL: new THREE.Group(), legs: legs.map(() => new THREE.Group()), shield: new THREE.Group() };
+  head.add(gear.head); torso.add(gear.chest); arms.R.add(gear.armR); arms.L.add(gear.armL); legs.forEach((l, i) => l.add(gear.legs[i]));
+  gear.shield.position.set(.09, -.35, .05); arms.L.add(gear.shield);
   // x-ray silhouette: drawn in the opaque pass before the character, only where scenery is in front of it
   const sil = L.silhouette ? new THREE.MeshBasicMaterial({ color: colorOf(L.silhouette === true ? 'silhouette' : L.silhouette), depthFunc: THREE.GreaterDepth, depthWrite: false, transparent: false, opacity: .55,
     blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation }) : null;
-  const parts = { root, body, torso, legs, arms, head, hand, weapon: null, mats, sil, part };
+  const parts = { root, body, torso, legs, arms, head, hand, gear, weapon: null, mats, sil, part, look: L, worn: {} };
   if (sil) addSilhouette(root, sil);
   scene.add(root);
   return parts;
@@ -48,19 +47,41 @@ function addSilhouette(obj, sil) {
   for (const m of meshes) { m.renderOrder = 2; const s = new THREE.Mesh(m.geometry, sil); s.renderOrder = 1; m.add(s); }
 }
 
-// Weapon meshes by `model` name (CONFIG.weapons[*].model); local −y runs from the grip to the tip, −z is the edge.
-const WEAPON_MODELS = {
-  axe: (p, g) => { p(g, new THREE.CylinderGeometry(.025, .03, .82, 5), 'woodLight', 0, -.32, 0); p(g, new THREE.BoxGeometry(.04, .22, .2), 'metal', 0, -.66, -.11); p(g, new THREE.BoxGeometry(.035, .14, .1), 'metal', 0, -.57, -.19, .55, 0, 0); },
-  sword: (p, g) => { p(g, new THREE.CylinderGeometry(.022, .022, .2, 5), 'leather', 0, .02, 0); p(g, new THREE.BoxGeometry(.05, .04, .26), 'metal', 0, -.09, 0);
-    p(g, new THREE.BoxGeometry(.025, .72, .075), 'metal', 0, -.47, 0); p(g, new THREE.ConeGeometry(.04, .1, 4), 'metal', 0, -.88, 0, Math.PI, Math.PI / 4, 0, 1, 1, .6); p(g, new THREE.IcosahedronGeometry(.035, 0), 'metal', 0, .13, 0); },
-  dagger: (p, g) => { p(g, new THREE.CylinderGeometry(.02, .02, .14, 5), 'leather', 0, .02, 0); p(g, new THREE.BoxGeometry(.04, .03, .14), 'metal', 0, -.06, 0);
-    p(g, new THREE.BoxGeometry(.022, .3, .055), 'metal', 0, -.23, 0); p(g, new THREE.ConeGeometry(.03, .07, 4), 'metal', 0, -.41, 0, Math.PI, Math.PI / 4, 0, 1, 1, .6); },
-};
+function clearGroup(g) {
+  for (const o of [...g.children]) { g.remove(o); o.traverse(c => { if (c.isMesh && c.material.depthFunc !== THREE.GreaterDepth) c.geometry.dispose(); }); }
+}
+const modelOf = inst => ITEM_MODELS[getItem(inst?.id)?.model] || null;
+
+// The weapon in the right hand, by item id (no weapon → empty hand).
 export function setWeaponModel(parts, weaponId) {
-  if (parts.weapon) { parts.hand.remove(parts.weapon); parts.weapon.traverse(o => o.geometry?.dispose()); }
-  const g = new THREE.Group(), model = WEAPON_MODELS[getWeapon(weaponId).model] || WEAPON_MODELS.axe;
-  model(parts.part, g); if (parts.sil) addSilhouette(g, parts.sil);
+  if (parts.weapon) { parts.hand.remove(parts.weapon); parts.weapon.traverse(o => { if (o.isMesh && o.material !== parts.sil) o.geometry.dispose(); }); }
+  const g = new THREE.Group(), m = ITEM_MODELS[getWeapon(weaponId).model] || ITEM_MODELS.none;
+  m.build(parts.part, g); if (parts.sil) { addSilhouette(g, parts.sil); parts.silOn = undefined; }
   parts.hand.add(g); parts.weapon = g;
+}
+
+// Dress the model from an equipment record { head, chest, legs, weapon, shield } (item instances or null).
+// Only slots whose item changed are rebuilt. With no head gear the look's default shows (a hood for bandits, bare for the hero).
+export function setEquipmentModel(parts, eq = {}) {
+  const G = parts.gear, P = parts.part, worn = parts.worn, id = s => eq[s]?.id ?? null;
+  const dress = (slot, fn, ...groups) => {
+    if (worn[slot] === id(slot)) return; worn[slot] = id(slot);
+    for (const g of groups) clearGroup(g);
+    fn(); if (parts.sil) { for (const g of groups) addSilhouette(g, parts.sil); parts.silOn = undefined; }   // re-apply visibility next sync
+  };
+  dress('head', () => {
+    const m = modelOf(eq.head);
+    if (m) m.build(P, G.head);
+    else if (parts.look.head === 'hood') {   // pointed cloth hood with a short cape over the shoulders
+      const h = parts.look.hood;
+      P(G.head, new THREE.ConeGeometry(.2, .38, 7), h, 0, .26, -.03, -.18, 0, 0); P(G.head, new THREE.CylinderGeometry(.19, .2, .14, 7), h, 0, .13, -.02);
+      P(G.head, new THREE.CylinderGeometry(.24, .36, .22, 7), h, 0, -.18, 0);
+    }
+  }, G.head);
+  dress('chest', () => modelOf(eq.chest)?.build(P, { torso: G.chest, armR: G.armR, armL: G.armL }), G.chest, G.armR, G.armL);
+  dress('legs', () => { const m = modelOf(eq.legs); if (m) for (const l of G.legs) m.build(P, l); }, ...G.legs);
+  dress('shield', () => modelOf(eq.shield)?.build(P, G.shield), G.shield);
+  if (worn.weapon !== id('weapon') || !parts.weapon) { worn.weapon = id('weapon'); setWeaponModel(parts, id('weapon')); }
 }
 
 export function setFlash(parts, k) {   // hit flash: warm emissive on every body material
@@ -77,7 +98,7 @@ function swingPose(c) {
   return null;
 }
 
-// e = a fighter entity: speed, phase (walk cycle), rot, combat, aimYaw (transient), dead / deadT
+// e = a fighter entity: speed, phase (walk cycle), rot, combat, aimYaw, blockT (transient), dead / deadT
 export function animateCharacter(e, dt, t, aim) {
   const P = e.parts, spd = e.speed, amp = Math.min(.8, spd * .14), idle = spd < .1;
   if (!e.alive) {   // fall over sideways and lie still
@@ -95,6 +116,12 @@ export function animateCharacter(e, dt, t, aim) {
   P.torso.scale.y = idle ? 1 + Math.sin(t * 2.2) * .015 : 1;
   P.head.rotation.y = idle && aim === null ? Math.sin(t * .6) * .25 : lerp(P.head.rotation.y, 0, .1);
   P.arms.L.rotation.x = lerp(P.arms.L.rotation.x, idle ? -.15 + Math.sin(t * 2.2) * .04 : -s * amp * .7, .25);
+  P.arms.L.rotation.z = lerp(P.arms.L.rotation.z, 0, .25);
+  // shield raise after a block: quick up, short hold, down
+  if (e.blockT > 0) {
+    const k = 1 - e.blockT / CONFIG.combat.blockTime, env = Math.min(1, k * 6) * Math.min(1, (1 - k) * 3);
+    P.arms.L.rotation.x = lerp(P.arms.L.rotation.x, -1.4, env); P.arms.L.rotation.z = lerp(P.arms.L.rotation.z, -.45, env);
+  }
   // upper body: turn toward the target (clamped twist), then add the swing
   const CB = CONFIG.combat, want = aim === null ? 0 : clamp(angDiff(e.rot, aim), -CB.maxTwist, CB.maxTwist);
   e.aimYaw = lerp(e.aimYaw || 0, want, 1 - Math.exp(-dt * CB.twistSharpness));
