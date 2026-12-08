@@ -8,7 +8,7 @@ The state of the game as currently implemented (`index.html` + the ES modules in
 
 - **What it is:** an isometric, low-poly exploration prototype set in the **early medieval Czech countryside (9th–10th century)**: mixed forests, meadows, a wooded sandstone upland, a winding river with a bridge and a ford, a small lake, and one fortified village with a princely court.
 - **Look:** a flat-shaded **"toy diorama"**. The world is a square tile with earthy sides and floats over a sky gradient.
-- **What the player does:** a single hero (an early medieval warrior with an axe and a round shield) explores the world, walks by clicking, and swings at straw training dummies. The game can be saved and loaded (§19). There are no enemies, quests or items yet, but the architecture for them is in place: a central game state, an entity system with Enemy and NPC placeholders, and a versioned save format (§19).
+- **What the player does:** a single hero (an early medieval warrior with an axe and a round shield) explores the world, walks by clicking and fights on the move with a **swing timer** (§20): a group of bandits camps at a forest edge east of the village, and straw training dummies stand outside the ditch. The game can be saved and loaded (§19). There are no quests or items yet, but the architecture for them is in place: a central game state, an entity system with an NPC placeholder, and a versioned save format (§19).
 
 ---
 
@@ -25,7 +25,7 @@ The state of the game as currently implemented (`index.html` + the ES modules in
 | Shadows | `PCFShadowMap` with `shadow.radius = 3`. three r187 removed `PCFSoftShadowMap`. |
 | Poly budgets | Tree ≤ 300 tris, rock ≤ 80, bush ≤ 60, house ≤ 800, princely long house ≤ 3,000, outbuilding ≤ 600, Scots pine ≤ 250, sandstone tower about 60–80 per layer (a 4-lobe massive block ≈ 2,500), reed tuft 18, cattail ≈ 50. |
 | Target | 60 fps on a mid-range laptop. **Not verified:** the preview browser used during development throttles rendering. The HUD shows live fps, draw calls and triangles. |
-| Debug | **F3** toggles debug mode (§19.5). `window.{renderer, scene, camera, hero, dummies, findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf}` and `window.game = { gameState, entities, player, saves, menu, debug }` are exposed for console checks (`hero` is the Player entity, `dummies` the Dummy entities). |
+| Debug | **F3** toggles debug mode (§19.5). `window.{renderer, scene, camera, hero, dummies, findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf}` and `window.game = { gameState, entities, player, saves, menu, debug, fx }` are exposed for console checks (`hero` is the Player entity, `dummies` the Dummy entities). |
 
 Running it: serve the project folder over HTTP (`npx serve`, or any static server that sends `.js` as `text/javascript`) and open the printed localhost URL; internet access is needed for the CDN. Opening `index.html` straight from disk (`file://`) does **not** work, because browsers block ES-module imports from `file://`. During development a small PowerShell static server with JS MIME types was used (`.claude/launch.json`, port 8765). GitHub Pages serves the same files unchanged.
 
@@ -57,15 +57,17 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `shaders/` | Shader injections: `cloudShadow.js` (all lit materials), `shore.js` (terrain shore zones), `rock.js` (rock faces), `water.js` (waves, ford/reed shallows). The reed sway shader stays next to the reeds in `world/reeds.js`. |
 | `nav/grid.js`, `nav/ground.js` | Walk grid (`blocked`/`occupied`, `markRect`, `finalizeGrid`, `nearestFree`); walkable height (`groundY`, bridge deck, ford zone). |
 | `nav/astar.js`, `nav/pathfinding.js` | Generic grid A* with a min-heap; hero `findPath` with string pulling. |
-| `hero/` | Hero behaviour used by the Player entity: `model.js` (`buildHeroModel`, silhouette, `animateHero`), `movement.js` (`updateHeroMovement`: walking, wading, attack timing), `combat.js` (`startAttack`, `resolveHit` through the entity system), `effects.js` (straw bursts, click marker). |
+| `hero/` | `model.js` (the character model for the hero and enemies: `buildCharacterModel`, weapon meshes `setWeaponModel`, silhouette, hit flash, `animateCharacter` with the upper / lower body split), `movement.js` (`updateHeroMovement`: walking, wading, slowed while swinging), `effects.js` (straw bursts, click marker). |
+| `combat/` | `swing.js` (swing-timer rules, reach, hit chance, hit resolution, free swings, weapon lookup), `fx.js` (target ring, swing-timer ring, whoosh, damage numbers, health bar, camera shake). |
 | `state/` | `gameState.js` (the central state, `replaceGameState`), `save.js` (save format, version, migrations, localStorage, file export/import), `session.js` (`createSaveSystem`: save, load, new game, autosave, load on start). |
-| `entities/` | `Entity.js` (base class), `EntityManager.js`, `Player.js`, `Dummy.js`, `Enemy.js` and `NPC.js` (placeholders), `types.js` (factories for entities recreated from a save). |
+| `entities/` | `Entity.js` (base class), `EntityManager.js`, `Fighter.js` (base of the hero and enemies), `Player.js`, `Enemy.js`, `Dummy.js`, `NPC.js` (placeholder), `spawns.js` (`spawnEncounters`), `types.js` (factories for entities recreated from a save). |
+| `utils/events.js` | `createEmitter`, `combatEvents`. |
 | `ui/` | `messages.js` (short on-screen messages), `menu.js` (the Esc menu). |
 | `debug/debug.js` | Debug mode (F3): panel, walk-grid overlay, hero path line. |
 | `camera/camera.js` | Isometric camera rig (`createCameraRig`, `updateCamera`): follow, zoom, resize, fog. |
 | `input/input.js`, `input/keys.js` | Mouse handling and picking (`setupInput(ctx, pickTargets, opts)` returns the per-frame update; debug teleport); keyboard shortcuts (`setupHotkeys`). |
 
-**Boot order (must not change — every step draws from the one seeded `rand` stream):** lighting, camera → `buildHeightmap` → `planPaths`, `computeForest` → `computeShore` → `computeTerrainColors`, `computeRockFaces`, `buildTerrain`, `buildRockFaces`, `buildWater` → `buildRocks`, `buildVillage` → `buildBridge`, `buildFord`, `buildReeds` → `buildVegetation`, `finalizeGrid` → `buildSkyLife`, `new Player(scene)` (builds the hero model). After that, nothing draws from the world stream during generation: the player and dummy entities are created, the save system starts and a stored save is loaded (§19). Module top-level code never draws random numbers, so import order does not affect the world. Runtime effects (straw bursts) still draw from `rand` after generation, which cannot change the world; the Enemy placeholder uses `Math.random` for patrol points.
+**Boot order (must not change — every step draws from the one seeded `rand` stream):** lighting, camera → `buildHeightmap` → `planPaths`, `computeForest` → `computeShore` → `computeTerrainColors`, `computeRockFaces`, `buildTerrain`, `buildRockFaces`, `buildWater` → `buildRocks`, `buildVillage` → `buildBridge`, `buildFord`, `buildReeds` → `buildVegetation`, `finalizeGrid` → `buildSkyLife`, `new Player(scene)` (builds the hero model). After that, nothing draws from the world stream during generation: the player, dummy and bandit entities are created (`spawnEncounters` finds the camp without `rand`), the save system starts and a stored save is loaded (§19). Module top-level code never draws random numbers, so import order does not affect the world. Runtime effects (straw bursts) still draw from `rand` after generation, which cannot change the world; hit rolls, damage rolls and enemy AI use `Math.random`.
 
 ---
 
@@ -317,26 +319,27 @@ All vegetation uses **chunked `InstancedMesh`** with random rotation, about ±20
 ## 11. Hero
 
 ### 11.1 Model
-A low-poly early medieval warrior, about 1.9 tall, built from primitives with flat-shaded Lambert materials:
+A low-poly early medieval warrior, about 1.9 tall, built from primitives with flat-shaded Lambert materials. The same character model (`buildCharacterModel(scene, look)`, colours and head gear from a `look` in the config) is used for the bandits.
 - red tunic `#A8442E`, belt with a buckle, trousers with leg wraps, boots
 - bearded head with a conical helmet and a nose guard
-- **bearded axe** in the right hand
+- the equipped weapon in the right hand: **bearded axe** (default), **sword** (leather grip, crossguard, 0.72 blade) or **dagger** (0.3 blade)
 - **round wooden shield** (`#8E5A32`, red stripe) on the left arm
 
 ### 11.2 Animation
 - **Walk:** leg and arm swing with a slight body bob.
 - **Idle:** breathing and a slow look-around.
-- **Attack:** a two-phase overhead chop (wind-up, then strike) with a torso twist.
+- **Swing:** wind-up, strike and follow-through on the upper body only, while the legs keep walking (§20.4).
+- **Death:** tips over sideways.
 
 ### 11.3 Combat and effects
-- Left mouse turns the hero toward the target and swings: 0.42 s swing plus a 0.55 s cooldown, **2.3 range**, ±1.15 rad arc. The hit lands at 45% of the swing.
-- **Hits go through the entity system:** at 45% of the swing, `resolveHit` asks the EntityManager for hittable, living entities whose centre is within 2.3 + 0.4 and within the arc, and calls `onHit({ source, damage: 10, dirX, dirZ })` on each.
-- **Three straw training dummies** (Dummy entities `dummy-0` … `dummy-2`) outside the ditch, east of Gate A. When hit they flash, **wobble** (a damped spring tilt away from the hero) and throw a **straw burst**. They never break: each counts its own hits (saved), and the HUD shows the total (`gameState.stats.dummyHits`).
+- Swing-timer combat while moving, targeting, weapons, health and death: see **§20**.
+- **Three straw training dummies** (Dummy entities `dummy-0` … `dummy-2`) outside the ditch, east of Gate A. When hit they flash, **wobble** (a damped spring tilt away from the hero) and throw a **straw burst**. They never break: each counts its own hits (saved), and the HUD shows the total (`gameState.stats.dummyHits`). They can be targeted or hit by free swings, and never dodge (defense 0).
 
 ### 11.4 Movement
 - Base speed 5.5, turn rate 12.
 - **Slopes:** slower uphill and faster downhill (×0.6 to ×1.25).
 - **Wading:** ×0.6 in the ford.
+- **Swinging:** ×0.85 during a wind-up and strike (§20.2).
 - The hero always stands exactly on the surface.
 
 ### 11.5 Occlusion
@@ -349,16 +352,17 @@ An **x-ray silhouette** (`#5A9AFF`, 55%) is drawn wherever hills, rocks, trees o
 | Input | Action |
 |---|---|
 | **Right mouse** | Raycast to the terrain, rock faces, bridge or ford stones, then A* path to that point. A small fading hexagonal marker shows the target. **Hold** to keep steering: it re-paths every 0.2 s. |
-| **Left mouse** | Swing the axe. Clicking a dummy's body aims at it, because in the isometric view a ground ray lands behind the dummy. Otherwise it aims at the ground point, snapping to a dummy within reach and within about 45° of that direction. |
+| **Left mouse** | On a bandit or dummy: select it as the combat target (red ring); another one switches. On the ground: clear the target, or with no target, a free swing toward the cursor (§20.3). |
 | **Wheel** | Zoom, clamped to 0.5–2.4 and smoothed. |
 | **F5** | Save the game (§19.3). |
 | **F9** | Load the saved game. |
-| **Esc** | Open / close the menu: Resume, Save game, Load game, Export save, Import save, New game. The game pauses while it is open. |
+| **Esc** | Clear the combat target; with no target, open / close the menu: Resume, Save game, Load game, Export save, Import save, New game. The game pauses while it is open. |
+| **1 / 2 / 3** | Switch to dagger / sword / axe (temporary, for testing). |
 | **F3** | Toggle debug mode (§19.5). |
 | **Shift + right mouse** | In debug mode only: teleport the hero to the clicked point (or the nearest free cell). |
 | Context menu | Disabled on the canvas. |
 
-The bound keys skip their browser default (F5 reload, F3 find). The left HUD gained one line listing these keys.
+The bound keys skip their browser default (F5 reload, F3 find). The left HUD lists these keys and shows health, weapon, kills and dummy hits.
 
 **Camera:**
 - `OrthographicCamera` in **true isometric**: direction (1, 1, 1), which is 45° around Y and 35.264° down.
@@ -435,12 +439,13 @@ The bridge deck is always walkable.
 | Trees | canopyLight `#7CC242`, canopyDark `#4E8F2A`, conifer `#3F7D3A`, pineBark `#B5653A`, pineBarkLow `#6B5A4A`, pineA `#3E6B3A`, pineB `#2F5530`, birchBark `#E6E2D6`, birchMark `#2E2C2A`, birchLeaf `#9BC24A` |
 | Wood and buildings | wood `#6B4A2F`, woodLight `#8A6440`, daub `#E4D5B0`, thatch `#C9A65A`, thatchTop `#A88A4A`, thatchUnder `#7E6534`, palisade `#7A6A58` / `#5E5044` / `#8C7D6A`, shingle (towers) `#4A4540`, courtWood `#7A5A3C` / `#6B4A2F` / `#8C6A48`, courtShingle `#5A5048` / `#6B5F55` / `#4A4540`, banner `#9E2B25`, smoke `#D8D4CC` |
 | Hero | tunic `#A8442E`, pants `#5A4A3A`, wraps `#CDB88E`, skin `#E8B58E`, hair `#6A4428`, metal `#BAC1C9`, shield `#8E5A32`, shieldPaint `#B8402A`, silhouette `#5A9AFF` |
+| Bandit | banditTunic `#6B6048`, banditPants `#4A4038`, banditHood `#4F5A3C`, banditHair `#3E2C1E`, leather `#7A5A3A` (also sword and dagger grips), enemySilhouette `#E0563A` |
 | Sky and light | skyTop `#5BB4F0`, skyBottom `#CDE6F5`, cloud top `#E8EEF4`, cloud underside `#C9D3DD`, sun `#FFE4BC`, hemiGround `#7A9A4A`, fire `#FF7F24` / `#FFD45A` / `#FF9A48`, bird `#33404A` |
 | Flowers | `#E8433A`, `#FFFFFF`, `#F5CF2E`, `#5C7CE8`, `#B266D6` |
 
 **Leftovers:** `sandLight` / `sandMid` / `sandDark`, `lush` and `cloud`, and the config keys `terrain.wetBand`, `terrain.steepFaceDeg`, `counts.townTreeBoost` and `counts.looseBoulders`, are still in `CONFIG` from earlier iterations but are no longer used.
 
-**New config groups:** `terrain.shore` (distance field, zones, refinement, wave calm), `layout.lake.reeds` (reed bed), the reworked `layout.rockTown` (towers, shapes, height bins, oval parameters) and `layout.rockFaces` (Voronoi blocks, warp, sparse features); `player` (max health), `enemy` (placeholder AI ranges and timings), `save` (storage key, autosave period, message time, export file name), `debug` (overlay colours, opacity, path colour, panel refresh) and `hero.attackDamage`.
+**New config groups:** `terrain.shore` (distance field, zones, refinement, wave calm), `layout.lake.reeds` (reed bed), the reworked `layout.rockTown` (towers, shapes, height bins, oval parameters) and `layout.rockFaces` (Voronoi blocks, warp, sparse features); `player` (max health), `enemy` (placeholder AI ranges and timings), `save` (storage key, autosave period, message time, export file name), `debug` (overlay colours, opacity, path colour, panel refresh), `weapons`, `combat` (swing animation, hit chance, twist, knockback, feedback colours and shake), `enemyTypes` and `encounters`. The old `hero` attack keys and the placeholder `enemy` group are gone.
 
 ---
 
@@ -479,11 +484,11 @@ One central object, `gameState`, holds **all data that changes during play**, as
 |---|---|
 | `seed` | The world seed (`CONFIG.seed`). The world is regenerated from it and is never saved. |
 | `time` | Game time in seconds. It advances only while the game is not paused (the menu pauses it). |
-| `player` | The hero's record: `x, y, z, rot, health, maxHealth` (100), plus `type`, `dead`. |
+| `player` | The hero's record: `x, y, z, rot, health, maxHealth` (100), `weapon` (equipped weapon id), plus `type`, `dead`. |
 | `inventory` | Items (empty array for now). |
 | `quests` | Quest flags by id (empty object for now). |
-| `entities` | Records of the other entities by id (dummies now; enemies and NPCs later). A defeated entity keeps its record with `dead: true`. |
-| `stats` | Counters: `dummyHits`. |
+| `entities` | Records of the other entities by id (dummies, bandits; NPCs later). A defeated entity keeps its record with `dead: true`. |
+| `stats` | Counters: `dummyHits`, `kills`. |
 
 - **State and rendering are separate:** each entity's `state` *is* its record inside `gameState` (the player's is `gameState.player`, the others are `gameState.entities[id]`). Logic writes into the record, and every frame `syncMesh()` copies it onto the mesh (position, rotation, visibility).
 - `replaceGameState(data)` swaps in new contents **in place** (every module keeps the same object), filling missing keys from the defaults.
@@ -491,22 +496,25 @@ One central object, `gameState`, holds **all data that changes during play**, as
 ### 19.2 Entities (`entities/`)
 - **`Entity`** (base): `id`, `type`, `state` (`x, y, z, rot, health, maxHealth, dead` + subclass fields), getters for `position`, `rotation`, `health`, `alive`, a `mesh` reference, and `update(dt, t)`, `syncMesh()`, `onHit(hit)`, `die()`, `serialize()` (a copy of the record), `deserialize(data)` (spawn record overlaid with the data; then `onStateLoaded()` resets transient fields). Flags: `hittable`, `radius`, `persistent`, `dynamic`. `spawn` is a copy of the record as generated with the world (`setSpawn()`), so a save can store only differences. Meshes carry `userData.entity`, and `entityOfObject()` maps a raycast hit back to its entity.
 - **`EntityManager`**: `add`, `remove`, `get(id)`, `all()`, `count`, `byType(type)`, `near(x, z, r, { type, alive, exclude, filter })` (sorted by distance, the entity radius counts), `update(dt, t)` and `syncMeshes()` each frame, and the save binding: `applyState(scene)` after a load and `serializeEntities()` for a save. Queries are linear scans, which is fine for tens of entities.
-- **`Player`** (`type 'player'`, id `player`): the former `hero` object. It builds the hero model in its constructor (`buildHeroModel`, at the same point of the boot order as before) and its `update` runs the existing walking, wading, attack timing and animation code (`hero/`). Path, speed, attack timers and walk phase are transient and reset on load or teleport. `teleport(x, z)` moves it straight to a point. `onHit` lowers health (stops at 0; death is not handled yet).
+- **`Fighter`** (base of `Player` and `Enemy`): the character model and weapon mesh (`buildCharacterModel`, `setWeaponModel`), the swing-timer state (`combat`, transient), `equip(id)`, `onHit` (health, hit flash, knockback, death), regeneration, separation, walk-grid-safe `tryMove`, and the per-frame `updateFighter` (swing timer, knockback, regen, flash, ground height, animation). See §20.6.
+- **`Player`** (`type 'player'`, id `player`): the hero, a `Fighter` with team `hero`. Its `update` runs walking and wading (`hero/movement.js`), then `updateFighter`. `target` / `setTarget(e)` hold the combat target; path, speed, swing timer and walk phase are transient and reset on load or teleport. `teleport(x, z)` moves it straight to a point. At 0 health it dies and `respawn()`s at the start point after 3.5 s with full health. The equipped weapon is saved (`weapon`).
 - **`Dummy`** (`type 'dummy'`, ids `dummy-0` … `dummy-2` in config order): adopts the mesh that `world/village.js` builds during generation (that builder draws from `rand`, so it stays in the boot order). Flash and wobble are transient; `hits` is saved. Indestructible.
-- **`Enemy`** (placeholder, `type 'enemy'`): no model and none placed in the world. A state machine with `idle → patrol` (after 3 s, to a random point within 8 of home), `idle / patrol → chase` (player within 9), `chase → attack` (within 1.6), `attack → chase` (beyond 1.92), `chase → idle` (beyond 14), and `dead` when health reaches 0. Each state has optional `enter` / `exit` and `update`. Movement follows an A* path re-planned every 0.5 s (`walkSpeed` 2.2, `runSpeed` 4.2); an attack hits the player for 8 every 1.2 s. The AI state and home point are saved. All numbers are in `CONFIG.enemy`.
+- **`Enemy`** (`type 'enemy'`): a `Fighter` with team `enemies` whose behaviour comes from `CONFIG.enemyTypes[enemyType]` (look, weapon, stats, speeds, ranges). State machine `idle / patrol / chase / attack / flee / dead`, each state with optional `enter` / `exit` and `update` (§20.7). Movement follows an A* path re-planned every 0.4 s. Saved: `enemyType`, `ai`, `homeX`, `homeZ`, plus the base fields.
+- **`spawns.js`**: `spawnEncounters(scene, entities)` places the groups from `CONFIG.encounters` (the 4 bandits) as world entities, so only their changes are saved.
 - **`NPC`** (placeholder, `type 'npc'`): no model and none placed. `interact(player)` turns it toward the player, counts the conversation (`talks`, saved) and calls `onInteract(npc, player)` if set, otherwise returns `{ name, dialogue }`.
-- **`types.js`**: factories for `enemy` and `npc`, so **dynamic** entities (spawned at runtime, not with the world) are recreated from their saved records.
+- **`types.js`**: factories for `enemy` (`new Enemy(scene, id, record)`) and `npc`, so **dynamic** entities (spawned at runtime, not with the world) are recreated from their saved records.
 
 ### 19.3 Save / load (`state/save.js`, `state/session.js`)
-- **Format (version 1):** `{ format: 'bohemian-diorama-save', version: 1, savedAt, state }`, where `state` is `gameState` with `entities` reduced to **changed world entities and all dynamic entities**. Untouched dummies are not stored. The world is never saved.
-- **Reading a save** checks the format tag, then the version: newer than the game → rejected; older → upgraded step by step through `MIGRATIONS[v]` (none exist yet), or rejected if a step is missing. A different seed, a missing player position or malformed entities are rejected too. A rejected save leaves the running game untouched and shows the reason.
+- **Format (version 2):** `{ format: 'bohemian-diorama-save', version: 2, savedAt, state }`, where `state` is `gameState` with `entities` reduced to **changed world entities and all dynamic entities**. Untouched dummies and bandits are not stored. The world is never saved.
+- **Reading a save** checks the format tag, then the version: newer than the game → rejected; older → upgraded step by step through `MIGRATIONS[v]`, or rejected if a step is missing. A different seed, a missing player position or malformed entities are rejected too. A rejected save leaves the running game untouched and shows the reason.
+- **Migrations:** 1 → 2 adds `player.weapon` (the default weapon), `stats.kills` (0), and gives old enemy records `enemyType: 'bandit'`.
 - **Applying a save:** `replaceGameState(state)`, then `entities.applyState()`: dynamic entities are removed and rebuilt from their records, world entities take their record or go back to their spawn record, the player is placed on the ground with a fresh transient state, and the camera snaps to the hero.
 - **Storage:** `localStorage` key `bohemian-diorama.save`.
 - **When:** **F5** saves; **autosave every 60 s** (real time, counted from the last save) and **whenever the page is hidden** (tab switch, minimise, reload, close). **F9** loads; on start, a stored save is **loaded automatically**. A message appears at the bottom of the screen for 2.2 s (errors for about 4 s): "Game saved", "Game saved (auto)", "Game loaded", "No saved game", "Could not load the save: …".
 - **Menu (Esc):** Resume, Save game, Load game, **Export save** (downloads `bohemian-diorama-save-YYYYMMDD-HHMM.json`, pretty-printed), **Import save** (reads a `.json` file, applies it and stores it), **New game** (asks again on the first click, then deletes the stored save and resets the state: the hero back at the start, dummies untouched; the world is not rebuilt). The game pauses while the menu is open; ambient animation (water, smoke, birds) keeps running.
 
 ### 19.4 Frame order
-`updateInput` → `entities.update` (skipped while paused, and `gameState.time` advances) → `entities.syncMeshes` → effects, sky, ford, village animation → camera and shadow follow → render → autosave timer → debug panel → HUD.
+`updateInput` → `entities.update` (skipped while paused, and `gameState.time` advances) → `entities.syncMeshes` → effects, sky, ford, village animation → camera and shadow follow → combat effects (`fx.update`: rings, whooshes, numbers, health bar, then the camera shake offset) → render → autosave timer → debug panel → HUD.
 
 ### 19.5 Debug mode (F3)
 - A panel at the top right: FPS, draw calls and triangles, hero position and walk-grid cell, health, path length, and the entity count by type.
@@ -516,14 +524,88 @@ One central object, `gameState`, holds **all data that changes during play**, as
 
 ---
 
-## 20. Known limitations and open points
+## 20. Combat: swing timer in motion
+
+Inspired by the swing timer of classic isometric online RPGs: **fighting never stops the hero**. Each weapon's timer recharges continuously, also while walking; a ready swing is **held** until the target is within reach and then fires at once, so the player can run in, strike on arrival and run away again ("hit and run"). Code: `combat/swing.js` (rules, shared by the hero and the enemies), `combat/fx.js` (feedback), `entities/Fighter.js` (health, knockback, flash, death), `hero/model.js` (animation). All numbers come from `CONFIG.weapons`, `CONFIG.combat` and `CONFIG.enemyTypes`, so new weapons and enemy types need no code.
+
+### 20.1 Weapons (`CONFIG.weapons`)
+| Weapon | Swing time | Reach | Damage | Wind-up | Accuracy | Knockback | Shake |
+|---|---|---|---|---|---|---|---|
+| Dagger | 1.2 s | 1.4 | 3–6 | 30% (0.36 s) | +5% | 0.2 | none |
+| Sword | 1.8 s | 1.8 | 6–11 | 30% (0.54 s) | ±0 | 0.35 | 0.15 |
+| Axe | 2.6 s | 2.0 | 10–18 | 30% (0.78 s) | −5% | 0.6 | 0.45 |
+
+- **Reach** is measured from the attacker's centre to the target's **edge** (its body radius: hero 0.35, bandit 0.4, dummy 0.45).
+- `model` picks the mesh (`axe`, `sword`, `dagger`), so a new weapon can reuse one. The hero starts with the axe (`CONFIG.player.weapon`); the equipped weapon is saved (`gameState.player.weapon`). **Keys 1 / 2 / 3** switch to dagger / sword / axe (temporary, for testing; `combat.debugWeaponKeys`); switching keeps the current recharge, capped at the new swing time.
+
+### 20.2 The swing
+1. **Timer:** starting a swing sets the cooldown to the swing time; it counts down every frame, while walking too. The swing is **ready** when the cooldown is 0 and no swing is playing.
+2. **Held swing:** with a target selected, a ready swing waits until the target is within reach, then starts that same frame.
+3. **Wind-up** (the visible backswing, `windup` × swing time). The swing tracks the target as it moves.
+4. **Resolution at the end of the wind-up:** if the target has left the reach (or died), the swing **whiffs**: a whoosh and a "whiff" label. Otherwise it rolls the **hit chance** = 0.70 + (attack − defense) × 0.01 + weapon accuracy, clamped to 15–95%. A failed roll shows "miss". Hero: attack 60 / defense 40; bandit 45 / 30; dummies defense 0. (Hero vs bandit 85% with the sword; bandit vs hero 70% with the axe.)
+5. **Hit:** damage is rolled in the weapon's range (× the enemy type's `damageScale`; bandits 0.6), then `target.onHit({ source, damage, dirX, dirZ, weapon, knockback })` goes through the entity system (health, flash, knockback, death).
+6. **Strike** (0.14 s) and **follow-through** (0.3 s) play out; the rest of the swing time is recharge.
+
+- **Free swing:** a left click on the ground with no target swings toward the cursor (also while walking). It hits every hittable entity of another team in reach and within ±1.15 rad of that direction (the dummies included). A click while the timer recharges is buffered for 0.4 s.
+- **Movement while fighting:** during the wind-up and the strike, walking speed is multiplied by 0.85 (measured about 0.85–0.9 with the speed smoothing); movement never stops. Standing still with a target, the hero turns to face it.
+- **Hit-chance and AI randomness** use `Math.random`, never the seeded world stream.
+
+### 20.3 Targeting and controls
+- **Left click on a fighter or a dummy** selects it as the target (another click switches). Picking uses the mesh under the cursor, or else the nearest fighter whose chest is within 30 px of the cursor, since characters are thin in the isometric view.
+- **Left click on the ground** clears the target; with no target it makes a free swing.
+- **Esc** clears the target; with no target it opens the menu.
+- **Right mouse:** walking only, unchanged.
+- A target that dies or is removed is dropped automatically.
+
+### 20.4 Upper / lower body split (`hero/model.js`)
+- The **legs** keep the walk cycle from the movement speed.
+- The **torso** (with arms and head) turns toward the aim (the swing in progress, else the selected target) by up to ±1.5 rad relative to the walking direction, smoothed (sharpness 10). The swing pose is added on top: wind-up (arm raised to −3.2 rad, torso twist +0.55), strike (fast chop to −0.1, twist −0.5), follow-through (back to rest).
+- **Death:** the body tips over sideways (0.5 s) and lies still.
+
+### 20.5 Feedback (`combat/fx.js`, visual only)
+- **Target ring:** a red-orange ring (`#E8533A`) under the selected target, sized to its body and gently pulsing. A small **health bar** floats above it.
+- **Swing timer ring** around the hero's feet: a faint track plus a progress arc that fills as the timer recharges (shown only while recharging). When a ready swing is **held** for a target, the full ring **glows** gold (`#FFD45A`) and pulses.
+- **Whoosh:** a white slash band in front of the attacker at every strike (faint), stronger on a whiff.
+- **Damage numbers:** DOM labels that pop (quick overshoot), rise 1.1 units and fade over 0.9 s: cream for damage dealt, red for damage taken, grey italic for "miss" / "whiff".
+- **Hit flash** (0.18 s warm emissive on the whole body) and **knockback** (the weapon's knockback distance over 0.15 s, only onto walkable cells, sliding along walls).
+- **Screen shake** for heavy weapons when the hero deals or takes the hit: trauma (+ the weapon's `shake`) → offset = trauma² × 0.45 units along the camera's screen axes, summed sines at unrelated rates, decaying 1.6 per second. Only the camera moves, never bodies, so aim and collision are untouched. `combat.fx.shakeStrength` 0 turns it off.
+- Enemies have a red x-ray silhouette (`#E0563A`) so they stay visible behind trees; it is hidden on the dead.
+
+### 20.6 Fighters (`entities/Fighter.js`)
+The hero and the enemies share one base: character model and weapon mesh, swing timer, `onHit` (health, flash, knockback, death), **regeneration** after a delay without damage (hero 1.5/s after 5 s; bandits 2/s after 6 s, and only while idle, patrolling or fleeing), and **separation** (living fighters keep 0.75 apart, moving only onto walkable cells). The dead stay as bodies; they are no longer hittable or targetable.
+- **Hero death:** "You have fallen…"; after 3.5 s the hero stands up at the start point with full health ("You rise again"). Enemies lose a dead target.
+
+### 20.7 Enemies (`entities/Enemy.js`, `CONFIG.enemyTypes`)
+Enemies follow the same swing rules (own weapon, held swing, reach) and strike in motion. State machine:
+
+| State | Behaviour | Leaves to |
+|---|---|---|
+| `idle` | Waits 2–5 s. | `chase` if the hero is within sight and its own health ≥ `recoverHealth`; else `patrol`. |
+| `patrol` | Walks to a random free point within `patrolRadius` of home (also the way home after a fight). | `chase` (as above); `idle` on arrival. |
+| `chase` | Runs at the hero (A* re-planned every 0.4 s); the held swing fires as soon as the hero is in reach. | `attack` when in reach; `flee` below `fleeHealth`; `patrol` when the hero is beyond `loseRange` or dead. |
+| `attack` | Stays in reach: steps in (walk speed × 1.4) when the gap exceeds 75% of its reach, otherwise faces the hero. | `chase` when the gap exceeds reach + 1.2; `flee`; `patrol` if the hero dies. |
+| `flee` | Runs about 10 units directly away (re-chosen now and then), target dropped. | `idle` when beyond `loseRange`. |
+| `dead` | Lies still. | — |
+
+- **Bandit** (the test type): health 45, **axe** (× 0.6 damage), attack 45 / defense 30, walk 2.2, run **4.4** (the hero walks 5.5, so he can always disengage), sight 9, lose 16, flee below 25%, re-engage from 60%. Hood and cape, brown tunic, no shield.
+- **Placement** (`CONFIG.encounters`): **4 bandits** near the village-relative point (28, −26): the free cell within 8 units whose forest density is closest to 0.45 (a forest edge) becomes the camp, and the bandits stand on a golden-angle spiral around it (2.2 units). Measured camp: about (48, −54), 37 units from the hero's start, east of the village beyond the ring. This uses no `rand`, so the world is unchanged; ids are `bandit-0-0` … `bandit-0-3`.
+- Saved per bandit (only when changed): position, health, AI state (a fight in progress loads as `idle`), home point, `dead`.
+
+### 20.8 Events (`utils/events.js`)
+`combatEvents` announces `swing`, `hit`, `miss` (reason `miss` / `whiff`), `death` and `respawn`. The effects and `main.js` (messages, the kill counter `gameState.stats.kills`) listen; the rules never call the UI directly.
+
+---
+
+## 21. Known limitations and open points
 
 - Frame rate has not been measured on real hardware.
   - Measured in preview: about 320–490k triangles and about 350–600 draw calls depending on zoom (before the shoreline refinement; about 275k triangles measured at the lake at zoom 2).
 - Reed shadows don't sway (the shadow pass uses the default depth material).
   - If draw calls are a problem, raising `world.chunkSize` to 64 reduces them.
 - A long cross-map route takes about 30 ms to compute, which can cause a small hitch when holding right mouse toward a very distant point.
-- Enemies and NPCs exist only as placeholders (no models, none placed). There is no player death, no sound, and no inventory or quest content yet.
+- NPCs exist only as a placeholder (no model, none placed). There is no sound (the whoosh is visual only), and no inventory, loot or quest content yet.
+- Combat balance (weapons, bandit stats, hit chance) is a first pass for testing; keys 1 / 2 / 3 are a temporary debug feature. Enemies do not path around each other, they only keep apart by separation; a fleeing bandit runs in a straight line and can stall against an obstacle until it re-chooses a direction.
+- Dead bandits stay dead for good (no respawn yet; New game brings them back).
 - The New game confirmation is a second click on the button (no dialog). A broken stored save is reported at start and then overwritten by the next save.
 - Entity queries are linear scans; a spatial hash would be needed for hundreds of entities.
 - Clicking a target inside an obstacle walks to the nearest free cell.

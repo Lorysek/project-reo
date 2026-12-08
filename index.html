@@ -13,6 +13,14 @@
   #hud .t { font-size: 15px; font-weight: 700; color: #6B4A2F; margin-bottom: 2px; }
   #stats, #perf { opacity: .7; font-variant-numeric: tabular-nums; }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #6B4A2F; font-size: 18px; font-weight: 600; }
+  /* combat feedback: floating numbers and the target's health bar (positioned from code) */
+  #fx { position: fixed; inset: 0; pointer-events: none; user-select: none; overflow: hidden; }
+  .fxnum { position: absolute; left: 0; top: 0; display: none; font-weight: 800; font-size: 17px; color: #FFF4C8; will-change: transform, opacity;
+           text-shadow: 0 1px 0 #3A2616, 1px 0 0 #3A2616, -1px 0 0 #3A2616, 0 -1px 0 #3A2616, 0 2px 4px rgba(0, 0, 0, .35); }
+  .fxnum.hurt { color: #FF8A70; }
+  .fxnum.miss { color: #E4E8EC; font-size: 14px; font-weight: 700; font-style: italic; }
+  .fxbar { position: absolute; left: 0; top: 0; display: none; width: 46px; height: 6px; border-radius: 3px; background: rgba(30, 20, 14, .65); box-shadow: 0 0 0 1px rgba(255, 244, 200, .5); }
+  .fxbar i { display: block; height: 100%; width: 100%; border-radius: 3px; background: #E8533A; }
   /* short messages (Game saved / Game loaded) */
   #toast { position: fixed; left: 50%; bottom: 32px; transform: translate(-50%, 12px); padding: 8px 18px; border-radius: 999px; background: rgba(46, 58, 36, .86); color: #F4EEDC;
            font-size: 14px; font-weight: 600; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; user-select: none; white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
@@ -39,12 +47,14 @@
 <div id="hud">
   <div class="t">Bohemian Diorama · 9th century</div>
   <div><b>Right mouse</b> walk to a point (hold to steer)</div>
-  <div><b>Left mouse</b> swing the axe</div>
+  <div><b>Left mouse</b> pick a target (ground: clear it / free swing)</div>
   <div><b>Wheel</b> zoom</div>
-  <div><b>Esc</b> menu · <b>F5</b> / <b>F9</b> save / load · <b>F3</b> debug</div>
-  <div id="stats">Dummy hits: 0</div>
+  <div><b>Esc</b> clear target / menu · <b>F5</b> / <b>F9</b> save / load · <b>F3</b> debug</div>
+  <div><b>1</b> / <b>2</b> / <b>3</b> dagger / sword / axe (test)</div>
+  <div id="stats"></div>
   <div id="perf"></div>
 </div>
+<div id="fx"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="debug" hidden></div>
 <div id="menu" hidden>

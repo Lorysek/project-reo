@@ -4,12 +4,12 @@ import { CONFIG } from '../config.js';
 
 /* =====================================================================
    GAME STATE
-   - player:   the hero's record (position, rotation, health, max health), bound to the Player entity
+   - player:   the hero's record (position, rotation, health, max health, equipped weapon), bound to the Player entity
    - inventory: items (empty for now)
    - quests:   quest flags, keyed by quest id (empty for now)
    - entities: records of the world / spawned entities, keyed by entity id (dummies, later enemies and NPCs);
                a defeated entity keeps its record with `dead: true`
-   - stats:    counters (dummy hits)
+   - stats:    counters (dummy hits, kills)
    - time:     game time in seconds (advances only while the game is not paused)
    - seed:     the world seed; the world is regenerated from it, never saved
    ===================================================================== */
@@ -17,11 +17,11 @@ export function createGameState() {
   return {
     seed: CONFIG.seed,
     time: 0,
-    player: { x: 0, y: 0, z: 0, rot: 0, health: CONFIG.player.maxHealth, maxHealth: CONFIG.player.maxHealth },
+    player: { x: 0, y: 0, z: 0, rot: 0, health: CONFIG.player.maxHealth, maxHealth: CONFIG.player.maxHealth, weapon: CONFIG.player.weapon },
     inventory: [],
     quests: {},
     entities: {},
-    stats: { dummyHits: 0 },
+    stats: { dummyHits: 0, kills: 0 },
   };
 }
 

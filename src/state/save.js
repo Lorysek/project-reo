@@ -5,17 +5,24 @@ import { CONFIG } from '../config.js';
 import { gameState } from './gameState.js';
 
 /* =====================================================================
-   SAVE FORMAT (version 1)
-   { format: 'bohemian-diorama-save', version: 1, savedAt: ISO time,
-     state: { seed, time, player: { x, y, z, rot, health, maxHealth, … }, inventory: [], quests: {},
-              entities: { id: record } (changed / dynamic entities only), stats: { dummyHits } } }
+   SAVE FORMAT (version 2)
+   { format: 'bohemian-diorama-save', version: 2, savedAt: ISO time,
+     state: { seed, time, player: { x, y, z, rot, health, maxHealth, weapon, … }, inventory: [], quests: {},
+              entities: { id: record } (changed / dynamic entities only), stats: { dummyHits, kills } } }
+   Version history: 1 = first format; 2 = the player's equipped weapon, enemy records with enemyType, stats.kills.
    Older versions are upgraded step by step through MIGRATIONS[v] (v → v + 1); a newer version,
    a different seed or a broken file is rejected with a reason and the running game is left untouched.
    ===================================================================== */
 export const SAVE_FORMAT = 'bohemian-diorama-save';
-export const SAVE_VERSION = 1;
-const MIGRATIONS = {
-  // 1: save => { …turn a version 1 save into version 2…; save.version = 2; return save; },
+export const SAVE_VERSION = 2;
+const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 1
+  1: save => {
+    const s = save.state || {};
+    if (s.player && !s.player.weapon) s.player.weapon = CONFIG.player.weapon;   // the hero carried the axe before weapons existed
+    for (const r of Object.values(s.entities || {})) if (r && r.type === 'enemy') { r.enemyType ??= 'bandit'; delete r.kind; }   // placeholder enemies had a `kind`
+    s.stats = { kills: 0, ...s.stats };
+    save.version = 2; return save;
+  },
 };
 
 export class SaveError extends Error {}

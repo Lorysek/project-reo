@@ -3,6 +3,6 @@ import { Enemy } from './Enemy.js';
 import { NPC } from './NPC.js';
 
 export function registerEntityTypes(manager) {
-  manager.registerType('enemy', (scene, id, rec) => new Enemy(id, rec));
+  manager.registerType('enemy', (scene, id, rec) => new Enemy(scene, id, rec));
   manager.registerType('npc', (scene, id, rec) => new NPC(id, rec));
 }

@@ -46,6 +46,7 @@ export const CONFIG = {
     ssA: '#C8BFAE', ssB: '#B5AC9A', ssMid: '#9E9584', ssJoint: '#847B6C', ssCrevice: '#5A544A',        // sandstone towers
     pineBark: '#B5653A', pineBarkLow: '#6B5A4A', pineA: '#3E6B3A', pineB: '#2F5530', birchBark: '#E6E2D6', birchMark: '#2E2C2A', birchLeaf: '#9BC24A',
     flowers: ['#E8433A', '#FFFFFF', '#F5CF2E', '#5C7CE8', '#B266D6'],
+    banditTunic: '#6B6048', banditPants: '#4A4038', banditHood: '#4F5A3C', banditHair: '#3E2C1E', leather: '#7A5A3A', enemySilhouette: '#E0563A',   // bandit
   },
   layout: {
     ridge: { z: -.46, wave: .07, waveFreq: 3.2, gentleFreq: 2.6, gentlePhase: 1, cliffWidth: 5, slopeWidth: 24 },
@@ -109,11 +110,47 @@ export const CONFIG = {
   },
   clouds: { clearance: 18, minY: 30, lookAhead: 12, rise: .6, opacity: .7, wind: [1, .35], speed: [.8, 1.5], top: '#E8EEF4', under: '#C9D3DD', shadow: .13, shadowRadius: 1.1 },
   counts: { trees: 3800, coniferShareLow: .3, coniferShareUpland: .75, pineShareTown: .78, pineShareElsewhere: .03, townTreeBoost: 1.0, bushes: 1100, grass: 11000, flowers: 3000, looseBoulders: 70, birds: 10, clouds: 12 },
-  hero: { speed: 5.5, turnSpeed: 12, attackCooldown: 0.55, attackDuration: 0.42, attackRange: 2.3, attackArc: 1.15, attackDamage: 10, repathInterval: 0.2, clearance: 0.32,
+  hero: { speed: 5.5, turnSpeed: 12, repathInterval: 0.2, clearance: 0.32,
           uphillSlow: .9, downhillFast: .55, minSpeedFactor: .6, maxSpeedFactor: 1.25 },
-  player: { maxHealth: 100 },
-  // placeholder enemy (none placed yet): state-machine ranges and timings
-  enemy: { maxHealth: 30, sightRange: 9, loseRange: 14, attackRange: 1.6, attackCooldown: 1.2, damage: 8, walkSpeed: 2.2, runSpeed: 4.2, patrolRadius: 8, idleTime: 3, repathInterval: .5 },
+  // the hero as a fighter: starting weapon, attack / defense skill, health regeneration out of combat, respawn delay (s)
+  player: { maxHealth: 100, weapon: 'axe', attack: 60, defense: 40, regen: 1.5, regenDelay: 5, respawnTime: 3.5,
+            look: { tunic: 'tunic', pants: 'pants', wraps: 'wraps', skin: 'skin', hair: 'hair', head: 'helmet', helmet: 'metal', shield: true, silhouette: 'silhouette' } },
+
+  /* ---------- combat (swing timer, Ultima Online style) ----------
+     A weapon's timer recharges over `swingTime` seconds, also while moving. When it is ready the swing is HELD until the
+     target is within `reach` (units from the attacker's centre to the target's edge), then it starts at once.
+     The hit is decided at the end of the wind-up (`windup` × swingTime); `damage` = [min, max]; `accuracy` adds to the
+     hit chance; `knockback` = units pushed; `shake` = camera trauma when the hero is involved; `model` = mesh to show. */
+  weapons: {
+    dagger: { name: 'Dagger', model: 'dagger', swingTime: 1.2, reach: 1.4, damage: [3, 6], windup: .3, accuracy: .05, knockback: .2, shake: 0 },
+    sword: { name: 'Sword', model: 'sword', swingTime: 1.8, reach: 1.8, damage: [6, 11], windup: .3, accuracy: 0, knockback: .35, shake: .15 },
+    axe: { name: 'Axe', model: 'axe', swingTime: 2.6, reach: 2.0, damage: [10, 18], windup: .3, accuracy: -.05, knockback: .6, shake: .45 },
+  },
+  combat: {
+    strikeTime: .14, followTime: .3,           // swing animation after the wind-up: fast strike, slower follow-through (s)
+    moveSlow: .85,                             // movement speed factor during the wind-up and strike
+    baseHit: .7, skillFactor: .01, hitChance: [.15, .95],   // hit chance = baseHit + (attack − defense) × skillFactor + accuracy, clamped
+    freeSwingArc: 1.15, freeSwingBuffer: .4,   // a free swing hits everything within ±arc (rad); a click while recharging waits this long (s)
+    maxTwist: 1.5, twistSharpness: 10,         // upper body turns up to ±1.5 rad toward the target
+    knockbackTime: .15, flashTime: .18, separation: .75,    // knockback duration, hit-flash time (s), min distance between fighters
+    debugWeaponKeys: ['dagger', 'sword', 'axe'],            // keys 1 / 2 / 3 (temporary, for testing)
+    fx: { targetColor: '#E8533A', chargeColor: '#F4EEDC', readyColor: '#FFD45A', whooshColor: '#FFFFFF',
+          ringOpacity: .85, indicatorRadius: [.62, .74], numberTime: .9, numberRise: 1.1,
+          shakeDecay: 1.6, shakeOffset: .45, shakeStrength: 1 },   // shake = trauma², decays per second; strength 0 turns it off
+  },
+  // enemy types: stats, weapon (a key of `weapons`) with its damage × damageScale, AI ranges (units), speeds, flee below fleeHealth × max health,
+  // re-engage at recoverHealth × max, idle time [min, max] (s), model look (colour keys from `colors`)
+  enemyTypes: {
+    bandit: { name: 'Bandit', maxHealth: 45, weapon: 'axe', damageScale: .6, attack: 45, defense: 30, radius: .4,
+              walkSpeed: 2.2, runSpeed: 4.4, sightRange: 9, loseRange: 16, patrolRadius: 6, idleTime: [2, 5],
+              fleeHealth: .25, recoverHealth: .6, regen: 2, regenDelay: 6, repathInterval: .4,
+              look: { tunic: 'banditTunic', pants: 'banditPants', wraps: 'leather', skin: 'skin', hair: 'banditHair', head: 'hood', hood: 'banditHood', shield: false, silhouette: 'enemySilhouette' } },
+  },
+  // groups placed with the world: `near` is relative to the village centre (like the dummies); the group gathers around the
+  // most forest-edge-like free cell within `search` units; members spread on a golden-angle spiral (`spread` units)
+  encounters: [
+    { type: 'bandit', count: 4, near: [28, -26], search: 8, spread: 2.2 },
+  ],
   // save / load: localStorage key, autosave period (s), on-screen message time (s), export file name prefix
   save: { storageKey: 'bohemian-diorama.save', autosaveInterval: 60, messageTime: 2.2, exportName: 'bohemian-diorama-save' },
   // debug mode (F3): walk-grid overlay colours and opacity, hero path line colour, panel refresh (s)

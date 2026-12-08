@@ -1,30 +1,32 @@
-// Mouse input: right button walks (hold to steer), left button swings the axe, picking.
-// In debug mode, Shift + right button teleports the hero.
+// Mouse input. Right button: walk (hold to steer), unchanged. Left button: click a fighter or dummy to make it the
+// combat target (another one switches it); click the ground to clear the target, or, with no target, to swing freely
+// toward the cursor (also while walking). In debug mode, Shift + right button teleports the hero.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { angDiff } from '../utils/math.js';
 import { groundY } from '../nav/ground.js';
 import { findPath } from '../nav/pathfinding.js';
 import { cellCenter, cellOf, nearestFree } from '../nav/grid.js';
 import { entityOfObject } from '../entities/Entity.js';
-import { startAttack } from '../hero/combat.js';
+import { requestFreeSwing } from '../combat/swing.js';
 import { marker } from '../hero/effects.js';
+
+const PICK_PX = 30;   // a click this close (screen pixels) to a fighter's chest still picks it
 
 // ctx = { renderer, camera, entities }; opts = { canTeleport(): bool, onTeleport(x, z), isPaused(): bool }
 export function setupInput({ renderer, camera, entities }, pickTargets, opts = {}) {   // installs the mouse handlers; returns the per-frame update (re-path while RMB is held)
-  const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), mouse = { x: 0, y: 0, rmb: false, lastPick: 0 };
+  const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), mouse = { x: 0, y: 0, rmb: false, lastPick: 0 }, _v = new THREE.Vector3();
   const hero = () => entities.player;
-  const targets = () => entities.all().filter(e => e.hittable && e.alive && e.mesh);
+  const targets = () => entities.all().filter(e => e.hittable && e.alive && e.mesh && e !== hero());
   function setRay(x, y) { ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); raycaster.setFromCamera(ndc, camera); }
   function pickGround(x, y) { setRay(x, y); const hit = raycaster.intersectObjects(pickTargets, false)[0]; return hit ? hit.point : null; }
-  function pickAttackPoint(x, y) {   // clicking a hittable entity aims at it (a ground ray lands behind it in iso view); else aim-assist toward one in reach
-    const h = hero(), list = targets();
-    setRay(x, y); const hit = raycaster.intersectObjects(list.map(e => e.mesh), true)[0];
-    if (hit) { const e = entityOfObject(hit.object); if (e) return { x: e.x, z: e.z }; }
-    const p = pickGround(x, y); if (!p) return null;
-    const aim = Math.atan2(p.x - h.x, p.z - h.z);
-    for (const e of list) if (Math.hypot(e.x - h.x, e.z - h.z) < CONFIG.hero.attackRange + .6 && Math.abs(angDiff(aim, Math.atan2(e.x - h.x, e.z - h.z))) < .8) return { x: e.x, z: e.z };
-    return p;
+  function pickEntity(x, y) {   // the mesh under the cursor, else the nearest fighter / dummy whose chest is within PICK_PX
+    const list = targets(); setRay(x, y);
+    const hit = raycaster.intersectObjects(list.map(e => e.mesh), true)[0], e = hit && entityOfObject(hit.object);
+    if (e) return e;
+    let best = null, bd = PICK_PX;
+    for (const o of list) { _v.set(o.x, o.y + 1.1, o.z).project(camera);
+      const d = Math.hypot((_v.x + 1) / 2 * innerWidth - x, (1 - _v.y) / 2 * innerHeight - y); if (d < bd) { bd = d; best = o; } }
+    return best;
   }
   function walkTo(p, showMarker) {
     const h = hero(), path = findPath(h.x, h.z, p.x, p.z); if (!path || !path.length) return;
@@ -36,18 +38,25 @@ export function setupInput({ renderer, camera, entities }, pickTargets, opts = {
     const free = s[0] === cellOf(p.x) && s[1] === cellOf(p.z), x = free ? p.x : cellCenter(s[0]), z = free ? p.z : cellCenter(s[1]);
     opts.onTeleport?.(x, z);
   }
+  function leftClick(x, y) {
+    const h = hero(); if (!h.alive) return;
+    const e = pickEntity(x, y);
+    if (e) { h.setTarget(e); return; }                                   // select / switch target
+    if (h.target) { h.setTarget(null); return; }                          // ground click clears the target
+    const p = pickGround(x, y); if (p) requestFreeSwing(h, Math.atan2(p.x - h.x, p.z - h.z));   // free swing toward the cursor
+  }
   const cv = renderer.domElement;
   cv.addEventListener('contextmenu', e => e.preventDefault());
   cv.addEventListener('pointerdown', e => { mouse.x = e.clientX; mouse.y = e.clientY;
     if (opts.isPaused?.()) return;
     if (e.button === 2 && e.shiftKey && opts.canTeleport?.()) { const p = pickGround(e.clientX, e.clientY); if (p) teleport(p); return; }
-    if (e.button === 2) { mouse.rmb = true; const p = pickGround(e.clientX, e.clientY); if (p) walkTo(p, true); mouse.lastPick = performance.now(); }
-    if (e.button === 0) startAttack(hero(), pickAttackPoint(e.clientX, e.clientY)); });
+    if (e.button === 2) { mouse.rmb = true; if (!hero().alive) return; const p = pickGround(e.clientX, e.clientY); if (p) walkTo(p, true); mouse.lastPick = performance.now(); }
+    if (e.button === 0) leftClick(e.clientX, e.clientY); });
   addEventListener('pointerup', e => { if (e.button === 2) mouse.rmb = false; });
   addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
   addEventListener('blur', () => mouse.rmb = false);
   return function updateInput() {
-    if (!mouse.rmb || opts.isPaused?.() || performance.now() - mouse.lastPick < CONFIG.hero.repathInterval * 1000) return;
+    if (!mouse.rmb || opts.isPaused?.() || !hero().alive || performance.now() - mouse.lastPick < CONFIG.hero.repathInterval * 1000) return;
     mouse.lastPick = performance.now(); const p = pickGround(mouse.x, mouse.y); if (p) walkTo(p, false);
   };
 }
