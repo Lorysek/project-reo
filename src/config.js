@@ -176,10 +176,20 @@ export const CONFIG = {
   inventory: { cols: 10, rows: 20, capacity: 50, slowAt: .75, slowFactor: .9, overFactor: .5, refuseAt: 1.3,
                lootRange: 2.2, bagMerge: 1.2, iconSize: 96, previewSpin: .35 },
   audio: { volume: .45 },   // synthesized sound effects (the shield thunk); 0 = silent
+  // procedural patterns rendered once into textures at startup (shaders/bake.js): the rock-face grain / cracks / lichen as a
+  // tile repeating every `rockPeriod` units (rockSize² texels, mipmapped), the shore noise fields over the whole map at
+  // `shoreTexels` per unit (plus a coarse one on the shore distance grid)
+  bake: { rockSize: 2048, rockPeriod: 40, rockAnisotropy: 4, shoreTexels: 8 },
+  // dynamic resolution (camera/resolution.js): drop to `scale` of the pixel ratio after `downAfter` s averaging over `budgetMs`
+  // × `over`; go back up when the GPU time predicts full resolution fits in `budgetMs` × `under` for `upAfter` s (`pixelShare` =
+  // measured share of GPU time that scales with the pixel count; `upAfter` doubles, up to `upMax`, when it has to drop again
+  // soon after; without a GPU timer: retry full resolution after `probeAfter` s, doubling up to `probeMax` s after each failed try)
+  resolution: { budgetMs: 1000 / 60, over: 1.08, under: .8, scale: .85, downAfter: 1.5, upAfter: 4, upMax: 60, pixelShare: .6, probeAfter: 15, probeMax: 120 },
   // save / load: localStorage key, autosave period (s), on-screen message time (s), export file name prefix
   save: { storageKey: 'bohemian-diorama.save', autosaveInterval: 60, messageTime: 2.2, exportName: 'bohemian-diorama-save' },
   // debug mode (F3): walk-grid overlay colours and opacity, hero path line colour, panel refresh (s)
-  debug: { blockedColor: '#E0463A', freeColor: '#5BD16A', overlayOpacity: .32, overlayLift: .07, pathColor: '#FFE14D', refresh: .25 },
+  debug: { blockedColor: '#E0463A', freeColor: '#5BD16A', overlayOpacity: .32, overlayLift: .07, pathColor: '#FFE14D', refresh: .25,
+           halfResScale: .5 },   // H in debug mode: render at this fraction of the resolution (CPU / GPU bottleneck test)
   light: { elevationDeg: 45, azimuthDeg: 200, sunIntensity: 2.3, hemiIntensity: 1.9, shadowSize: 36, shadowMapSize: 2048 },
   fog: { near: 0, far: 130 },   // measured beyond the camera follow distance
 };

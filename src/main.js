@@ -9,6 +9,8 @@ import { computeShore } from './world/shoreline.js';
 import { buildTerrain, computeTerrainColors, terrainChunks } from './world/terrain.js';
 import { buildRockFaces, computeRockFaces, rockChunks } from './world/rockFaces.js';
 import { buildWater, waveTime } from './world/water.js';
+import { bakeRockTexture } from './shaders/rock.js';
+import { bakeShoreTextures } from './shaders/shore.js';
 import { cellCenter, cellOf, finalizeGrid, isFree, nearestFree } from './nav/grid.js';
 import { groundY } from './nav/ground.js';
 import { findPath } from './nav/pathfinding.js';
@@ -19,6 +21,7 @@ import { banners } from './world/court.js';
 import { buildFord, updateFord } from './world/ford.js';
 import { buildReeds } from './world/reeds.js';
 import { buildVegetation, computeForest } from './world/vegetation.js';
+import { sortDrawOrder } from './world/drawOrder.js';
 import { buildSkyLife, updateSkyLife } from './world/sky.js';
 import { marker, splinterMesh, strawMesh, updateEffects } from './hero/effects.js';
 import { EntityManager } from './entities/EntityManager.js';
@@ -39,7 +42,9 @@ import { createMessages, createSkillLog } from './ui/messages.js';
 import { createCharWindow } from './ui/charWindow.js';
 import { setupMenu } from './ui/menu.js';
 import { createDebug } from './debug/debug.js';
+import { createProfiler, pBegin, pEnd, tagSystem } from './debug/profiler.js';
 import { createCameraRig, updateCamera } from './camera/camera.js';
+import { createDynamicResolution } from './camera/resolution.js';
 import { setupLighting, updateShadowCamera } from './world/lighting.js';
 import { setupInput } from './input/input.js';
 import { setupHotkeys } from './input/keys.js';
@@ -64,11 +69,14 @@ const ctx = { renderer, scene, camera, entities };
 await step('Shaping the land…'); buildHeightmap();
 await step('Treading the paths…'); planPaths(); computeForest();
 await step('Smoothing the shores…'); computeShore();
-await step('Painting the terrain…'); computeTerrainColors(); computeRockFaces(); buildTerrain(scene); buildRockFaces(scene); buildWater(scene);
-await step('Raising the rocks…'); buildRocks(scene); buildVillage(scene);
-const bridgeMesh = buildBridge(scene), fordMesh = buildFord(scene); buildReeds(scene);
-await step('Planting the forests…'); buildVegetation(scene); finalizeGrid();
-buildSkyLife(scene); const player = new Player(scene); scene.add(strawMesh, splinterMesh, marker);   // the Player builds the hero model
+await step('Painting the terrain…'); computeTerrainColors(); computeRockFaces();
+  tagSystem(scene, 'terrain', () => buildTerrain(scene)); tagSystem(scene, 'rocks', () => buildRockFaces(scene)); tagSystem(scene, 'water', () => buildWater(scene));
+  bakeShoreTextures(renderer); bakeRockTexture(renderer);   // shader noise → textures, once (GPU, no rand)
+await step('Raising the rocks…'); tagSystem(scene, 'rocks', () => buildRocks(scene)); tagSystem(scene, 'village', () => buildVillage(scene));
+const bridgeMesh = tagSystem(scene, 'village', () => buildBridge(scene)), fordMesh = tagSystem(scene, 'water', () => buildFord(scene)); tagSystem(scene, 'vegetation', () => buildReeds(scene));
+await step('Planting the forests…'); tagSystem(scene, 'vegetation', () => buildVegetation(scene)); finalizeGrid();
+sortDrawOrder(scene);   // static meshes front to back along the fixed view direction: less overdraw, same image
+tagSystem(scene, 'clouds', () => buildSkyLife(scene)); const player = new Player(scene); tagSystem(scene, 'combat', () => scene.add(strawMesh, splinterMesh, marker));   // the Player builds the hero model
 const pickTargets = [...terrainChunks, ...rockChunks, bridgeMesh, fordMesh];
 { const s = nearestFree(cellOf(VX + VIL.heroStart[0]), cellOf(VZ + VIL.heroStart[1])); player.teleport(cellCenter(s[0]), cellCenter(s[1]), Math.PI / 4); player.setSpawn(); }
 entities.add(player);
@@ -85,7 +93,9 @@ const inventory = createInventory({ entities, notify, dropToGround });
 const itemArt = createItemRenderer();   // item icons (rendered once now) + the hero preview of the character window
 const charWin = createCharWindow({ player, inventory, icons: itemArt.icons, preview: itemArt, onToggle: open => { entities.aiPaused = open; } });   // enemy AI pauses while it is open
 const saves = createSaveSystem({ scene, entities, notify, onStateApplied: () => { entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = null; inventory.events.emit('changed'); } });
-const menu = setupMenu(saves), debug = createDebug(ctx), fx = createCombatFx(ctx);
+const profiler = createProfiler(renderer, scene);   // debug mode: CPU / GPU time per system (measures only)
+const resolution = createDynamicResolution(renderer, profiler);   // ~85% resolution only while frames run over budget
+const menu = setupMenu(saves), debug = createDebug(ctx, { profiler, resolution }), fx = tagSystem(scene, 'combat', () => createCombatFx(ctx));
 const paused = () => menu.isOpen;
 // loot bags: a left click opens one within reach, or walks to it and opens it on arrival
 let pendingLoot = null;
@@ -101,6 +111,7 @@ setupHotkeys({ F5: () => saves.save(), F9: () => saves.load(), F3: () => debug.t
   Escape: () => { if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
   c: toggleChar, C: toggleChar, i: toggleChar, I: toggleChar,
   g: () => { if (debug.enabled) giveAll(); }, G: () => { if (debug.enabled) giveAll(); },
+  h: () => debug.toggleHalfRes(), H: () => debug.toggleHalfRes(),   // debug mode: half resolution (CPU / GPU test)
   ...Object.fromEntries(CONFIG.combat.quickEquipKeys.map((cls, i) => [String(i + 1), () => quickEquip(cls)])) });   // 1 / 2 / 3: equip a dagger / sword / axe from the pack
 combatEvents.on('death', ({ entity, killer }) => {
   if (entity === player) notify('You have fallen…', 'error');
@@ -116,22 +127,28 @@ entities.syncMeshes(); snapCamera();
 resetSkillMessages(); saves.loadOnStart();
 loading.remove();
 Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
-  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin } });   // console debugging & smoke checks
+  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, profiler, resolution } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);
 const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
 renderer.setAnimationLoop(() => {
+  profiler.frameStart();   // debug mode only: per-system timing (pBegin / pEnd do nothing while it is off)
   timer.update(); const dt = Math.min(Math.max(timer.getDelta(), 0), .1), t = timer.getElapsed();
   waveTime.value = t;
-  if (!paused()) { gameState.time += dt; updateInput(); entities.update(dt, t); }
-  entities.syncMeshes(); updateEffects(paused() ? 0 : dt); updateSkyLife(dt, t, focus); updateFord(dt, t);
+  if (!paused()) { gameState.time += dt; pBegin('input'); updateInput(); pEnd(); pBegin('entities'); entities.update(dt, t); pEnd(); }
+  pBegin('entities'); entities.syncMeshes(); pEnd(); pBegin('combat'); updateEffects(paused() ? 0 : dt); pEnd();
+  pBegin('clouds'); updateSkyLife(dt, t, focus); pEnd(); pBegin('water'); updateFord(dt, t); pEnd();
+  pBegin('village');
   for (const v of vanes) v.rotation.y = .6 + Math.sin(t * .3 + v.userData.ph) * .8;
   updateSmoke(t);
   for (const f of banners) { f.rotation.y = Math.sin(t * 1.3) * .3; f.rotation.z = Math.sin(t * 2.1) * .05; }
   fire.flames.forEach((f, i) => { f.scale.set(1 + Math.sin(t * 13 + i) * .15, .75 + Math.abs(Math.sin(t * 9 + i * 2.1)) * .6, 1 + Math.cos(t * 11 + i) * .15); f.rotation.y += dt * (1 + i * .4); });
   fire.light.intensity = 16 + Math.sin(t * 17) * 3 + Math.sin(t * 7.3) * 3;
-  focus.set(player.x, player.y, player.z); updateCamera(rig, dt, focus); updateShadowCamera(sun, focus); fx.update(dt);   // fx adds the shake after the camera is placed
-  renderer.render(scene, camera);
+  pEnd();
+  pBegin('camera'); focus.set(player.x, player.y, player.z); updateCamera(rig, dt, focus); updateShadowCamera(sun, focus); pEnd();
+  pBegin('combat'); fx.update(dt); pEnd();   // fx adds the shake after the camera is placed
+  profiler.renderBegin(); resolution.renderBegin(); renderer.render(scene, camera); resolution.renderEnd(); profiler.renderEnd();
+  pBegin('ui');
   charWin.update(dt, t);
   if (pendingLoot && (!pendingLoot.manager || !player.alive)) pendingLoot = null;
   if (pendingLoot && inLootRange(pendingLoot)) { charWin.openLoot(pendingLoot); pendingLoot = null; }
@@ -140,4 +157,6 @@ renderer.setAnimationLoop(() => {
   statsEl.textContent = `Health ${Math.ceil(player.health)} / ${player.maxHealth} · ${player.weapon.name} · Kills ${gameState.stats.kills} · Dummy hits ${gameState.stats.dummyHits}`;
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 1) { const r = renderer.info.render; perfEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${r.calls} draws · ${(r.triangles / 1000).toFixed(0)}k tris`; fpsAcc = 0; fpsN = 0; }
+  resolution.update(dt);
+  pEnd(); profiler.frameEnd(dt);
 });

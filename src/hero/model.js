@@ -1,7 +1,9 @@
 // Character model (hero and enemies): low-poly body, worn equipment (head gear, chest armour, leg armour, shield and the
 // weapon, all from items/models.js), optional x-ray silhouette, and the procedural animation with an upper / lower body
-// split (legs walk, torso and arms aim and swing; the left arm raises the shield on a block).
+// split (legs walk, torso and arms aim and swing; the left arm raises the shield on a block). Each rigid body-part group is drawn
+// as one merged mesh (see mergeParts).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config.js';
 import { angDiff, clamp, lerp } from '../utils/math.js';
 import { C } from '../world/constants.js';
@@ -36,38 +38,71 @@ export function buildCharacterModel(scene, look) {
   // x-ray silhouette: drawn in the opaque pass before the character, only where scenery is in front of it
   const sil = L.silhouette ? new THREE.MeshBasicMaterial({ color: colorOf(L.silhouette === true ? 'silhouette' : L.silhouette), depthFunc: THREE.GreaterDepth, depthWrite: false, transparent: false, opacity: .55,
     blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation }) : null;
+  mats.merged = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });   // in mats, so the hit flash tints it too
   const parts = { root, body, torso, legs, arms, head, hand, gear, weapon: null, mats, sil, part, look: L, worn: {} };
-  if (sil) addSilhouette(root, sil);
+  mergeParts(parts);
   scene.add(root);
   return parts;
 }
 
-function addSilhouette(obj, sil) {
-  const meshes = []; obj.traverse(o => { if (o.isMesh && o.material !== sil) meshes.push(o); });
-  for (const m of meshes) { m.renderOrder = 2; const s = new THREE.Mesh(m.geometry, sil); s.renderOrder = 1; m.add(s); }
+/* Merged body parts: the primitives of each rigid group (each leg, the torso, each arm with the weapon / shield it holds, the
+   head with its head gear) are baked into ONE mesh with vertex colours in that group's frame, plus one x-ray silhouette mesh
+   sharing its geometry: about 6 + 6 draw calls (and 6 shadow draws) per character instead of about 45 + 45 (+ 45). The
+   primitives stay in the hierarchy as invisible sources (they still answer the picking raycasts), so dressing only swaps
+   sources and re-runs this. Colours are the parts' material colours; no rand is used. */
+const _inv = new THREE.Matrix4(), _rel = new THREE.Matrix4();
+function bakePart(mesh, rel) {
+  const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+  for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+  g.applyMatrix4(rel);
+  const p = g.attributes.position, n = p.count, c = mesh.material.color, col = new Float32Array(n * 3);
+  if (rel.determinant() < 0) for (const a of [p, g.attributes.normal]) if (a) for (let i = 0; i < n; i += 3) {   // mirrored part: keep the winding
+    for (let k = 0; k < 3; k++) { const t = a.array[(i + 1) * 3 + k]; a.array[(i + 1) * 3 + k] = a.array[(i + 2) * 3 + k]; a.array[(i + 2) * 3 + k] = t; } }
+  for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+export function mergeParts(parts) {
+  const anchors = [...parts.legs, parts.torso, parts.arms.R, parts.arms.L, parts.head];
+  parts.root.updateMatrixWorld(true);
+  for (const a of anchors) {
+    const old = a.userData.merged; if (old) { a.remove(old); old.geometry.dispose(); a.userData.merged = null; }
+    _inv.copy(a.matrixWorld).invert(); const geos = [];
+    const walk = o => { for (const c of o.children) {
+      if (c.userData.merged || (c !== a && anchors.includes(c))) continue;   // another group's parts are merged there
+      if (c.isMesh && c.material !== parts.sil) { c.visible = false; geos.push(bakePart(c, _rel.multiplyMatrices(_inv, c.matrixWorld))); }
+      walk(c); } };
+    walk(a);
+    if (!geos.length) continue;
+    const m = new THREE.Mesh(mergeGeometries(geos), parts.mats.merged); geos.forEach(g => g.dispose());
+    m.castShadow = m.receiveShadow = true; m.userData.merged = true; a.add(m); a.userData.merged = m;
+    if (parts.sil) { m.renderOrder = 2; const s = new THREE.Mesh(m.geometry, parts.sil); s.renderOrder = 1; s.userData.merged = true; m.add(s); }   // silhouette first
+  }
+  parts.silOn = undefined;   // re-apply the silhouette visibility at the next sync
 }
 
 function clearGroup(g) {
-  for (const o of [...g.children]) { g.remove(o); o.traverse(c => { if (c.isMesh && c.material.depthFunc !== THREE.GreaterDepth) c.geometry.dispose(); }); }
+  for (const o of [...g.children]) { g.remove(o); o.traverse(c => { if (c.isMesh) c.geometry.dispose(); }); }
 }
 const modelOf = inst => ITEM_MODELS[getItem(inst?.id)?.model] || null;
 
 // The weapon in the right hand, by item id (no weapon → empty hand).
-export function setWeaponModel(parts, weaponId) {
-  if (parts.weapon) { parts.hand.remove(parts.weapon); parts.weapon.traverse(o => { if (o.isMesh && o.material !== parts.sil) o.geometry.dispose(); }); }
+export function setWeaponModel(parts, weaponId, merge = true) {
+  if (parts.weapon) { parts.hand.remove(parts.weapon); parts.weapon.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); }
   const g = new THREE.Group(), m = ITEM_MODELS[getWeapon(weaponId).model] || ITEM_MODELS.none;
-  m.build(parts.part, g); if (parts.sil) { addSilhouette(g, parts.sil); parts.silOn = undefined; }
+  m.build(parts.part, g);
   parts.hand.add(g); parts.weapon = g;
+  if (merge) mergeParts(parts);
 }
 
 // Dress the model from an equipment record { head, chest, legs, weapon, shield } (item instances or null).
 // Only slots whose item changed are rebuilt. With no head gear the look's default shows (a hood for bandits, bare for the hero).
 export function setEquipmentModel(parts, eq = {}) {
-  const G = parts.gear, P = parts.part, worn = parts.worn, id = s => eq[s]?.id ?? null;
+  const G = parts.gear, P = parts.part, worn = parts.worn, id = s => eq[s]?.id ?? null; let changed = false;
   const dress = (slot, fn, ...groups) => {
-    if (worn[slot] === id(slot)) return; worn[slot] = id(slot);
+    if (worn[slot] === id(slot)) return; worn[slot] = id(slot); changed = true;
     for (const g of groups) clearGroup(g);
-    fn(); if (parts.sil) { for (const g of groups) addSilhouette(g, parts.sil); parts.silOn = undefined; }   // re-apply visibility next sync
+    fn();
   };
   dress('head', () => {
     const m = modelOf(eq.head);
@@ -81,7 +116,8 @@ export function setEquipmentModel(parts, eq = {}) {
   dress('chest', () => modelOf(eq.chest)?.build(P, { torso: G.chest, armR: G.armR, armL: G.armL }), G.chest, G.armR, G.armL);
   dress('legs', () => { const m = modelOf(eq.legs); if (m) for (const l of G.legs) m.build(P, l); }, ...G.legs);
   dress('shield', () => modelOf(eq.shield)?.build(P, G.shield), G.shield);
-  if (worn.weapon !== id('weapon') || !parts.weapon) { worn.weapon = id('weapon'); setWeaponModel(parts, id('weapon')); }
+  if (worn.weapon !== id('weapon') || !parts.weapon) { worn.weapon = id('weapon'); setWeaponModel(parts, id('weapon'), false); changed = true; }
+  if (changed) mergeParts(parts);
 }
 
 export function setFlash(parts, k) {   // hit flash: warm emissive on every body material

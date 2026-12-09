@@ -4,6 +4,7 @@
 import { CONFIG } from '../config.js';
 import { Entity } from './Entity.js';
 import { animateCharacter, buildCharacterModel, setEquipmentModel, setFlash, setSilhouette } from '../hero/model.js';
+import { pBegin, pEnd } from '../debug/profiler.js';
 import { aimAngle, createCombat, getWeapon, setWeapon, updateCombat } from '../combat/swing.js';
 import { makeEquipment } from '../items/items.js';
 import { groundY } from '../nav/ground.js';
@@ -58,7 +59,7 @@ export class Fighter extends Entity {
   updateFighter(dt, t) {
     if (!this.alive) { this.deadT += dt; this.speed = 0; }
     else {
-      updateCombat(this, dt);
+      pBegin('combat'); updateCombat(this, dt); pEnd();   // timed in debug mode
       this.applyKnockback(dt);
       this.separate();
       this.sinceHurt += dt; this.blockT = Math.max(0, this.blockT - dt);

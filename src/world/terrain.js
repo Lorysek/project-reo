@@ -71,7 +71,7 @@ export function buildTerrain(scene) {
       const a = j * TV + i, b = a + TV, c = b + 1, d = a + 1; tri(a, b, d); tri(b, c, d); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos.slice(0, o), 3)); g.setAttribute('color', new THREE.BufferAttribute(col.slice(0, o), 3));
     g.computeVertexNormals(); g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, matTerrain); m.receiveShadow = true; m.castShadow = true; scene.add(m); terrainChunks.push(m);
+    const m = new THREE.Mesh(g, matTerrain); m.receiveShadow = true; m.castShadow = false; scene.add(m); terrainChunks.push(m);   // receives only (shadow casters: trees, buildings, rocks, characters)
   }
   buildSkirt(scene);
 }

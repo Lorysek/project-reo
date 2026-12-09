@@ -60,7 +60,7 @@ export function buildReeds(scene) {
       cats.setMatrixAt(nc, M4(p.x + rv(-.2, .2), h - .05, p.z + rv(-.2, .2), rv(-.08, .08), rv(0, 6.28), rv(-.08, .08), rv(.9, 1.2), rv(1.5, 2.3), rv(.9, 1.2))); cats.setColorAt(nc, colr.setRGB(1, 1, 1).multiplyScalar(rv(.92, 1.06))); nc++; }
   }
   reeds.count = n; cats.count = nc;
-  for (const im of [reeds, cats]) { im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); }
+  for (const im of [reeds, cats]) { im.castShadow = false; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); }   // reeds cast no shadow
   const padG = new THREE.CircleGeometry(.36, 10, .35, Math.PI * 2 - .7).rotateX(-Math.PI / 2), pads = [new ChunkedInstances(paint(padG.clone(), C.lily, null, .08), false),
     new ChunkedInstances(merge([paint(padG.clone(), C.lily, null, .08), paint(new THREE.OctahedronGeometry(.07, 0), C.lilyFlower, M4(.05, .05, .05, 0, 0, 0, 1, .7, 1), .04)]), false)];
   const placed = [];

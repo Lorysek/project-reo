@@ -1,4 +1,5 @@
-// Debug mode (F3): panel with FPS, hero position, entity count; walk-grid overlay; the hero's current path.
+// Debug mode (F3): panel with frame timing, renderer counters and CPU / GPU time per system (debug/profiler.js),
+// hero position, entity count; walk-grid overlay; the hero's current path; H renders at half resolution (bottleneck test).
 // Shift + right mouse teleports the hero while it is on (handled in input/input.js through `debug.enabled`).
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
@@ -26,15 +27,23 @@ function buildGridOverlay() {
   return m;
 }
 
-export function createDebug({ scene, renderer, entities }, el = document.getElementById('debug')) {
-  let enabled = false, overlay = null, acc = 0, frames = 0, fps = 0, panelT = 0;
+const f2 = v => v == null ? '   –' : v.toFixed(2).padStart(5);
+export function createDebug({ scene, renderer, entities }, { profiler, resolution } = {}, el = document.getElementById('debug')) {
+  let enabled = false, overlay = null, acc = 0, frames = 0, fps = 0, panelT = 0, halfRes = false;
   const pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: CONFIG.debug.pathColor, depthTest: false, transparent: true }));
   pathLine.renderOrder = 4; pathLine.frustumCulled = false; pathLine.visible = false;
 
   function setEnabled(v) {
     enabled = v; el.hidden = !v;
-    if (v && !overlay) { overlay = buildGridOverlay(); scene.add(overlay, pathLine); }   // built on first use
+    if (v && !overlay) { overlay = buildGridOverlay(); overlay.userData.sys = pathLine.userData.sys = 'debug'; scene.add(overlay, pathLine); }   // built on first use
     if (overlay) { overlay.visible = v; pathLine.visible = v; }
+    if (profiler) profiler.setEnabled(v);
+    if (!v && halfRes) toggleHalfRes();
+  }
+  function toggleHalfRes() {   // temporary: fewer pixels, same scene; if the frame gets much faster, the GPU (fill rate) is the limit
+    if (!enabled && !halfRes) return;
+    halfRes = !halfRes;
+    resolution.setTestScale(halfRes ? CONFIG.debug.halfResScale : 1);   // on top of the dynamic resolution scale
   }
 
   const PATH_MAX = 256, pathPos = new THREE.BufferAttribute(new Float32Array(PATH_MAX * 3), 3);
@@ -51,16 +60,25 @@ export function createDebug({ scene, renderer, entities }, el = document.getElem
     const p = entities.player; updatePath(p);
     if ((panelT -= dt) > 0) return; panelT = CONFIG.debug.refresh;
     const counts = {}; for (const e of entities.all()) counts[e.type] = (counts[e.type] || 0) + 1;
-    const r = renderer.info.render;
+    const r = renderer.info.render, P = profiler && profiler.result;
+    const perf = !P ? [`FPS ${fps.toFixed(0)}  ·  ${r.calls} draws  ·  ${(r.triangles / 1000).toFixed(0)}k tris  ·  measuring…`] : [
+      `FPS ${P.fps.toFixed(0)}  ·  frame ${P.frameMs.toFixed(1)} ms (p95 ${P.frameP95.toFixed(1)}, max ${P.frameMax.toFixed(1)})`,
+      `CPU ${P.cpuMs.toFixed(2)} ms  ·  GPU ${P.gpuMs == null ? 'n/a' : P.gpuMs.toFixed(2) + ' ms'}  ·  ${renderer.domElement.width}×${renderer.domElement.height}  ·  res ${Math.round(resolution.dynamicScale * 100)}%${halfRes ? ' (half-res test)' : ''}`,
+      `Draws ${P.drawCalls}  ·  tris ${(P.triangles / 1000).toFixed(0)}k  ·  geometries ${P.geometries}  ·  textures ${P.textures}  ·  programs ${P.programs}`,
+      'System        update   draw    GPU  calls   (ms per frame)',
+      ...Object.entries(P.rows).sort((a, b) => (b[1].update + b[1].draw + (b[1].gpu || 0)) - (a[1].update + a[1].draw + (a[1].gpu || 0)))
+        .map(([k, v]) => `${k.padEnd(12)}  ${f2(v.update)}  ${f2(v.draw)}  ${f2(v.gpu)}  ${String(Math.round(v.calls)).padStart(5)}`),
+      '',
+    ];
     el.textContent = [
-      `FPS ${fps.toFixed(0)}  ·  ${r.calls} draws  ·  ${(r.triangles / 1000).toFixed(0)}k tris`,
+      ...perf,
       `Hero  x ${p.x.toFixed(2)}  y ${p.y.toFixed(2)}  z ${p.z.toFixed(2)}  ·  cell ${cellOf(p.x)}, ${cellOf(p.z)}`,
       `Health ${p.health} / ${p.maxHealth}  ·  path ${p.path.length} pts`,
       `Entities ${entities.count}  (${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')})`,
       'Grid: red blocked · green free',
-      'Shift + right mouse: teleport  ·  G: one of every item',
+      'Shift + right mouse: teleport  ·  G: one of every item  ·  H: half resolution',
     ].join('\n');
   }
 
-  return { get enabled() { return enabled; }, toggle: () => setEnabled(!enabled), update };
+  return { get enabled() { return enabled; }, get halfRes() { return halfRes; }, toggle: () => setEnabled(!enabled), toggleHalfRes, update };
 }

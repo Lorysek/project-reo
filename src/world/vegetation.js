@@ -80,7 +80,7 @@ export function buildVegetation(scene) {
   const N = CONFIG.counts;
   const DEC = [deciduousGeo(2, 1, 11), deciduousGeo(3, 1, 23), deciduousGeo(4, 0, 37)].map(g => new ChunkedInstances(g));
   const CON = [coniferGeo(3, 5), coniferGeo(4, 9), coniferGeo(4, 13)].map(g => new ChunkedInstances(g));
-  const BUSH = [bushGeo(41), bushGeo(57)].map(g => new ChunkedInstances(g)), GRASS = new ChunkedInstances(grassGeo(), false), FLOW = new ChunkedInstances(flowerGeo(), false);
+  const BUSH = [bushGeo(41), bushGeo(57)].map(g => new ChunkedInstances(g, false)), GRASS = new ChunkedInstances(grassGeo(), false), FLOW = new ChunkedInstances(flowerGeo(), false);   // bushes and ground cover cast no shadow
   const ground = (x, z, maxSlope = .75) => heightAt(x, z) > WL + .6 && pathMaskAt(x, z) < .05 && slopeAt(x, z) < maxSlope;
   const free = (x, z) => !occupied[cellOf(z) * GN + cellOf(x)];
   const PINE = [pineGeo(61), pineGeo(73), pineGeo(89)].map(g => new ChunkedInstances(g)), BIRCH = [birchGeo(97), birchGeo(103)].map(g => new ChunkedInstances(g));

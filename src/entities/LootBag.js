@@ -13,7 +13,7 @@ export class LootBag extends Entity {
   constructor(scene, id, { x = 0, z = 0, rot = 0, items = [] } = {}) {
     super('loot', id, { x, y: groundY(x, z), z, rot, items: items.map(i => ({ ...i })) });
     this.dynamic = true; this.radius = .35;
-    const g = new THREE.Group(); ITEM_MODELS.sack.build(bagParts.p, g);
+    const g = new THREE.Group(); ITEM_MODELS.sack.build(bagParts.p, g); g.traverse(o => { o.castShadow = false; });   // small props cast no shadow
     g.userData.entity = this; scene.add(g); this.mesh = g;
   }
   get items() { return this.state.items; }

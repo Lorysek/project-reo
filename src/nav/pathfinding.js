@@ -1,4 +1,5 @@
 // Hero pathfinding: A* over the walk grid + string pulling.
+import { pWrap } from '../debug/profiler.js';
 import { CONFIG } from '../config.js';
 import { gridAStar } from './astar.js';
 import { GN, cellCenter, cellOf, isFree, nearestFree } from './grid.js';
@@ -10,7 +11,8 @@ export function lineFree(ax, az, bx, bz, clr) {
     if (!isFree(cellOf(x), cellOf(z)) || !isFree(cellOf(x + px), cellOf(z + pz)) || !isFree(cellOf(x - px), cellOf(z - pz))) return false; }
   return true;
 }
-export function findPath(sx, sz, tx, tz) {
+export const findPath = pWrap('pathfinding', findPathImpl);   // timed in debug mode (debug/profiler.js)
+function findPathImpl(sx, sz, tx, tz) {
   const s = nearestFree(cellOf(sx), cellOf(sz), 4), t = nearestFree(cellOf(tx), cellOf(tz), 12); if (!s || !t) return null;
   const goal = t[1] * GN + t[0];
   const raw = gridAStar(GN, s[1] * GN + s[0], goal, (k, push) => { const ci = k % GN, cj = Math.floor(k / GN);
