@@ -2,22 +2,24 @@
 // The world is never saved: it is regenerated from the seed. A save holds `gameState`, with only the
 // entities that changed since the world was generated.
 import { CONFIG } from '../config.js';
-import { gameState, starterInventory } from './gameState.js';
+import { defaultHero, gameState, starterInventory } from './gameState.js';
 import { makeEquipment, makeItem } from '../items/items.js';
 
 /* =====================================================================
-   SAVE FORMAT (version 3)
-   { format: 'bohemian-diorama-save', version: 3, savedAt: ISO time,
-     state: { seed, time, player: { x, y, z, rot, health, maxHealth, equipment: { head, chest, legs, weapon, shield } },
+   SAVE FORMAT (version 4)
+   { format: 'bohemian-diorama-save', version: 4, savedAt: ISO time,
+     state: { seed, time, player: { x, y, z, rot, health, maxHealth, equipment: { head, chest, legs, weapon, shield },
+                                    sex: 'male' | 'female', name, appearance: { hairColor, hairStyle, beard } },
               inventory: [cols × rows cells: { id, n } | null], skills: { dagger, sword, axe, blocking } (use counters),
               quests: {}, entities: { id: record } (changed / dynamic entities only, loot bags included), stats: { dummyHits, kills } } }
    Version history: 1 = first format; 2 = the player's equipped weapon, enemy records with enemyType, stats.kills;
-   3 = items: equipment records instead of a weapon id, the pack, skill counters, loot bags; enemies no longer flee.
+   3 = items: equipment records instead of a weapon id, the pack, skill counters, loot bags; enemies no longer flee;
+   4 = the hero's sex, name and appearance (older saves: the male hero Radim with the original look).
    Older versions are upgraded step by step through MIGRATIONS[v] (v → v + 1); a newer version,
    a different seed or a broken file is rejected with a reason and the running game is left untouched.
    ===================================================================== */
 export const SAVE_FORMAT = 'bohemian-diorama-save';
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 const OLD_WEAPONS = { dagger: 'sax', sword: 'sword', axe: 'axe' };   // version 2 weapon ids → item ids
 const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 1
   1: save => {
@@ -40,6 +42,11 @@ const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 
       delete r.weapon; if (r.ai === 'flee') r.ai = 'idle';
     }
     save.version = 3; return save;
+  },
+  3: save => {   // the hero got a sex, a name and an appearance: older heroes are the male hero with the original look
+    const s = save.state || {};
+    if (s.player) s.player = { ...defaultHero('male'), ...s.player };
+    save.version = 4; return save;
   },
 };
 

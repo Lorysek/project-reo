@@ -1,5 +1,5 @@
-// Character window (C / I or the on-screen button): left the hero (live 3D preview with labelled equipment slots around
-// it, stats below), right the pack (a cols × rows grid, one item per cell, stack counts) with the carried weight.
+// Character window (C / I or the on-screen button), titled with the hero's name: left the hero (the high-detail portrait,
+// ui/portraitView.js, with labelled equipment slots around it, stats below), right the pack (a cols × rows grid, one item per cell, stack counts) with the carried weight.
 // A loot panel opens beside it for a loot bag. Drag & drop between pack, slots and loot; dragging outside the windows
 // drops the item on the ground; double-click equips / unequips / takes; a tooltip shows the stats and a comparison.
 import { CONFIG } from '../config.js';
@@ -15,7 +15,7 @@ const pct = v => `${Math.round(v * 100)} %`;
 const kg = v => `${v < 10 ? v.toFixed(2).replace(/0$/, '') : v.toFixed(1)} kg`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// ctx: { player, inventory (items/inventory.js API), icons (item id → data URL), preview (icons.js renderer), onToggle(open) }
+// ctx: { player, inventory (items/inventory.js API), icons (item id → data URL), preview (portrait view), onToggle(open) }
 export function createCharWindow({ player, inventory, icons, preview, onToggle }, root = document.getElementById('windows')) {
   const I = CONFIG.inventory, N = I.cols * I.rows;
   const charwin = root.querySelector('#charwin'), lootwin = root.querySelector('#lootwin');
@@ -29,7 +29,7 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
   const cells = Array.from({ length: N }, (_, i) => { const c = document.createElement('div'); c.className = 'cell'; c.dataset.kind = 'inv'; c.dataset.i = i; grid.appendChild(c); return c; });
   const slotEls = {};
   for (const s of SLOTS) { const el = slotsEl.querySelector(`[data-slot=${s}]`); el.dataset.kind = 'equip'; el.innerHTML = `<div class="cell"></div><span>${SLOT_NAMES[s]}</span>`; slotEls[s] = el; }
-  preview.attach(slotsEl.querySelector('.preview'));
+  const previewEl = slotsEl.querySelector('.preview'), title = charwin.querySelector('.winhead h3');
 
   const fill = (el, inst) => {
     el.innerHTML = inst ? `<img src="${icons[inst.id] || ''}" alt="" draggable="false">${inst.n > 1 ? `<b>${inst.n}</b>` : ''}` : '';
@@ -72,7 +72,10 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
   function setOpen(v) {
     if (open === v) return; open = v; root.hidden = !v;
     if (!v) { bag = null; hideTip(); endDrag(); }
-    else { const r = slotsEl.querySelector('.preview').getBoundingClientRect(); preview.setSize(Math.round(r.width), Math.round(r.height)); renderPack(); renderLoot(); }
+    else {
+      title.textContent = `Postava – ${player.name}`;
+      preview.mount(previewEl); preview.setHero(player.hero, gameState.player.equipment); renderPack(); renderLoot();
+    }
     onToggle?.(v);
   }
   function openLoot(b) { bag = b; setOpen(true); renderLoot(); }

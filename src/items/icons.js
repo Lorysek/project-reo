@@ -1,11 +1,10 @@
-// Item icons and the hero preview of the character window, drawn by one small offscreen WebGL renderer.
-// At startup every item's low-poly model is rendered into the offscreen canvas and kept as a data URL (no image files);
-// afterwards the same canvas becomes the preview viewport: a separate small scene with its own copy of the hero model.
+// Item icons, drawn by one small offscreen WebGL renderer. At startup every item's low-poly model is rendered into the
+// offscreen canvas and kept as a data URL (no image files); afterwards the same renderer and canvas become the hero
+// portrait viewport (ui/portraitView.js), so the game needs only one extra WebGL context.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { ITEMS } from './items.js';
 import { ITEM_MODELS, makePartFn } from './models.js';
-import { animateCharacter, buildCharacterModel, setEquipmentModel } from '../hero/model.js';
 
 function lightRig(scene) {
   scene.add(new THREE.HemisphereLight('#FFF6E8', '#6A5A48', 1.7));
@@ -48,24 +47,6 @@ export function createItemRenderer() {
     iconScene.remove(o); disposeTree(o);
   }
 
-  /* ---------- the hero preview: same canvas, its own scene and hero model; rotates slowly, drag to turn ---------- */
-  const scene = new THREE.Scene(); lightRig(scene);
-  const pcam = new THREE.PerspectiveCamera(26, 1, .1, 50); pcam.position.set(0, 1.25, 5.2); pcam.lookAt(0, .92, 0);
-  const parts = buildCharacterModel(scene, { ...CONFIG.player.look, silhouette: false });
-  const puppet = { parts, speed: 0, phase: 0, alive: true, rot: 0, aimYaw: 0, blockT: 0, combat: { phase: 'idle', weapon: null } };
-  let yaw = .5, drag = null;
-  function attach(container) {
-    container.appendChild(canvas); canvas.className = 'preview-canvas';
-    canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, yaw }; canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
-    canvas.addEventListener('pointermove', e => { if (drag) yaw = drag.yaw + (e.clientX - drag.x) * .012; });
-    const end = () => { drag = null; }; canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
-  }
-  function setSize(w, h) { renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); pcam.aspect = w / h; pcam.updateProjectionMatrix(); }
-  function setEquipment(eq) { setEquipmentModel(parts, eq); puppet.combat.weapon = eq.weapon?.id ?? null; }
-  function render(dt, t) {
-    if (!drag) yaw += dt * CONFIG.inventory.previewSpin;
-    parts.root.rotation.y = yaw; animateCharacter(puppet, dt, t, null);
-    renderer.render(scene, pcam);
-  }
-  return { icons, attach, setSize, setEquipment, render };
+  iconScene.clear();
+  return { icons, renderer, canvas };
 }

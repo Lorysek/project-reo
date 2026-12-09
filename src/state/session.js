@@ -4,8 +4,9 @@ import { CONFIG } from '../config.js';
 import { gameState, replaceGameState } from './gameState.js';
 import { SaveError, buildSave, clearSave, downloadSave, hasSave, readSaveFile, readStoredSave, writeSave } from './save.js';
 
-// entities: EntityManager; notify(text, kind): on-screen message; onStateApplied(): after a load / new game (camera snap …)
-export function createSaveSystem({ scene, entities, notify, onStateApplied }) {
+// entities: EntityManager; notify(text, kind): on-screen message; onStateApplied(): after a load / new game (camera snap …);
+// canSave(): false while there is nothing to save yet (the hero is being created): no autosave, no save on hiding the page
+export function createSaveSystem({ scene, entities, notify, onStateApplied, canSave = () => true }) {
   let sinceSave = 0;
   const reason = e => e instanceof SaveError ? e.message : String(e?.message || e);
 
@@ -29,9 +30,10 @@ export function createSaveSystem({ scene, entities, notify, onStateApplied }) {
     } catch (e) { notify('Could not load the save: ' + reason(e), 'error'); return false; }
   }
 
-  function newGame() {
+  // hero = { sex, name, appearance } from the creation dialog (omitted: the default male hero)
+  function newGame(hero = {}) {
     clearSave();
-    apply({ player: entities.player.spawn });   // fresh state; the player back at the start
+    apply({ player: { ...entities.player.spawn, ...hero } });   // fresh state; the player back at the start
     sinceSave = 0; notify('New game');
   }
 
@@ -44,17 +46,17 @@ export function createSaveSystem({ scene, entities, notify, onStateApplied }) {
     } catch (e) { notify('Could not import the save: ' + reason(e), 'error'); return false; }
   }
 
-  // At start: load the stored save if there is one. A broken save is reported and left in storage.
-  function loadOnStart() { if (hasSave()) load(); }
+  // At start: load the stored save if there is one. A broken save is reported and left in storage (and a new game starts).
+  function loadOnStart() { return hasSave() ? load() : false; }   // → whether a save was loaded
 
   // Per frame (real time, also while paused): autosave.
   function update(dt) {
     sinceSave += dt;
-    if (sinceSave >= CONFIG.save.autosaveInterval) save({ auto: true });
+    if (sinceSave >= CONFIG.save.autosaveInterval && canSave()) save({ auto: true });
   }
 
   // Save when the page is hidden (tab switched, window minimised, page closed).
-  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save({ quiet: true }); });
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && canSave()) save({ quiet: true }); });
 
   return { save, load, newGame, exportFile, importFile, loadOnStart, update, get gameState() { return gameState; } };
 }

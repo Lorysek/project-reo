@@ -5,8 +5,8 @@ import { makeEquipment, makeItem } from '../items/items.js';
 
 /* =====================================================================
    GAME STATE
-   - player:    the hero's record (position, rotation, health, max health, equipment { head, chest, legs, weapon, shield }),
-                bound to the Player entity
+   - player:    the hero's record (position, rotation, health, max health, equipment { head, chest, legs, weapon, shield },
+                sex 'male' | 'female', name, appearance { hairColor, hairStyle, beard }), bound to the Player entity
    - inventory: the pack, cols × rows cells (CONFIG.inventory), each an item instance { id, n } or null
    - skills:    the hero's skill counters n (successful uses) by key: dagger, sword, axe, blocking
    - quests:    quest flags, keyed by quest id (empty for now)
@@ -24,11 +24,17 @@ export function starterInventory() {
   return inv;
 }
 
+// The hero's identity: a fresh game and saves without one get the male hero with the original look.
+export function defaultHero(sex = 'male') {
+  const S = CONFIG.character.sexes[sex] || CONFIG.character.sexes.male;
+  return { sex: S === CONFIG.character.sexes.female ? 'female' : 'male', name: S.name, appearance: { hairColor: CONFIG.character.hairColors[0][0], hairStyle: S.hairStyles[0][0], beard: S.beard } };
+}
+
 export function createGameState() {
   return {
     seed: CONFIG.seed,
     time: 0,
-    player: { x: 0, y: 0, z: 0, rot: 0, health: CONFIG.player.maxHealth, maxHealth: CONFIG.player.maxHealth, equipment: makeEquipment(CONFIG.player.equipment) },
+    player: { x: 0, y: 0, z: 0, rot: 0, health: CONFIG.player.maxHealth, maxHealth: CONFIG.player.maxHealth, equipment: makeEquipment(CONFIG.player.equipment), ...defaultHero() },
     inventory: starterInventory(),
     skills: { dagger: 0, sword: 0, axe: 0, blocking: 0 },
     quests: {},

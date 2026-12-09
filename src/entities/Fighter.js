@@ -27,6 +27,16 @@ export class Fighter extends Entity {
     Object.assign(this.combat, createCombat(this.weaponId));
   }
 
+  // Replace the character model with one built from another look (the hero's sex, hair …), dressed in the same equipment.
+  rebuildModel(look) {
+    const old = this.parts.root, parent = old.parent;
+    parent?.remove(old); old.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
+    this.parts = buildCharacterModel(parent, look);
+    this.mesh = this.parts.root; this.mesh.userData.entity = this;
+    setEquipmentModel(this.parts, this.equipment);
+    this.parts.silOn = undefined;
+  }
+
   get equipment() { return this.state.equipment; }
   get weaponId() { return this.state.equipment?.weapon?.id ?? null; }
   get weapon() { return getWeapon(this.weaponId); }

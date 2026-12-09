@@ -38,6 +38,10 @@ import { createSaveSystem } from './state/session.js';
 import { ITEMS, makeItem } from './items/items.js';
 import { createInventory } from './items/inventory.js';
 import { createItemRenderer } from './items/icons.js';
+import { createHeroTextures } from './hero/textures.js';
+import { createPortraitModel } from './hero/portrait.js';
+import { createPortraitView } from './ui/portraitView.js';
+import { createCreation } from './ui/creation.js';
 import { createMessages, createSkillLog } from './ui/messages.js';
 import { createCharWindow } from './ui/charWindow.js';
 import { setupMenu } from './ui/menu.js';
@@ -79,7 +83,7 @@ sortDrawOrder(scene);   // static meshes front to back along the fixed view dire
 tagSystem(scene, 'clouds', () => buildSkyLife(scene)); const player = new Player(scene); tagSystem(scene, 'combat', () => scene.add(strawMesh, splinterMesh, marker));   // the Player builds the hero model
 const pickTargets = [...terrainChunks, ...rockChunks, bridgeMesh, fordMesh];
 { const s = nearestFree(cellOf(VX + VIL.heroStart[0]), cellOf(VZ + VIL.heroStart[1])); player.teleport(cellCenter(s[0]), cellCenter(s[1]), Math.PI / 4); player.setSpawn(); }
-entities.add(player);
+entities.add(player); player.applyAppearance();   // the hero's sex and looks (rebuilt again when a save is loaded)
 dummySpawns.forEach((d, i) => entities.add(new Dummy('dummy-' + i, d)));   // world entities: ids follow the config order
 spawnEncounters(scene, entities);                                           // bandits at the forest edge (CONFIG.encounters)
 
@@ -90,13 +94,16 @@ const notify = createMessages(), skillGain = createSkillLog();
 // items: the pack and equipment (items/inventory.js); a thrown-away item lands in a bag just behind the hero
 const dropToGround = inst => { const a = player.rot + Math.PI; dropIntoBag(scene, entities, player.x + Math.sin(a) * .5, player.z + Math.cos(a) * .5, [inst]); };
 const inventory = createInventory({ entities, notify, dropToGround });
-const itemArt = createItemRenderer();   // item icons (rendered once now) + the hero preview of the character window
-const charWin = createCharWindow({ player, inventory, icons: itemArt.icons, preview: itemArt, onToggle: open => { entities.aiPaused = open; } });   // enemy AI pauses while it is open
-const saves = createSaveSystem({ scene, entities, notify, onStateApplied: () => { entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = null; inventory.events.emit('changed'); } });
+const itemArt = createItemRenderer();   // item icons (rendered once now); its renderer then draws the hero portrait
+const portrait = createPortraitView(itemArt, createPortraitModel(createHeroTextures()));   // high-detail hero: character window + creation
+const charWin = createCharWindow({ player, inventory, icons: itemArt.icons, preview: portrait, onToggle: open => { entities.aiPaused = open; } });   // enemy AI pauses while it is open
+let creation = null;   // the character creation dialog (below); nothing is saved while it is open
+const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creation?.isOpen, onStateApplied: () => { entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = null; inventory.events.emit('changed'); } });
 const profiler = createProfiler(renderer, scene);   // debug mode: CPU / GPU time per system (measures only)
 const resolution = createDynamicResolution(renderer, profiler);   // ~85% resolution only while frames run over budget
-const menu = setupMenu(saves), debug = createDebug(ctx, { profiler, resolution }), fx = tagSystem(scene, 'combat', () => createCombatFx(ctx));
-const paused = () => menu.isOpen;
+creation = createCreation({ view: portrait, onStart: hero => saves.newGame(hero) });   // new game: choose sex, name and looks first
+const menu = setupMenu(saves, () => { charWin.close(); creation.open({ cancellable: true }); }), debug = createDebug(ctx, { profiler, resolution }), fx = tagSystem(scene, 'combat', () => createCombatFx(ctx));
+const paused = () => menu.isOpen || creation.isOpen;
 // loot bags: a left click opens one within reach, or walks to it and opens it on arrival
 let pendingLoot = null;
 const inLootRange = b => Math.hypot(b.x - player.x, b.z - player.z) <= CONFIG.inventory.lootRange;
@@ -106,9 +113,9 @@ const updateInput = setupInput(ctx, pickTargets, { isPaused: paused, canTeleport
 inventory.events.on('lootChanged', bag => { if (bag.empty) entities.remove(bag); });   // an emptied bag disappears
 const quickEquip = cls => { if (inventory.quickEquip(cls)) notify(`${player.weapon.name}: švih ${player.weapon.swingTime} s · dosah ${player.weapon.reach}`); };
 const giveAll = () => { for (const id of Object.keys(ITEMS)) inventory.addToPack(makeItem(id, ITEMS[id].stackable ? 10 : 1)); notify('Debug: one of every item added to the pack'); };
-const toggleChar = () => { if (!menu.isOpen) charWin.toggle(); };
-setupHotkeys({ F5: () => saves.save(), F9: () => saves.load(), F3: () => debug.toggle(),
-  Escape: () => { if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
+const toggleChar = () => { if (!menu.isOpen && !creation.isOpen) charWin.toggle(); };
+setupHotkeys({ F5: () => { if (!creation.isOpen) saves.save(); }, F9: () => { if (!creation.isOpen) saves.load(); }, F3: () => debug.toggle(),
+  Escape: () => { if (creation.isOpen) { if (creation.cancellable) creation.close(); } else if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
   c: toggleChar, C: toggleChar, i: toggleChar, I: toggleChar,
   g: () => { if (debug.enabled) giveAll(); }, G: () => { if (debug.enabled) giveAll(); },
   h: () => debug.toggleHalfRes(), H: () => debug.toggleHalfRes(),   // debug mode: half resolution (CPU / GPU test)
@@ -124,10 +131,10 @@ combatEvents.on('death', ({ entity, killer }) => {
 combatEvents.on('skill', skillGain);
 combatEvents.on('respawn', ({ entity }) => { if (entity === player) { entities.syncMeshes(); snapCamera(); notify('You rise again'); } });
 entities.syncMeshes(); snapCamera();
-resetSkillMessages(); saves.loadOnStart();
+resetSkillMessages(); if (!saves.loadOnStart()) creation.open();   // no save: create the hero before the world shows
 loading.remove();
 Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
-  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, profiler, resolution } });   // console debugging & smoke checks
+  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, creation, portrait, profiler, resolution } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);
 const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
@@ -149,11 +156,12 @@ renderer.setAnimationLoop(() => {
   pBegin('combat'); fx.update(dt); pEnd();   // fx adds the shake after the camera is placed
   profiler.renderBegin(); resolution.renderBegin(); renderer.render(scene, camera); resolution.renderEnd(); profiler.renderEnd();
   pBegin('ui');
-  charWin.update(dt, t);
+  charWin.update(dt, t); creation.update(dt, t);
   if (pendingLoot && (!pendingLoot.manager || !player.alive)) pendingLoot = null;
   if (pendingLoot && inLootRange(pendingLoot)) { charWin.openLoot(pendingLoot); pendingLoot = null; }
   else if (pendingLoot && !player.path.length) pendingLoot = null;   // stopped short of it (blocked)
-  saves.update(dt); debug.update(dt);
+  saves.update(dt);
+  debug.update(dt);
   statsEl.textContent = `Health ${Math.ceil(player.health)} / ${player.maxHealth} · ${player.weapon.name} · Kills ${gameState.stats.kills} · Dummy hits ${gameState.stats.dummyHits}`;
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 1) { const r = renderer.info.render; perfEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${r.calls} draws · ${(r.triangles / 1000).toFixed(0)}k tris`; fpsAcc = 0; fpsN = 0; }

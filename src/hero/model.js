@@ -13,23 +13,41 @@ import { ITEM_MODELS, makePartFn } from '../items/models.js';
 
 const colorOf = c => C[c] || new THREE.Color(c);
 
-// look = { tunic, pants, skin, hair, head: 'bare' | 'hood', hood, silhouette } (colour keys from CONFIG.colors;
-// head = what shows with no head gear; silhouette = false, or the colour key of the x-ray silhouette shown where scenery
-// hides the character) → parts { root, body, torso, legs, arms, head, hand, gear, weapon, mats, sil, part, look }
+// Hair (and beard) of the low-poly head by look.hairStyle; it stays under any head gear, braids hang below it.
+function lowPolyHair(part, head, L, F) {
+  const st = L.hairStyle || (F ? 'braid' : 'short'), hc = L.hair, Ico = r => new THREE.IcosahedronGeometry(r, 0);
+  if (!F && L.beard !== false) part(head, new THREE.DodecahedronGeometry(.1, 0), hc, 0, .04, .08, 0, 0, 0, 1, .9, .8);   // beard
+  if (st === 'covered') {   // a linen head covering: a cap over the hair and a cloth falling onto the back
+    part(head, new THREE.SphereGeometry(.158, 8, 4, 0, Math.PI * 2, 0, Math.PI * .62), 'linen', 0, .14, -.01, 0, 0, 0, 1, 1.08, 1.04);
+    part(head, new THREE.CylinderGeometry(.13, .2, .26, 7, 1, true), 'linen', 0, -.02, -.06, -.22, 0, 0); return;
+  }
+  part(head, Ico(.14), hc, 0, .19, -.04, 0, 0, 0, 1, .7, 1);   // the hair on the crown
+  const chain = (x, z, n, r) => { for (let i = 0; i < n; i++) part(head, Ico(r * (1 - i * .1)), hc, x, .02 - i * .085, z, 0, 0, 0, 1, 1.25, 1); };
+  if (st === 'tied') part(head, new THREE.CylinderGeometry(.045, .02, .24, 5), hc, 0, .0, -.16, .35, 0, 0);   // tied back at the nape
+  else if (st === 'braid') chain(0, -.15, 5, .05);                       // one long braid down the back
+  else if (st === 'braids') { chain(-.12, .0, 4, .042); chain(.12, .0, 4, .042); }   // two braids in front of the shoulders
+}
+
+// look = { tunic, pants, skin, hair, head: 'bare' | 'hood', hood, silhouette, sex?, hairStyle?, beard? } (colour keys from
+// CONFIG.colors or hex; head = what shows with no head gear; silhouette = false, or the colour key of the x-ray silhouette
+// shown where scenery hides the character; sex 'female' = narrower shoulders, slightly wider hips, a smaller head and no
+// beard; hairStyle: 'short' | 'tied' | 'braid' | 'braids' | 'covered'; beard defaults to true for men)
+// → parts { root, body, torso, legs, arms, head, hand, gear, weapon, mats, sil, part, look }
+// The equipment builders (items/models.js) fit both bodies unchanged: the female torso stays inside every armour shell.
 export function buildCharacterModel(scene, look) {
   const { p: part, mats } = makePartFn();
-  const L = look, root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const L = look, F = L.sex === 'female', root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const B = F ? { shoulder: .19, waist: .26, hem: .35, arm: .265, armR: .062, head: .95 } : { shoulder: .21, waist: .27, hem: .34, arm: .29, armR: .07, head: 1 };
   const legs = [-1, 1].map(s => { const g = new THREE.Group(); g.position.set(.12 * s, .9, 0); body.add(g);
     part(g, new THREE.CylinderGeometry(.09, .07, .8, 6), L.pants, 0, -.4, 0); part(g, new THREE.BoxGeometry(.14, .12, .26), 'boots', 0, -.84, .04); return g; });
   const torso = new THREE.Group(); torso.position.y = .9; body.add(torso);
-  part(torso, new THREE.CylinderGeometry(.21, .27, .66, 8), L.tunic, 0, .33, 0); part(torso, new THREE.CylinderGeometry(.27, .34, .32, 8), L.tunic, 0, -.04, 0);
-  part(torso, new THREE.CylinderGeometry(.265, .265, .07, 8), '#3A2616', 0, .1, 0); part(torso, new THREE.BoxGeometry(.08, .07, .04), 'metal', 0, .1, .27);
-  const arms = {}; for (const s of [-1, 1]) { const g = new THREE.Group(); g.position.set(.29 * s, .6, 0); torso.add(g);
-    part(g, new THREE.CylinderGeometry(.07, .06, .56, 6), L.tunic, 0, -.28, 0); part(g, new THREE.IcosahedronGeometry(.07, 0), L.skin, 0, -.6, 0); arms[s < 0 ? 'R' : 'L'] = g; }
+  part(torso, new THREE.CylinderGeometry(B.shoulder, B.waist, .66, 8), L.tunic, 0, .33, 0); part(torso, new THREE.CylinderGeometry(B.waist, B.hem, .32, 8), L.tunic, 0, -.04, 0);
+  part(torso, new THREE.CylinderGeometry(B.waist - .005, B.waist - .005, .07, 8), '#3A2616', 0, .1, 0); part(torso, new THREE.BoxGeometry(.08, .07, .04), 'metal', 0, .1, B.waist);
+  const arms = {}; for (const s of [-1, 1]) { const g = new THREE.Group(); g.position.set(B.arm * s, .6, 0); torso.add(g);
+    part(g, new THREE.CylinderGeometry(B.armR, B.armR - .01, .56, 6), L.tunic, 0, -.28, 0); part(g, new THREE.IcosahedronGeometry(B.armR, 0), L.skin, 0, -.6, 0); arms[s < 0 ? 'R' : 'L'] = g; }
   const head = new THREE.Group(); head.position.y = .78; torso.add(head);
-  part(head, new THREE.CylinderGeometry(.06, .07, .12, 6), L.skin, 0, -.03, 0); part(head, new THREE.IcosahedronGeometry(.15, 1), L.skin, 0, .13, 0, 0, 0, 0, 1, 1.08, 1);
-  part(head, new THREE.DodecahedronGeometry(.1, 0), L.hair, 0, .04, .08, 0, 0, 0, 1, .9, .8);   // beard
-  part(head, new THREE.IcosahedronGeometry(.14, 0), L.hair, 0, .19, -.04, 0, 0, 0, 1, .7, 1);    // hair, under any head gear
+  part(head, new THREE.CylinderGeometry(.06, .07, .12, 6), L.skin, 0, -.03, 0); part(head, new THREE.IcosahedronGeometry(.15 * B.head, 1), L.skin, 0, .13, 0, 0, 0, 0, 1, 1.08, 1);
+  lowPolyHair(part, head, L, F);
   const hand = new THREE.Group(); hand.position.set(0, -.6, 0); hand.rotation.x = -1.05; arms.R.add(hand);   // the weapon's blade leads the chop (local −z)
   // gear holders, rebuilt by setEquipmentModel
   const gear = { head: new THREE.Group(), chest: new THREE.Group(), armR: new THREE.Group(), armL: new THREE.Group(), legs: legs.map(() => new THREE.Group()), shield: new THREE.Group() };

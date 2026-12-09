@@ -47,7 +47,7 @@ export const CONFIG = {
     pineBark: '#B5653A', pineBarkLow: '#6B5A4A', pineA: '#3E6B3A', pineB: '#2F5530', birchBark: '#E6E2D6', birchMark: '#2E2C2A', birchLeaf: '#9BC24A',
     flowers: ['#E8433A', '#FFFFFF', '#F5CF2E', '#5C7CE8', '#B266D6'],
     gambeson: '#CDBB8C', gambesonSeam: '#A8956A', leatherArmor: '#7A5233', leatherDark: '#553823', mail: '#9DA4AC', mailDark: '#767D85',   // armour
-    coin: '#D4D2CA', bread: '#B9824A', breadTop: '#D9A464', sack: '#B59A6A', sackTie: '#6B4A2F', splinter: '#B08050', boots: '#3E2C1E',   // items, loot bag
+    coin: '#D4D2CA', bread: '#B9824A', breadTop: '#D9A464', sack: '#B59A6A', sackTie: '#6B4A2F', linen: '#E9E0CB', splinter: '#B08050', boots: '#3E2C1E',   // items, loot bag
     banditTunic: '#6B6048', banditPants: '#4A4038', banditHood: '#4F5A3C', banditHair: '#3E2C1E', leather: '#7A5A3A', enemySilhouette: '#E0563A',   // bandit
   },
   layout: {
@@ -120,6 +120,23 @@ export const CONFIG = {
             equipment: { head: null, chest: 'gambeson', legs: 'leg_wraps', weapon: 'sword', shield: 'round_shield' },
             inventory: [['coins', 25]],
             look: { tunic: 'tunic', pants: 'pants', skin: 'skin', hair: 'hair', head: 'bare', silhouette: 'silhouette' } },
+  // the hero's sex, name and looks, chosen in the character creation dialog (ui/creation.js) and saved in gameState.player.
+  // Gameplay stats are identical for both sexes. hairStyles: [id, Czech label]; male beard on / off; hair colours (hex).
+  character: {
+    sexes: {
+      male:   { label: 'Muž',  name: 'Radim',   hairStyles: [['short', 'Krátké'], ['tied', 'Dlouhé, stažené dozadu']], beard: true },
+      female: { label: 'Žena', name: 'Dobrava', hairStyles: [['braid', 'Dlouhý cop'], ['braids', 'Dva copy'], ['covered', 'Lněný šátek']], beard: false },
+    },
+    hairColors: [['#6A4428', 'Hnědé'], ['#2E2119', 'Tmavé'], ['#8E5A2E', 'Kaštanové'], ['#C8A266', 'Plavé']],
+    nameMax: 20,
+  },
+  // high-detail hero portrait (character window and creation dialog only; hero/portrait.js, ui/portraitView.js)
+  portrait: { pixelRatio: 2.5, maxPixels: 1.6e6, fov: 22, yaw: -.62, spin: .45, zoomSpeed: .0015, shadowSize: 1024,
+              full: { y: .9, dist: 6.1 }, upper: { y: 1.42, dist: 2.6 },   // camera target height and distance: full body … upper body
+              colors: { tunic: '#A8442E', trousers: '#5A4A3A', linen: '#E9E0CB', wraps: '#CDB88E', gambeson: '#CDBB8C', boots: '#3E2C1E', belt: '#4A3020',
+                        leather: '#7A5233', leatherDark: '#553823', strap: '#4A3020', metal: '#C9CED4', iron: '#8E959C', brass: '#B8924A', mail: '#A9B0B8',
+                        wood: '#8A6440', woodDark: '#5A3E28', skin: '#E8B58E', lips: '#B9706A', eyeWhite: '#EEE8DE', iris: '#5F7480', hair: '#6A4428' },
+              light: { key: ['#FFD9B0', 3.1], fill: ['#B8CCF0', .9], rim: ['#FFF1DC', 2.6], ambient: .35, env: .45, exposure: 1.05 } },
 
   /* ---------- combat (swing timer, Ultima Online style) ----------
      A weapon's timer recharges over `swingTime` seconds, also while moving, but with a target only while it is within
@@ -180,7 +197,7 @@ export const CONFIG = {
   // items, pack and loot: pack grid (one item per cell), carry capacity (kg) with speed factors by load ratio; pickups are
   // refused above refuseAt × capacity; loot bags open within lootRange; a dropped item joins a bag within bagMerge
   inventory: { cols: 10, rows: 20, capacity: 50, slowAt: .75, slowFactor: .9, overFactor: .5, refuseAt: 1.3,
-               lootRange: 2.2, bagMerge: 1.2, iconSize: 96, previewSpin: .35 },
+               lootRange: 2.2, bagMerge: 1.2, iconSize: 96 },
   audio: { volume: .45 },   // synthesized sound effects (the shield thunk); 0 = silent
   // procedural patterns rendered once into textures at startup (shaders/bake.js): the rock-face grain / cracks / lichen as a
   // tile repeating every `rockPeriod` units (rockSize² texels, mipmapped), the shore noise fields over the whole map at

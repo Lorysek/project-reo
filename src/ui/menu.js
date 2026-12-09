@@ -1,5 +1,6 @@
-// The Esc menu (#menu): Resume, Save, Load, Export save, Import save, New game. The game pauses while it is open.
-export function setupMenu(saves, el = document.getElementById('menu')) {
+// The Esc menu (#menu): Resume, Save, Load, Export save, Import save, New game (asks, then opens the character creation).
+// The game pauses while it is open.
+export function setupMenu(saves, onNewGame, el = document.getElementById('menu')) {
   const fileInput = el.querySelector('input[type=file]');
   const newBtn = el.querySelector('[data-action=new]'), newLabel = newBtn.textContent;
   let open = false, armed = 0;
@@ -11,9 +12,9 @@ export function setupMenu(saves, el = document.getElementById('menu')) {
     load: () => { saves.load(); show(false); },
     export: () => saves.exportFile(),
     import: () => fileInput.click(),
-    new: () => {   // two clicks: the first one asks, the second one (within 4 s) deletes the save and restarts
+    new: () => {   // two clicks: the first one asks, the second one (within 4 s) opens the character creation
       if (!armed) { newBtn.textContent = 'Delete the save and start over?'; newBtn.classList.add('armed'); armed = setTimeout(disarm, 4000); return; }
-      saves.newGame(); show(false);
+      show(false); onNewGame();
     },
   };
   el.addEventListener('click', e => { const a = e.target.closest('button')?.dataset.action; if (a) actions[a](); else if (e.target === el) show(false); });
