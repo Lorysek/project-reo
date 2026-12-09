@@ -336,7 +336,7 @@ A low-poly early medieval warrior, about 1.9 tall, built from primitives with fl
 ### 11.2 Animation
 - **Walk:** leg and arm swing with a slight body bob.
 - **Idle:** breathing and a slow look-around.
-- **Swing:** wind-up, strike and follow-through on the upper body only, while the legs keep walking (§20.4).
+- **Swing:** the wind-up (rising with the recharge, held raised when ready), strike and follow-through on the upper body only, while the legs keep walking (§20.4).
 - **Shield raise:** after a block the left arm swings the shield up in front (to −1.4 rad pitch, −0.45 roll) for 0.38 s: quick up, short hold, down.
 - **Death:** tips over sideways.
 
@@ -348,7 +348,7 @@ A low-poly early medieval warrior, about 1.9 tall, built from primitives with fl
 - Base speed 5.5, turn rate 12.
 - **Slopes:** slower uphill and faster downhill (×0.6 to ×1.25).
 - **Wading:** ×0.6 in the ford.
-- **Swinging:** ×0.85 during a wind-up and strike (§20.2).
+- **Swinging:** ×0.85 during a strike (§20.2).
 - **Load** (§21.4): ×1 up to 75% of the carry capacity, ×0.9 up to 100%, ×0.5 above it.
 - The hero always stands exactly on the surface.
 
@@ -495,6 +495,7 @@ The bridge deck is always walkable.
 - **Merged character meshes:** one mesh per rigid body-part group keeps the joint animation (each group still hangs on its own pivot) and cuts a character from about 90 to 12 draw calls; a skinned mesh would need bone weights for the same result.
 - **Triangles sorted along the fixed view direction:** with one camera direction for the whole game, a one-time sort gives front-to-back order inside each static mesh for free, cutting overdraw without changing any pixel.
 - **Dynamic resolution only when over budget:** a fixed lower resolution would blur every frame; dropping to 85% only while the GPU cannot keep up keeps the full-resolution look whenever it fits.
+- **Held swing with proximity-based recharge:** the old wind-up played after reaching the target, so a target stepping back during it turned the swing into a distance miss. Making the wind-up the recharge and deciding the hit at the strike's first frame removes distance misses; pausing the recharge beyond 2× reach stops a fighter from charging far away and arriving with a free hit every time, and never resetting it keeps kiting fair.
 - **No miss text:** "whiff" labels cluttered fights; a faint trail is enough to read a swing, and only hits and blocks get strong feedback.
 
 ---
@@ -563,31 +564,33 @@ One central object, `gameState`, holds **all data that changes during play**, as
 
 ## 20. Combat: swing timer in motion
 
-Inspired by the swing timer of classic isometric online RPGs: **fighting never stops the hero**. Each weapon's timer recharges continuously, also while walking; a ready swing is **held** until the target is within reach and then fires at once, so the player can run in, strike on arrival and run away again ("hit and run"). Code: `combat/swing.js` (rules, shared by the hero and the enemies), `combat/defense.js` (block, hit location, armour), `combat/skills.js` (§22), `combat/fx.js` (feedback), `entities/Fighter.js` (health, knockback, flash, death), `hero/model.js` (animation). All numbers come from the item data, `CONFIG.combat` and `CONFIG.enemyTypes`, so new weapons and enemy types need no code.
+Inspired by the swing timer of classic isometric online RPGs: **fighting never stops the hero**. Each weapon's timer recharges also while walking, but with a target only while it is within 2× reach. A full timer is a **held swing**: the weapon is raised and stays ready at any distance, and the moment the target is within reach the strike happens instantly. The player can run in, strike on arrival and run away again ("hit and run"). Code: `combat/swing.js` (rules, shared by the hero and the enemies), `combat/defense.js` (block, hit location, armour), `combat/skills.js` (§22), `combat/fx.js` (feedback), `entities/Fighter.js` (health, knockback, flash, death), `hero/model.js` (animation). All numbers come from the item data, `CONFIG.combat` and `CONFIG.enemyTypes`, so new weapons and enemy types need no code.
 
 ### 20.1 Weapons (items, `items/items.js`)
-| Weapon | Class | Swing time | Reach | Damage | Wind-up | Accuracy | Knockback | Shake | Weight |
-|---|---|---|---|---|---|---|---|---|---|
-| Sax | dagger | 1.2 s | 1.4 | 3–6 | 30% (0.36 s) | +5% | 0.2 | none | 0.8 kg |
-| Meč | sword | 1.8 s | 1.8 | 6–11 | 30% (0.54 s) | ±0 | 0.35 | 0.15 | 1.5 kg |
-| Sekera | axe | 2.6 s | 2.0 | 10–18 | 30% (0.78 s) | −5% | 0.6 | 0.45 | 1.8 kg |
-| Bradatice | axe | 3.0 s | 2.1 | 13–22 | 32% (0.96 s) | −8% | 0.75 | 0.55 | 2.5 kg |
-| (bare hands) | — | 1.0 s | 1.1 | 1–3 | 30% | ±0 | 0.1 | none | — |
+| Weapon | Class | Swing time | Reach | Damage | Accuracy | Knockback | Shake | Weight |
+|---|---|---|---|---|---|---|---|---|
+| Sax | dagger | 1.2 s | 1.4 | 3–6 | +5% | 0.2 | none | 0.8 kg |
+| Meč | sword | 1.8 s | 1.8 | 6–11 | ±0 | 0.35 | 0.15 | 1.5 kg |
+| Sekera | axe | 2.6 s | 2.0 | 10–18 | −5% | 0.6 | 0.45 | 1.8 kg |
+| Bradatice | axe | 3.0 s | 2.1 | 13–22 | −8% | 0.75 | 0.55 | 2.5 kg |
+| (bare hands) | — | 1.0 s | 1.1 | 1–3 | ±0 | 0.1 | none | — |
+
+The wind-up is no longer a weapon stat: it is the whole recharge (§20.2).
 
 - **Reach** is measured from the attacker's centre to the target's **edge** (its body radius: hero 0.35, bandit 0.4, dummy 0.45).
 - `model` picks the mesh (`dagger`, `sword`, `axe`, `beardedAxe`). The weapon in hand is `equipment.weapon`; with none the fighter fights with bare hands (`combat.unarmed`, no skill). Changing the weapon keeps the current recharge, capped at the new swing time. **Keys 1 / 2 / 3** equip the first dagger / sword / axe-class weapon from the pack.
 
 ### 20.2 The swing
-1. **Timer:** starting a swing sets the cooldown to the swing time; it counts down every frame, while walking too. The swing is **ready** when the cooldown is 0 and no swing is playing.
-2. **Held swing:** with a target selected, a ready swing waits until the target is within reach, then starts that same frame.
-3. **Wind-up** (the visible backswing, `windup` × swing time). The swing tracks the target as it moves.
-4. **Resolution at the end of the wind-up:** if the target has left the reach (or died), the swing misses. Otherwise it rolls the **hit chance** = 0.55 + weapon skill × 0.003 (up to +30%) + weapon accuracy − the target's **defense** modifier, clamped to 10–95%. Defense: hero 0, bandit 0.05, dummies 0. (Hero with the sword at skill 0 vs a bandit 50%; a bandit with the axe at skill 30 vs the hero 59%.)
+1. **Timer (recharge):** a swing that happened (a hit, a miss by the hit roll, a block, or a free swing) sets the cooldown to the swing time. It counts down every frame, also while walking. **With a target, it recharges only while the target is within `combat.rechargeRange` (2) × the weapon's reach** (same edge distance as the reach); farther away it **pauses** where it is and continues when the fighter comes close again. With no target it recharges normally. Moving away, losing reach or switching targets never resets or restarts it.
+2. **Wind-up = recharge:** while the timer recharges, the fighter gradually raises the weapon (upper body only, the legs keep running), eased over the recharge progress. When the timer is full the weapon is held raised: the **held swing**. It stays ready at any distance.
+3. **Strike:** with a held swing ready, the first frame the target is within reach the strike happens **instantly**. The hit is decided at that moment (steps 4–6), the timer resets, and then the short strike animation (`strikeTime` 0.17 s) and follow-through (0.3 s) play. Leaving reach during the animation changes nothing. **A miss comes only from the hit roll, never from distance.**
+4. **Hit roll:** the **hit chance** = 0.55 + weapon skill × 0.003 (up to +30%) + weapon accuracy − the target's **defense** modifier, clamped to 10–95%. Defense: hero 0, bandit 0.05, dummies 0. (Hero with the sword at skill 0 vs a bandit 50%; a bandit with the axe at skill 30 vs the hero 59%.)
 5. **Block:** if the hit roll succeeded and the target has a **shield** equipped, it rolls the block chance (§20.9). A blocked hit deals **0 damage**: the target raises its shield, a wooden thunk and splinters show, and nothing else happens.
 6. **Hit:** damage is rolled in the weapon's range × the enemy type's `damageScale` (bandits 0.6) × the **skill multiplier** 1 + skill / 200 (up to +50%). A **hit location** is rolled (chest 50%, legs 30%, head 20%); head hits × 1.25; then the armour of **that location only** reduces it by AR / (AR + 10), rounded, at least 1 (§21.2). `target.onHit({ source, damage, dirX, dirZ, weapon, knockback, location })` goes through the entity system (health, flash, knockback, death). A landed hit by the hero trains his weapon skill (§22).
-7. **Strike** (0.14 s) and **follow-through** (0.3 s) play out; the rest of the swing time is recharge.
 
-- **Free swing:** a left click on the ground with no target swings toward the cursor (also while walking). It hits every hittable entity of another team in reach and within ±1.15 rad of that direction (the dummies included). A click while the timer recharges is buffered for 0.4 s.
-- **Movement while fighting:** during the wind-up and the strike, walking speed is multiplied by 0.85 (measured about 0.85–0.9 with the speed smoothing); movement never stops. Standing still with a target, the hero turns to face it.
+- **Free swing:** a left click on the ground with no target uses the same timer: if a swing is ready, it strikes toward the cursor at once (also while walking) and hits every living hittable entity of another team in reach and within ±1.15 rad of that direction (the dummies included); with nobody there it is a swing at the air (`miss` reason `air`), which still resets the timer. If no swing is ready the click is **ignored** and the timer ring gives a short red pulse.
+- **Fight stance:** the weapon rises with the recharge only while the fighter has a target or swung within the last `combat.stanceTime` (3 s); otherwise (walking around in peace) it stays lowered even when ready, and a free swing from a lowered weapon snaps up into the strike.
+- **Movement while fighting:** during the strike, walking speed is multiplied by 0.85 (measured about 0.85–0.9 with the speed smoothing); movement never stops. Standing still with a target, the hero turns to face it.
 - **Hit, block, location, damage and AI randomness** use `Math.random`, never the seeded world stream.
 
 ### 20.3 Targeting and controls
@@ -599,13 +602,13 @@ Inspired by the swing timer of classic isometric online RPGs: **fighting never s
 
 ### 20.4 Upper / lower body split (`hero/model.js`)
 - The **legs** keep the walk cycle from the movement speed.
-- The **torso** (with arms and head) turns toward the aim (the swing in progress, else the selected target) by up to ±1.5 rad relative to the walking direction, smoothed (sharpness 10). The swing pose is added on top: wind-up (arm raised to −3.2 rad, torso twist +0.55), strike (fast chop to −0.1, twist −0.5), follow-through (back to rest).
+- The **torso** (with arms and head) turns toward the aim (the swing in progress, else the selected target) by up to ±1.5 rad relative to the walking direction, smoothed (sharpness 10). The swing pose is added on top: the wind-up follows the recharge (arm from −0.3 up to −3.2 rad, torso twist 0 → +0.55, smoothed), held there when ready; the strike chops from the raise it started at to −0.1 (twist −0.5) in 0.17 s; the follow-through settles into the new, low wind-up.
 - **Shield raise** on the left arm after a block (§11.2).
 - **Death:** the body tips over sideways (0.5 s) and lies still.
 
 ### 20.5 Feedback (`combat/fx.js`, visual only)
 - **Target ring:** a red-orange ring (`#E8533A`) under the selected target, sized to its body and gently pulsing. A small **health bar** floats above it.
-- **Swing timer ring** around the hero's feet: a faint track plus a progress arc that fills as the timer recharges (shown only while recharging). When a ready swing is **held** for a target, the full ring **glows** gold (`#FFD45A`) and pulses.
+- **Swing timer ring** around the hero's feet: a faint track plus a progress arc that fills as the timer recharges (cream `#F4EEDC`). While the recharge is **paused** (target beyond 2× reach) the arc is **dimmed** grey (`#8A8F96`, 35%) and the track fades. When a **held swing** is ready (in a fight stance), the full ring **glows** gold (`#FFD45A`) and pulses. An ignored free-swing click flashes it red (`#E8533A`) with a short swell (0.3 s). Hidden when ready out of a fight.
 - **Weapon trail:** a faint white slash band in front of the attacker at every strike (`combat.fx.missTrail` 0.3 opacity). **A missed swing shows no text at all**: only the normal swing animation and this trail.
 - **Damage numbers:** DOM labels that pop (quick overshoot), rise 1.1 units and fade over 0.9 s: cream for damage dealt, red for damage taken. Hits only.
 - **Shield thunk** on a block: a small wooden-coloured ring (`#E8C898`) pops at the shield, facing the camera (0.24 s), 10 small **splinters** (`#B08050`) fly off it, a synthesized wooden **thunk** sound plays (`audio/sfx.js`: a falling triangle tone plus a low-passed noise burst, quieter when the hero is not involved; it starts after the first click, as browsers require; `CONFIG.audio.volume` 0 mutes it), and a light camera shake when the hero is involved.
@@ -618,7 +621,7 @@ The hero and the enemies share one base: character model dressed from the equipm
 - **Hero death:** "You have fallen…"; after 3.5 s the hero stands up at the start point with full health ("You rise again"), keeping his equipment and pack. Enemies lose a dead target.
 
 ### 20.7 Enemies (`entities/Enemy.js`, `CONFIG.enemyTypes`)
-Enemies follow the same swing rules (own weapon, held swing, reach), the same armour and block rules, and strike in motion. **They never flee:** they fight until they die or lose the target by distance. State machine:
+Enemies follow exactly the same swing rules (own weapon, recharge only within 2× reach of their target, raised wind-up, held swing, instant strike in reach), the same armour and block rules, and strike in motion. **They never flee:** they fight until they die or lose the target by distance. State machine:
 
 | State | Behaviour | Leaves to |
 |---|---|---|
@@ -636,7 +639,7 @@ Enemies follow the same swing rules (own weapon, held swing, reach), the same ar
 - **Paused AI:** while the character window is open, enemies stand still (no AI, no swing timer, no regeneration).
 
 ### 20.8 Events (`utils/events.js`)
-`combatEvents` announces `swing`, `hit` (with `location`, `armor`), `miss` (reason `miss` / `whiff`; no feedback beyond the trail), `block`, `death`, `respawn` and `skill` (§22). The effects and `main.js` (messages, the kill counter `gameState.stats.kills`, loot drops, the skill log) listen; the rules never call the UI directly.
+`combatEvents` announces `swing`, `hit` (with `location`, `armor`), `miss` (reason `miss` from the hit roll / `air` for a free swing with nobody in the arc; no feedback beyond the trail), `block`, `death`, `respawn` and `skill` (§22). The effects and `main.js` (messages, the kill counter `gameState.stats.kills`, loot drops, the skill log) listen; the rules never call the UI directly.
 
 ### 20.9 Blocking (`combat/defense.js`)
 With a shield equipped, a hit that landed is blocked with **blockChance = shield.baseBlock + Blocking / 100 × shield.skillBonus**. Kulatý štít: 10% + 25% × Blocking / 100 (10% at skill 0, 35% at 100). The hero's Blocking is his skill (§22); enemies use their type's fixed value. A shield has no AR.

@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config.js';
 import { angDiff, clamp, lerp } from '../utils/math.js';
 import { C } from '../world/constants.js';
-import { getWeapon, windupTime } from '../combat/swing.js';
+import { chargeProgress, getWeapon, inStance, isReady } from '../combat/swing.js';
 import { getItem } from '../items/items.js';
 import { ITEM_MODELS, makePartFn } from '../items/models.js';
 
@@ -125,13 +125,16 @@ export function setFlash(parts, k) {   // hit flash: warm emissive on every body
 }
 
 const eo = x => 1 - (1 - x) ** 2, ei = x => x * x;
-// Swing pose from the combat phase: right-arm pitch, roll and upper-body twist.
-function swingPose(c) {
-  const W = getWeapon(c.weapon), CB = CONFIG.combat;
-  if (c.phase === 'windup') { const k = eo(clamp(c.phaseT / windupTime(W), 0, 1)); return { ax: lerp(-.3, -3.2, k), tw: lerp(0, .55, k), az: -.3 * k }; }
-  if (c.phase === 'strike') { const k = ei(clamp(c.phaseT / CB.strikeTime, 0, 1)); return { ax: lerp(-3.2, -.1, k), tw: lerp(.55, -.5, k), az: -.3 }; }
-  if (c.phase === 'follow') { const k = clamp(c.phaseT / CB.followTime, 0, 1); return { ax: lerp(-.1, -.3, k), tw: lerp(-.5, 0, k), az: -.3 * (1 - k) }; }
-  return null;
+// Swing pose: right-arm pitch, roll and upper-body twist. raised(k): the wind-up, k = 0 (arm down) … 1 (held swing, raised
+// behind the head); the strike chops from the raise it started at down to the end pose, the follow-through settles back.
+const raised = k => ({ ax: lerp(-.3, -3.2, k), tw: lerp(0, .55, k), az: -.3 * k });
+const STRIKE_END = { ax: -.1, tw: -.5, az: -.3 };
+const mixPose = (a, b, k) => ({ ax: lerp(a.ax, b.ax, k), tw: lerp(a.tw, b.tw, k), az: lerp(a.az, b.az, k) });
+function swingPose(e) {
+  const c = e.combat, CB = CONFIG.combat;
+  if (c.phase === 'strike') return mixPose(raised(c.strikeFrom), STRIKE_END, ei(clamp(c.phaseT / CB.strikeTime, 0, 1)));
+  if (c.phase === 'follow') return mixPose(STRIKE_END, raised(e.raise), eo(clamp(c.phaseT / CB.followTime, 0, 1)));
+  return e.raise > .02 ? raised(e.raise) : null;
 }
 
 // e = a fighter entity: speed, phase (walk cycle), rot, combat, aimYaw, blockT (transient), dead / deadT
@@ -161,7 +164,10 @@ export function animateCharacter(e, dt, t, aim) {
   // upper body: turn toward the target (clamped twist), then add the swing
   const CB = CONFIG.combat, want = aim === null ? 0 : clamp(angDiff(e.rot, aim), -CB.maxTwist, CB.maxTwist);
   e.aimYaw = lerp(e.aimYaw || 0, want, 1 - Math.exp(-dt * CB.twistSharpness));
-  const pose = swingPose(e.combat);
+  // the weapon rises with the recharge while in a fight stance (held fully raised when ready), else it is lowered
+  const c = e.combat, p = isReady(c) ? 1 : chargeProgress(c), rw = inStance(c) ? p * p * (3 - 2 * p) : 0;   // 0 right after a strike
+  e.raise = lerp(e.raise || 0, rw, 1 - Math.exp(-dt * 9));
+  const pose = swingPose(e);
   if (pose) {
     P.arms.R.rotation.x = pose.ax; P.arms.R.rotation.z = pose.az; P.torso.rotation.y = e.aimYaw + pose.tw;
   } else {

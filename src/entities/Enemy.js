@@ -1,6 +1,6 @@
 // Enemy: a fighter driven by an enemy type from CONFIG.enemyTypes (stats, skills, loadouts, speeds, AI ranges, look).
-// It follows the same swing-timer rules as the hero: its swing is held until the target is in reach, and it strikes
-// while moving. It fights until it dies or loses the target by distance (no fleeing).
+// It follows the same swing-timer rules as the hero: it recharges only within rechargeRange × reach of its target, its
+// held swing strikes the moment the target is in reach, and it strikes while moving. It fights until it dies or loses the target by distance (no fleeing).
 // State machine: idle / patrol / chase / attack / dead. Saved: position, health, AI state, home, equipment.
 import { CONFIG } from '../config.js';
 import { Fighter } from './Fighter.js';
@@ -8,7 +8,7 @@ import { groundY } from '../nav/ground.js';
 import { cellCenter, cellOf, nearestFree } from '../nav/grid.js';
 import { findPath } from '../nav/pathfinding.js';
 import { angDiff, lerp } from '../utils/math.js';
-import { gap } from '../combat/swing.js';
+import { gap, moveFactor } from '../combat/swing.js';
 import { makeEquipment } from '../items/items.js';
 import { animateCharacter } from '../hero/model.js';
 
@@ -100,7 +100,7 @@ export class Enemy extends Fighter {
     if (Math.hypot(p.x - this.x, p.z - this.z) <= stop) return true;
     if ((this.repathT -= dt) <= 0 || !this.path) { this.repathT = this.def.repathInterval; this.path = findPath(this.x, this.z, p.x, p.z); }
     if (!this.path || !this.path.length) return true;
-    const v = speed * (this.combat.phase === 'windup' || this.combat.phase === 'strike' ? CONFIG.combat.moveSlow : 1);
+    const v = speed * moveFactor(this.combat);
     let step = v * dt;
     while (step > 0 && this.path.length) {
       const wp = this.path[0], dx = wp.x - this.x, dz = wp.z - this.z, d = Math.hypot(dx, dz);

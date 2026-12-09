@@ -1,6 +1,6 @@
 // Fighter: an entity with a character model, worn equipment and a swing timer (the Player and every Enemy).
 // Saved: position, rotation, health, dead, equipment { head, chest, legs, weapon, shield } (item instances).
-// Transient: swing timer, walk cycle, knockback, hit flash, shield raise.
+// Transient: swing timer, walk cycle, knockback, hit flash, shield raise, weapon raise (the visible wind-up).
 import { CONFIG } from '../config.js';
 import { Entity } from './Entity.js';
 import { animateCharacter, buildCharacterModel, setEquipmentModel, setFlash, setSilhouette } from '../hero/model.js';
@@ -23,7 +23,7 @@ export class Fighter extends Entity {
   }
 
   resetFighter() {
-    Object.assign(this, { speed: 0, phase: 0, flash: 0, knock: null, sinceHurt: 99, deadT: this.state.dead ? 99 : 0, aimYaw: 0, blockT: 0 });
+    Object.assign(this, { speed: 0, phase: 0, flash: 0, knock: null, sinceHurt: 99, deadT: this.state.dead ? 99 : 0, aimYaw: 0, blockT: 0, raise: 0 });
     Object.assign(this.combat, createCombat(this.weaponId));
   }
 
@@ -53,7 +53,7 @@ export class Fighter extends Entity {
 
   canRegen() { return true; }   // health regenerates after regenDelay s without being hurt (enemies: only out of a fight)
 
-  die() { super.die(); this.deadT = 0; this.knock = null; this.blockT = 0; this.combat.target = null; this.combat.phase = 'idle'; this.combat.freeReq = null; }
+  die() { super.die(); this.deadT = 0; this.knock = null; this.blockT = 0; this.combat.target = null; this.combat.phase = 'idle'; }
 
   // Shared per-frame fighter work, called by subclasses after they moved: combat, knockback, regen, flash, animation.
   updateFighter(dt, t) {

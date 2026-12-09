@@ -26,7 +26,7 @@ export class Player extends Fighter {
   skill(key) { return heroSkill(key); }
 
   get target() { return this.combat.target; }
-  setTarget(e) { this.combat.target = e && e !== this && e.alive && e.hittable ? e : null; this.combat.freeReq = null; }
+  setTarget(e) { this.combat.target = e && e !== this && e.alive && e.hittable ? e : null; }   // the swing timer keeps its charge
 
   update(dt, t) {
     if (this.alive) updateHeroMovement(this, dt);   // walking, wading, turning (slowed while swinging and by the load)

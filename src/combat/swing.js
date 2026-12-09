@@ -1,6 +1,9 @@
-// Swing-timer combat (Ultima Online style), shared by the hero and the enemies.
-// The timer recharges continuously, also while moving. A ready swing is HELD until the target is within reach and then
-// starts at once: wind-up (the backswing) → the hit is decided → strike → follow-through. Nobody has to stop to fight.
+// Swing-timer combat (Ultima Online style held swing), shared by the hero and the enemies.
+// The timer recharges over the weapon's swingTime, also while moving. With a target it recharges only while the target is
+// within rechargeRange × reach; farther away it PAUSES (it never resets). The recharge is the wind-up: the weapon rises with
+// it (upper body only). A full timer is a HELD swing that stays ready at any distance; the moment the target is within reach
+// the strike happens at once: the hit is decided at its start, then a short strike animation plays. Only a swing that
+// happened (hit, miss by the hit roll, block, or a free swing) resets the timer; moving away or switching targets does not.
 // Resolving a hit: hit roll (skill, accuracy, target defense) → shield block roll → hit location → armour of that location.
 import { CONFIG } from '../config.js';
 import { angDiff, clamp } from '../utils/math.js';
@@ -17,18 +20,21 @@ export function getWeapon(id) {
   const W = it && it.type === 'weapon' ? { id, name: it.name, model: it.model, ...it.stats } : CONFIG.combat.unarmed;
   return (weaponCache[id] = W);
 }
-export const windupTime = W => W.swingTime * W.windup;
 
 // Per-fighter combat state (transient: never saved, a loaded fighter starts with a ready swing).
-// phase: 'idle' (no swing playing) | 'windup' | 'strike' | 'follow'
+// cooldown: seconds of recharge left (0 = a held swing is ready); paused: recharging stopped (target out of range);
+// phase: 'idle' | 'strike' | 'follow' (animation only: the hit is already decided); sinceSwing: s since the last swing;
+// deny: s left of the "not ready" pulse after an ignored free-swing click.
 export function createCombat(weapon) {
-  return { weapon, cooldown: 0, phase: 'idle', phaseT: 0, target: null, swingTarget: null, swingAngle: null, freeReq: null };
+  return { weapon, cooldown: 0, paused: false, phase: 'idle', phaseT: 0, target: null, swingTarget: null, swingAngle: null, sinceSwing: 99, strikeFrom: 1, deny: 0 };
 }
 
-export const isReady = c => c.cooldown <= 0 && c.phase === 'idle';
-export const chargeProgress = c => { const T = getWeapon(c.weapon).swingTime; return clamp(1 - c.cooldown / T, 0, 1); };
-export const isSwinging = c => c.phase === 'windup' || c.phase === 'strike';
+export const isReady = c => c.cooldown <= 0;
+export const chargeProgress = c => { const T = getWeapon(c.weapon).swingTime; return clamp(1 - (c.cooldown || 0) / T, 0, 1); };
+export const isSwinging = c => c.phase === 'strike';
 export const moveFactor = c => isSwinging(c) ? CONFIG.combat.moveSlow : 1;   // slowed, never stopped
+// In a fight stance (weapon raised with the recharge, held when ready): a target selected, or a recent swing.
+export const inStance = c => !!c.target || c.sinceSwing < CONFIG.combat.stanceTime;
 
 // Distance from the attacker's centre to the target's edge.
 export const gap = (a, t) => Math.hypot(t.x - a.x, t.z - a.z) - (t.radius || 0);
@@ -48,52 +54,54 @@ export function aimAngle(e) {
   return null;
 }
 
-// Free swing toward a direction (hero clicks the ground with no target): starts now if ready, else waits a moment.
-export function requestFreeSwing(e, angle) { e.combat.freeReq = { angle, t: CONFIG.combat.freeSwingBuffer }; }
+// Free swing toward a direction (hero clicks the ground with no target): strikes at once if a swing is ready, otherwise the
+// click is ignored and the timer indicator pulses. Returns whether it swung.
+export function requestFreeSwing(e, angle) {
+  const c = e.combat;
+  if (!isReady(c) || c.phase === 'strike') { c.deny = CONFIG.combat.fx.denyTime; return false; }
+  strike(e, null, angle); return true;
+}
 
 export function setWeapon(c, id) { c.weapon = id; c.cooldown = Math.min(c.cooldown, getWeapon(id).swingTime); }
 
-function startSwing(e, target, angle) {
+// The strike: decide the hit now, reset the timer, then play the short strike animation (leaving reach no longer matters).
+function strike(e, target, angle) {
   const c = e.combat, W = getWeapon(c.weapon);
-  c.phase = 'windup'; c.phaseT = 0; c.cooldown = W.swingTime;
+  c.strikeFrom = Math.max(e.raise ?? 1, .75);   // the pose the strike starts from (a lowered weapon snaps up first)
+  c.phase = 'strike'; c.phaseT = 0; c.cooldown = W.swingTime; c.paused = false; c.sinceSwing = 0;
   c.swingTarget = target; c.swingAngle = target ? Math.atan2(target.x - e.x, target.z - e.z) : angle;
+  resolveSwing(e, W);
 }
 
 // Per frame, for a living fighter.
 export function updateCombat(e, dt) {
   const c = e.combat, W = getWeapon(c.weapon), C = CONFIG.combat;
-  c.cooldown = Math.max(0, c.cooldown - dt);
   if (c.target && (!c.target.alive || !c.target.manager)) c.target = null;
-  if (c.freeReq && (c.freeReq.t -= dt) <= 0) c.freeReq = null;
+  c.sinceSwing += dt; c.deny = Math.max(0, c.deny - dt);
+  // recharge: always without a target; with one only within rechargeRange × reach (else paused where it is)
+  c.paused = c.cooldown > 0 && !!c.target && gap(e, c.target) > W.reach * C.rechargeRange;
+  if (!c.paused) c.cooldown = Math.max(0, c.cooldown - dt);
 
   if (c.phase !== 'idle') {
     c.phaseT += dt;
-    if (c.swingTarget) c.swingAngle = Math.atan2(c.swingTarget.x - e.x, c.swingTarget.z - e.z);   // the swing tracks its target
-    if (c.phase === 'windup' && c.phaseT >= windupTime(W)) { c.phase = 'strike'; c.phaseT = 0; resolveSwing(e, W); }
-    else if (c.phase === 'strike' && c.phaseT >= C.strikeTime) { c.phase = 'follow'; c.phaseT = 0; }
+    if (c.swingTarget) c.swingAngle = Math.atan2(c.swingTarget.x - e.x, c.swingTarget.z - e.z);   // the body keeps facing it
+    if (c.phase === 'strike' && c.phaseT >= C.strikeTime) { c.phase = 'follow'; c.phaseT = 0; }
     else if (c.phase === 'follow' && c.phaseT >= C.followTime) { c.phase = 'idle'; c.phaseT = 0; c.swingTarget = null; c.swingAngle = null; }
   }
 
-  if (isReady(c)) {
-    if (c.target) { if (inReach(e, c.target, W)) startSwing(e, c.target, null); }   // held until in reach
-    else if (c.freeReq) { startSwing(e, null, c.freeReq.angle); c.freeReq = null; }
-  }
+  // a held swing fires the moment the target is in reach (a new strike may cut the previous follow-through short)
+  if (isReady(c) && c.phase !== 'strike' && c.target && inReach(e, c.target, W)) strike(e, c.target, null);
 }
 
-// End of the wind-up: did it connect?
+// At the start of the strike: did it connect? (the target is in reach by construction; only the hit roll can miss)
 function resolveSwing(e, W) {
   const c = e.combat;
   combatEvents.emit('swing', { attacker: e, angle: c.swingAngle, weapon: W });
-  if (c.swingTarget) {
-    const t = c.swingTarget;
-    if (!t.alive || !t.manager || !inReach(e, t, W)) return combatEvents.emit('miss', { attacker: e, target: t, reason: 'whiff' });
-    tryHit(e, t, W);
-    return;
-  }
-  // free swing: everything hittable in reach and within the arc in front
-  const list = e.manager.near(e.x, e.z, W.reach + 1, { exclude: e, filter: o => o.hittable && o !== e && o.team !== e.team })
+  if (c.swingTarget) return tryHit(e, c.swingTarget, W);
+  // free swing: everything hittable in reach and within the arc in front (none: a swing at the air)
+  const list = e.manager.near(e.x, e.z, W.reach + 1, { exclude: e, filter: o => o.hittable && o !== e && o.team !== e.team && o.alive })
     .filter(o => inReach(e, o, W) && Math.abs(angDiff(c.swingAngle, Math.atan2(o.x - e.x, o.z - e.z))) <= CONFIG.combat.freeSwingArc);
-  if (!list.length) return combatEvents.emit('miss', { attacker: e, target: null, reason: 'whiff' });
+  if (!list.length) return combatEvents.emit('miss', { attacker: e, target: null, reason: 'air' });
   for (const o of list) tryHit(e, o, W);
 }
 

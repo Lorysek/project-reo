@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { clamp } from '../utils/math.js';
 import { combatEvents } from '../utils/events.js';
-import { chargeProgress, isReady } from './swing.js';
+import { chargeProgress, inStance, isReady } from './swing.js';
 import { spawnSplinters } from '../hero/effects.js';
 import { playThunk } from '../audio/sfx.js';
 
@@ -27,7 +27,7 @@ export function createCombatFx({ scene, camera, entities }, layer = document.get
 
   /* ---------- swing timer around the hero's feet: faint track + progress arc (drawRange over theta-ordered segments) ---------- */
   const SEG = 48, [ri, ro] = F.indicatorRadius;
-  const track = flatRing(ri, ro, SEG, F.chargeColor, .18), arc = flatRing(ri, ro, SEG, F.chargeColor, .8);
+  const trackOpacity = .18, track = flatRing(ri, ro, SEG, F.chargeColor, trackOpacity), arc = flatRing(ri, ro, SEG, F.chargeColor, .8);
   arc.material.depthTest = track.material.depthTest = false;
   scene.add(track, arc);
 
@@ -94,16 +94,19 @@ export function createCombatFx({ scene, camera, entities }, layer = document.get
     // target ring under the selected target, gently pulsing
     ring.visible = !!t;
     if (t) { ring.position.set(t.x, t.y + .06, t.z); ring.scale.setScalar((t.radius + .45) / .72 * (1 + Math.sin(performance.now() / 180) * .04)); }
-    // swing timer: shown while recharging; glowing while a ready swing is held for a target
-    const c = p?.combat, ready = c && isReady(c), held = ready && !!c.target, show = p && p.alive && (c.cooldown > 0 || held);
+    // swing timer: the recharge progress; dimmed while paused (target out of range), glowing and pulsing while a held swing
+    // is ready (in a fight stance), and a short red pulse when a free-swing click was ignored because it was not ready
+    const c = p?.combat, ready = c && isReady(c), held = ready && inStance(c), deny = c ? c.deny / F.denyTime : 0;
+    const show = p && p.alive && (c.cooldown > 0 || held || deny > 0);
     track.visible = arc.visible = !!show;
     if (show) {
       for (const m of [track, arc]) m.position.set(p.x, p.y + .05, p.z);
-      const k = ready ? 1 : chargeProgress(c);
+      const k = ready ? 1 : chargeProgress(c), now = performance.now();
       arc.geometry.setDrawRange(0, Math.max(0, Math.round(k * SEG)) * 6);
-      arc.material.color.set(held ? F.readyColor : F.chargeColor);
-      const pulse = held ? .75 + Math.sin(performance.now() / 120) * .25 : .8;
-      arc.material.opacity = pulse; arc.scale.setScalar(held ? 1.08 : 1); track.scale.copy(arc.scale);
+      arc.material.color.set(deny > 0 ? F.denyColor : held ? F.readyColor : c.paused ? F.pausedColor : F.chargeColor);
+      arc.material.opacity = deny > 0 ? .95 : held ? .75 + Math.sin(now / 120) * .25 : c.paused ? F.pausedOpacity : .8;
+      track.material.opacity = c.paused && deny <= 0 ? trackOpacity * .5 : trackOpacity;
+      arc.scale.setScalar(deny > 0 ? 1 + Math.sin(deny * Math.PI) * .14 : held ? 1.08 + Math.sin(now / 120) * .03 : 1); track.scale.copy(arc.scale);
     }
     // whooshes fade
     for (const k of thunks) if (k.t > 0) { k.t -= dt; const a = 1 - Math.max(0, k.t) / .24; k.m.quaternion.copy(camera.quaternion); k.m.scale.setScalar(1 + a * 1.6); k.m.material.opacity = (1 - a) * .9; if (k.t <= 0) k.m.visible = false; }

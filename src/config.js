@@ -122,24 +122,30 @@ export const CONFIG = {
             look: { tunic: 'tunic', pants: 'pants', skin: 'skin', hair: 'hair', head: 'bare', silhouette: 'silhouette' } },
 
   /* ---------- combat (swing timer, Ultima Online style) ----------
-     A weapon's timer recharges over `swingTime` seconds, also while moving. When it is ready the swing is HELD until the
-     target is within `reach` (units from the attacker's centre to the target's edge), then it starts at once.
-     The hit is decided at the end of the wind-up (`windup` × swingTime). Weapons are items: their stats (damage, swingTime,
-     reach, windup, accuracy, knockback, shake, model, weaponClass) live in src/items/items.js. */
+     A weapon's timer recharges over `swingTime` seconds, also while moving, but with a target only while it is within
+     `rechargeRange` × reach (farther away it pauses, never resets). The wind-up is the recharge: the weapon rises with it.
+     A full timer is a HELD swing that stays ready at any distance; the moment the target is within `reach` (units from the
+     attacker's centre to the target's edge) the strike happens at once: the hit is decided at its start, then the strike
+     animation plays. Only a swing that happened resets the timer. Weapons are items: their stats (damage, swingTime, reach,
+     accuracy, knockback, shake, model, weaponClass) live in src/items/items.js. */
   combat: {
-    strikeTime: .14, followTime: .3,           // swing animation after the wind-up: fast strike, slower follow-through (s)
-    moveSlow: .85,                             // movement speed factor during the wind-up and strike
+    strikeTime: .17, followTime: .3,           // strike animation after the instant hit decision, then the arm settles back (s)
+    rechargeRange: 2,                          // with a target, the timer recharges only within rechargeRange × weapon reach
+    stanceTime: 3,                             // the weapon stays raised this long after a swing even with no target (s)
+    moveSlow: .85,                             // movement speed factor during the strike
     baseHit: .55, hitPerSkill: .003, hitChance: [.1, .95],   // hit chance = baseHit + skill × hitPerSkill + accuracy − target defense, clamped
     damagePerSkill: 1 / 200,                   // damage × (1 + skill × damagePerSkill): up to +50% at skill 100
     hitLocations: [['chest', .5], ['legs', .3], ['head', .2]], headDamage: 1.25, armorK: 10,   // reduction = AR / (AR + armorK), armour of the hit location only
     blockTime: .38,                            // shield-raise animation after a block (s)
     // with no weapon equipped
-    unarmed: { id: null, name: 'Pěsti', model: 'none', weaponClass: null, swingTime: 1.0, reach: 1.1, damage: [1, 3], windup: .3, accuracy: 0, knockback: .1, shake: 0 },
-    freeSwingArc: 1.15, freeSwingBuffer: .4,   // a free swing hits everything within ±arc (rad); a click while recharging waits this long (s)
+    unarmed: { id: null, name: 'Pěsti', model: 'none', weaponClass: null, swingTime: 1.0, reach: 1.1, damage: [1, 3], accuracy: 0, knockback: .1, shake: 0 },
+    freeSwingArc: 1.15,                        // a free swing hits everything within ±arc (rad); a click while recharging is ignored
     maxTwist: 1.5, twistSharpness: 10,         // upper body turns up to ±1.5 rad toward the target
     knockbackTime: .15, flashTime: .18, separation: .75,    // knockback duration, hit-flash time (s), min distance between fighters
     quickEquipKeys: ['dagger', 'sword', 'axe'],             // keys 1 / 2 / 3 equip the first weapon of that class from the pack
-    fx: { targetColor: '#E8533A', chargeColor: '#F4EEDC', readyColor: '#FFD45A', whooshColor: '#FFFFFF', thunkColor: '#E8C898',
+    fx: { targetColor: '#E8533A', chargeColor: '#F4EEDC', readyColor: '#FFD45A', pausedColor: '#8A8F96', pausedOpacity: .35,
+          denyColor: '#E8533A', denyTime: .3,   // indicator: recharge paused out of range; pulse when a free swing is not ready yet
+          whooshColor: '#FFFFFF', thunkColor: '#E8C898',
           ringOpacity: .85, indicatorRadius: [.62, .74], numberTime: .9, numberRise: 1.1, missTrail: .3,
           shakeDecay: 1.6, shakeOffset: .45, shakeStrength: 1 },   // shake = trauma², decays per second; strength 0 turns it off
   },

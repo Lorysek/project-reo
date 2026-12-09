@@ -7,6 +7,6 @@ export function createEmitter() {
   };
 }
 
-// Combat events: 'swing' { attacker, angle } at the start of the strike, 'hit' { attacker, target, damage, weapon },
-// 'miss' { attacker, target, reason: 'miss' | 'whiff' }, 'death' { entity, killer }, 'respawn' { entity }.
+// Combat events: 'swing' { attacker, angle } at the start of the strike (the hit is decided right after), 'hit' { attacker, target, damage, weapon },
+// 'miss' { attacker, target, reason: 'miss' (the hit roll) | 'air' (a free swing with nobody in the arc) }, 'death' { entity, killer }, 'respawn' { entity }.
 export const combatEvents = createEmitter();
