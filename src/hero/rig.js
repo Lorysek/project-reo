@@ -98,9 +98,11 @@ function bakeMesh(mesh, frame) {
 }
 export function bakeFrames(root, frames) {
   root.updateMatrixWorld(true);
-  const geos = [];
-  for (const f of frames) f.traverse(o => { if (o.isMesh) geos.push(bakeMesh(o, f)); });
+  const geos = [], ranges = {}; let n = 0;   // ranges: frame.userData.tag → [first vertex, count] (debug checks)
+  for (const f of frames) { const start = n; f.traverse(o => { if (o.isMesh) { const g = bakeMesh(o, f); geos.push(g); n += g.attributes.position.count; } });
+    const tag = f.userData.tag; if (tag) ranges[tag] = ranges[tag] ? [ranges[tag][0], n - ranges[tag][0]] : [start, n - start]; }
   const merged = mergeGeometries(geos); geos.forEach(g => g.dispose());
+  merged.userData.ranges = ranges;
   merged.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .9, 0), 2.2);
   return merged;
 }

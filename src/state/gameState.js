@@ -14,6 +14,8 @@ import { makeEquipment, makeItem } from '../items/items.js';
                 a dead enemy keeps its record with `dead: true` and `diedAt` until its body disappears
    - spawners:  spawn point state by spawner id: { slots: [{ enemy: entity id | null, respawnAt: game time | null }] }
    - stats:     counters (dummy hits, kills)
+   - map:       the explored part of the maps (map/exploration.js): { cell, size, explored: base64 bitset, one bit per cell,
+                row by row from the world's −x −z corner; '' = nothing explored }
    - time:      game time in seconds (advances only while the game is not paused)
    - seed:      the world seed; the world is regenerated from it, never saved
    ===================================================================== */
@@ -42,6 +44,7 @@ export function createGameState() {
     entities: {},
     spawners: {},
     stats: { dummyHits: 0, kills: 0 },
+    map: { cell: CONFIG.map.explore.cell, size: CONFIG.world.size / CONFIG.map.explore.cell, explored: '' },
   };
 }
 

@@ -31,7 +31,7 @@ function curve(keys, t) {
 // straight); OVER = the overshoot past it.
 export const ARM_R = {
   idle: { armR: [-.12, 0, -.07], foreR: [-.38, 0, 0], handR: [-.6, 0, 0] },
-  guard: { armR: [-.42, 0, -.3], foreR: [-1.2, 0, 0], handR: [-1.32, 0, .22] },
+  guard: { armR: [-.42, 0, -.36], foreR: [-1.2, 0, 0], handR: [-1.32, 0, .22] },
   mid: { armR: [-1.75, 0, -.32], foreR: [-1.55, 0, 0], handR: [-.95, 0, .1] },
   top: { armR: [-3.0, .1, -.32], foreR: [-1.4, 0, 0], handR: [-.42, 0, 0] },
   antic: { armR: [-3.18, .1, -.34], foreR: [-1.55, 0, 0], handR: [-.36, 0, 0] },
@@ -43,7 +43,7 @@ export const ARM_R = {
 // the shield covers the left side of the torso, its face toward the enemy.
 export const ARM_L = {
   idle: { armL: [.04, 0, .08], foreL: [-.22, 0, 0], handL: [0, 0, 0] },
-  guard: { armL: [-.5, -.95, .3], foreL: [-1.5, 0, 0], handL: [0, 0, .1] },
+  guard: { armL: [-.4, -.8, .4], foreL: [-2, .8, 0], handL: [0, 0, 0] },   // the forearm across behind the shield, its face forward; fitted with the K clearance check
 };
 
 /* ---------- analytic two-bone leg IK (used to build the leg keyframes) ---------- */
@@ -191,20 +191,20 @@ export function getClips() {
       guard: [3, 12, t => ({ spine: [.1, .1, 0], chest: [.04 - breathe(t, 3) * .02, .14, 0], neck: [-.08, -.18, 0], head: [-.04, -.06, 0] })],
       walk: [1, N, t => gait(t, Gw)], run: [1, N, t => gait(t, Gr)], death: [deathDur, 38, death] }),
     armR: layer('armR', {
-      idle: [4.2, 12, t => mixPose(ARM_R.idle, { armR: [-.12 + breathe(t, 4.2) * .03, 0, -.07] }, 1)],
+      idle: [4.2, 12, t => ({ ...ARM_R.idle, armR: [-.12 + breathe(t, 4.2) * .03, 0, -.07] })],
       walk: [1, N, t => gait(t, Gw)], run: [1, N, t => gait(t, Gr)],
       windup: [1, 20, k => k < .5 ? mixPose(ARM_R.guard, ARM_R.mid, smooth(k * 2)) : mixPose(ARM_R.mid, ARM_R.top, smooth(k * 2 - 1))],   // time = the raise 0…1
       strike: [strikeDur, 40, t => curve(sk, t)], death: [deathDur, 38, death] }),
     armL: layer('armL', {
-      idle: [4.2, 12, t => mixPose(ARM_L.idle, { armL: [.04 + breathe(t, 4.2) * .03, 0, .08] }, 1)],
-      guard: [3, 12, t => mixPose(ARM_L.guard, { armL: [ARM_L.guard.armL[0] + breathe(t, 3) * .02, ARM_L.guard.armL[1], ARM_L.guard.armL[2]] }, 1)],
+      idle: [4.2, 12, t => ({ ...ARM_L.idle, armL: [.04 + breathe(t, 4.2) * .03, 0, .08] })],
+      guard: [3, 12, t => ({ ...ARM_L.guard, armL: [ARM_L.guard.armL[0] + breathe(t, 3) * .02, ARM_L.guard.armL[1], ARM_L.guard.armL[2]] })],
       walk: [1, N, t => gait(t, Gw)], run: [1, N, t => gait(t, Gr)], death: [deathDur, 38, death] }),
   };
   // additive one-shots (deltas from the identity, played over whatever runs): the hit reaction jolts the upper body back and
-  // dips the hips, then eases out; the block snaps the shield up in front
+  // dips the hips, then eases out; the block snaps the shield up in front and a little to the left, clear of the weapon arm (fitted with the K check)
   const hitKeys = [[0, {}], [.06, { hipsPos: [0, -.045, 0], spine: [-.16, .06, 0], chest: [-.12, 0, .04], neck: [-.1, 0, 0], head: [-.12, 0, 0] }, easeOut], [.36, {}, smooth]];
   const hitBones = ['hips', ...Lb.torso], hit = sampleClip('add:hit', .36, 18, t => { const P = curve(hitKeys, t); return { ...P, hipsPos: P.hipsPos || [0, 0, 0] }; }, hitBones);
-  const blockKeys = [[0, {}], [.07, { armL: [-.62, .1, .12], foreL: [-.25, 0, 0] }, easeOut], [.2, { armL: [-.62, .1, .12], foreL: [-.25, 0, 0] }], [CONFIG.combat.blockTime, {}, smooth]];
+  const blockKeys = [[0, {}], [.07, { armL: [0, 0, 1], foreL: [-.2, .4, 0] }, easeOut], [.2, { armL: [0, 0, 1], foreL: [-.2, .4, 0] }], [CONFIG.combat.blockTime, {}, smooth]];
   const block = sampleClip('add:block', CONFIG.combat.blockTime, 16, t => curve(blockKeys, t), Lb.armL);
   for (const c of [hit, block]) THREE.AnimationUtils.makeClipAdditive(c, 0);
   cache.additive = { hit, block };

@@ -129,6 +129,15 @@ export function createAnimator(rig) {
   anim.hit = (strength = 1) => { hitA.reset(); hitA.setEffectiveWeight(clamp(strength, .3, 1.3)); hitA.play(); };
   anim.block = () => { blockA.reset(); blockA.setEffectiveWeight(1); blockA.play(); };
   anim.hitStop = s => { anim.stop = Math.max(anim.stop, s); };
+  // debug (shield clearance check): hold the given clips at the given times, e.g. { armR: ['strike', .1], armL: ['guard', 0] },
+  // optionally with the block raise at blockT; the other clips of those layers get weight 0
+  anim.preview = (sel, blockT = null) => {
+    for (const [name, [key, time]] of Object.entries(sel)) for (const [k, s] of Object.entries(layers[name])) {
+      s.w = k === key ? 1 : 0; s.a.setEffectiveWeight(s.w); if (k === key) s.a.time = time;
+    }
+    if (blockT === null) blockA.stop(); else { blockA.reset(); blockA.setEffectiveWeight(1); blockA.play(); blockA.time = blockT; }
+    mixer.update(0);
+  };
   anim.reset = () => { anim.stop = 0; anim.strikeT = 99; hitA.stop(); blockA.stop(); };
   return anim;
 }

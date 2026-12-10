@@ -42,7 +42,7 @@ function characterGeometry(look, eq) {
   const { p: part, mats } = makePartFn(), L = look, F = L.sex === 'female', P = bonePositions(L.sex);
   const B = F ? { shoulder: .19, waist: .26, hem: .35, armR: .062, head: .95 } : { shoulder: .21, waist: .27, hem: .34, armR: .07, head: 1 };
   const root = new THREE.Group(), frames = [];
-  const frame = (pos, skin) => { const g = new THREE.Group(); g.position.set(...pos); g.userData.skin = skin; root.add(g); frames.push(g); return g; };
+  const frame = (pos, skin, tag) => { const g = new THREE.Group(); g.position.set(...pos); g.userData.skin = skin; g.userData.tag = tag; root.add(g); frames.push(g); return g; };
   const Cyl = (a, b, h, n) => new THREE.CylinderGeometry(a, b, h, n), Ico = r => new THREE.IcosahedronGeometry(r, 0);
   // legs: thigh, knee, shin, boot (frame at the hip; knee at −0.41, ankle at −0.8)
   const legs = ['R', 'L'].map(s => { const g = frame(P['thigh' + s], limb('thigh' + s, 'shin' + s, 'foot' + s, -.405, -.79));
@@ -53,7 +53,7 @@ function characterGeometry(look, eq) {
   part(torso, Cyl(B.shoulder, B.waist, .66, 8), L.tunic, 0, .33, 0); part(torso, Cyl(B.waist, B.hem, .32, 8), L.tunic, 0, -.04, 0);
   part(torso, Cyl(B.waist - .005, B.waist - .005, .07, 8), '#3A2616', 0, .1, 0); part(torso, new THREE.BoxGeometry(.08, .07, .04), 'metal', 0, .1, B.waist);
   // arms (frame at the shoulder; elbow at −0.3, wrist at −0.56): upper arm, elbow, forearm, hand
-  const arms = {}; for (const s of ['R', 'L']) { const g = arms[s] = frame(P['arm' + s], limb('arm' + s, 'fore' + s, 'hand' + s, -.3, -.565));
+  const arms = {}; for (const s of ['R', 'L']) { const g = arms[s] = frame(P['arm' + s], limb('arm' + s, 'fore' + s, 'hand' + s, -.3, -.565), 'arm' + s);
     part(g, Cyl(B.armR, B.armR - .004, .3, 6), L.tunic, 0, -.15, 0); part(g, Ico(B.armR * .95), L.tunic, 0, -.3, 0);
     part(g, Cyl(B.armR - .004, B.armR - .012, .27, 6), L.tunic, 0, -.43, 0); part(g, Ico(B.armR), L.skin, 0, -.6, 0); }
   // head (frame at the head bone)
@@ -69,8 +69,8 @@ function characterGeometry(look, eq) {
   }
   modelOf(eq.chest)?.build(part, { torso, armR: arms.R, armL: arms.L });
   const lm = modelOf(eq.legs); if (lm) for (const g of legs) lm.build(part, g);
-  const sm = modelOf(eq.shield); if (sm) sm.build(part, frame([P.foreL[0] + SHIELD_OFFSET[0], P.foreL[1] + SHIELD_OFFSET[1], SHIELD_OFFSET[2]], rigid('foreL')));
-  (ITEM_MODELS[getWeapon(eq.weapon?.id ?? null).model] || ITEM_MODELS.none).build(part, frame([P.handR[0], P.handR[1] - .04, 0], rigid('handR')));   // at the fist
+  const sm = modelOf(eq.shield); if (sm) sm.build(part, frame([P.foreL[0] + SHIELD_OFFSET[0], P.foreL[1] + SHIELD_OFFSET[1], SHIELD_OFFSET[2]], rigid('foreL'), 'shield'));
+  (ITEM_MODELS[getWeapon(eq.weapon?.id ?? null).model] || ITEM_MODELS.none).build(part, frame([P.handR[0], P.handR[1] - .04, 0], rigid('handR'), 'weapon'));   // at the fist
   const geo = bakeFrames(root, frames);
   root.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); Object.values(mats).forEach(m => m.dispose());
   geoCache.set(key, geo);

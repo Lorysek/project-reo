@@ -5,8 +5,9 @@ import { gameState, replaceGameState } from './gameState.js';
 import { SaveError, buildSave, clearSave, downloadSave, hasSave, readSaveFile, readStoredSave, writeSave } from './save.js';
 
 // entities: EntityManager; notify(text, kind): on-screen message; onStateApplied(): after a load / new game (camera snap …);
-// canSave(): false while there is nothing to save yet (the hero is being created): no autosave, no save on hiding the page
-export function createSaveSystem({ scene, entities, notify, onStateApplied, canSave = () => true }) {
+// canSave(): false while there is nothing to save yet (the hero is being created): no autosave, no save on hiding the page;
+// beforeSave(): bring derived data into gameState first (the exploration mask)
+export function createSaveSystem({ scene, entities, notify, onStateApplied, canSave = () => true, beforeSave }) {
   let sinceSave = 0;
   const reason = e => e instanceof SaveError ? e.message : String(e?.message || e);
 
@@ -17,7 +18,7 @@ export function createSaveSystem({ scene, entities, notify, onStateApplied, canS
   }
 
   function save({ auto = false, quiet = false } = {}) {
-    const ok = writeSave(buildSave(entities)); sinceSave = 0;
+    beforeSave?.(); const ok = writeSave(buildSave(entities)); sinceSave = 0;
     if (!quiet) notify(ok ? (auto ? 'Game saved (auto)' : 'Game saved') : 'Saving failed: storage is not available', ok ? 'ok' : 'error');
     return ok;
   }
@@ -37,7 +38,7 @@ export function createSaveSystem({ scene, entities, notify, onStateApplied, canS
     sinceSave = 0; notify('New game');
   }
 
-  function exportFile() { const name = downloadSave(buildSave(entities)); notify('Save exported: ' + name); }
+  function exportFile() { beforeSave?.(); const name = downloadSave(buildSave(entities)); notify('Save exported: ' + name); }
 
   async function importFile(file) {
     try {

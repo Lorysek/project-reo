@@ -449,7 +449,7 @@ export function createPortraitModel(textures) {
     // shield arm: relaxed, or the forearm across the front of the body with the shield facing forward over the left side
     R.arm = {
       R: { relaxed: act('portrait:armR:relaxed', ['armR', 'foreR', 'handR'], t => { const b = br(t); return { armR: [.05 + b * .01, 0, -.07 - b * .006], foreR: [-.14, 0, 0], handR: [0, .2, 0] }; }),
-           guard: act('portrait:armR:guard', ['armR', 'foreR', 'handR'], t => ({ armR: [-.22 + br(t) * .008, 0, -.16], foreR: [-1.3, 0, .12] })), w: 0 },
+           guard: act('portrait:armR:guard', ['armR', 'foreR', 'handR'], t => { const g = CONFIG.portrait.guard; return { armR: [g.armR[0] + br(t) * .008, g.armR[1], g.armR[2]], foreR: g.foreR }; }), w: 0 },
       L: { relaxed: act('portrait:armL:relaxed', ['armL', 'foreL', 'handL'], t => { const b = br(t); return { armL: [.03 + b * .01, 0, .1 + b * .006], foreL: [-.16, 0, 0], handL: [0, -.2, 0] }; }),
            guard: act('portrait:armL:guard', ['armL', 'foreL', 'handL'], t => ({ armL: [-.12 + br(t) * .008, 0, .32], foreL: [-1.45, 0, -.62] })), w: 0 },
     };
@@ -463,13 +463,14 @@ export function createPortraitModel(textures) {
     R.mixer.update(dt);
     const arm = R.arms[0], sh = R.arms[1];
     if (worn.weapon && arm.grip) {   // the grip, oriented in the chest frame: the weapon upright, a little forward and outward
-      const d = _v1.set(-.26, 1, .36).normalize(), y = _v2.copy(d).negate(), z = _v3.set(0, 0, -1).addScaledVector(y, y.z).normalize();
+      const d = _v1.set(...CONFIG.portrait.guard.weaponDir).normalize(), y = _v2.copy(d).negate(), z = _v3.set(0, 0, -1).addScaledVector(y, y.z).normalize();
       orientIn(arm.grip, R.chest, _v4.crossVectors(y, z), y, z);
     }
     if (worn.shield && R.shieldFace?.parent) {   // face forward (tilted a touch up), the boss over the fist, the forearm behind it
       const y = _v1.set(0, .06, 1).normalize(), z = _v2.set(0, 1, 0).addScaledVector(y, -y.y).normalize();
       R.chest.updateWorldMatrix(true, false); (sh.grip || sh.hand).updateWorldMatrix(true, false);
-      const mid = R.chest.worldToLocal((sh.grip || sh.hand).localToWorld(_v5.set(0, 0, 0))).addScaledVector(y, .055).add(_v3.set(.08, .02, 0));   // a little toward the left edge of the body
+      const S = CONFIG.portrait.guard.shield;   // from the fist: toward the left edge of the body and forward, clear of the weapon arm
+      const mid = R.chest.worldToLocal((sh.grip || sh.hand).localToWorld(_v5.set(0, 0, 0))).addScaledVector(y, S[2]).add(_v3.set(S[0], S[1], 0));
       orientIn(R.shieldFace, R.chest, _v4.crossVectors(y, z), y, z, mid);
     }
   }
@@ -509,6 +510,9 @@ export function createPortraitModel(textures) {
       heroKey = key; rig = build(h); worn = {}; dress(eq, true); pose(rig, 0, true);
     },
     setEquipment(eq) { if (rig) { dress(eq, false); pose(rig, 0, false); } },
+    // debug (shield clearance check): the pose at loop time t with the arm poses snapped; the parts to compare
+    debugPose(t) { if (!rig) return null; rig.mixer.setTime(t); pose(rig, 0, true); rig.body.updateMatrixWorld(true);
+      return { frame: worn.shield ? rig.shieldFace : null, shield: rig.shieldFace, arm: rig.arms[0].shoulder }; },
     animate(t) { if (!rig) return; const dt = lastT === null ? 0 : Math.min(.1, Math.max(0, t - lastT)); lastT = t; pose(rig, dt, false); },
   };
 }

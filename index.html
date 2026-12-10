@@ -29,7 +29,6 @@
   #placename { position: fixed; left: 50%; top: 18%; transform: translate(-50%, 0); pointer-events: none; user-select: none; white-space: nowrap; text-align: center;
                font: 600 30px/1.2 Georgia, "Times New Roman", serif; letter-spacing: .06em; color: #F8F1DE; opacity: 0;
                text-shadow: 0 2px 3px rgba(30, 20, 10, .75), 0 0 18px rgba(30, 20, 10, .45); }
-  #placename small { display: block; font-size: 12px; letter-spacing: .32em; text-transform: uppercase; opacity: .8; margin-top: 4px; }
   #deathfade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; display: grid; place-items: center; }
   #deathfade[hidden] { display: none; }
   #deathfade span { font: 600 34px/1.2 Georgia, "Times New Roman", serif; letter-spacing: .08em; color: #C9B48C; }
@@ -44,9 +43,29 @@
   #menu hr { width: 100%; border: 0; border-top: 1px solid #E2D6BA; margin: 2px 0; }
   #menu .keys { font-size: 12px; opacity: .65; text-align: center; }
   /* debug panel (F3) */
-  #debug { position: fixed; right: 14px; top: 14px; padding: 8px 12px; background: rgba(20, 24, 18, .78); color: #DDE8C8; border-radius: 8px;
+  #debug { position: fixed; right: 14px; top: 224px; padding: 8px 12px; background: rgba(20, 24, 18, .78); color: #DDE8C8; border-radius: 8px;
            font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre; pointer-events: none; user-select: none; }
   #debug[hidden] { display: none; }
+  /* minimap (top right) and the full map (M): parchment frames like the windows */
+  #minimap { position: fixed; right: 14px; top: 14px; border-radius: 14px; overflow: hidden; cursor: pointer; user-select: none;
+             border: 3px solid #C9B58C; box-shadow: 0 0 0 1px #7A6440, 0 4px 14px rgba(40, 30, 16, .35), inset 0 0 18px rgba(90, 64, 30, .35); background: #EFE4C8; }
+  #minimap canvas { display: block; }
+  #minimap::after { content: ''; position: absolute; inset: 0; border-radius: 11px; box-shadow: inset 0 0 14px rgba(90, 64, 30, .45); pointer-events: none; }
+  #fullmap { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(30, 24, 14, .45); z-index: 15; }
+  #fullmap[hidden] { display: none; }
+  #fullmap .mapframe { position: relative; border-radius: 18px; overflow: hidden; border: 4px solid #C9B58C; cursor: grab; background: #EFE4C8;
+                       box-shadow: 0 0 0 1px #7A6440, 0 10px 40px rgba(20, 14, 6, .55); }
+  #fullmap .mapframe.dragging { cursor: grabbing; }
+  #fullmap canvas { display: block; touch-action: none; }
+  #fullmap .mapframe::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 40px rgba(90, 64, 30, .45); pointer-events: none; }
+  #fullmap .maptitle { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); pointer-events: none; color: #3E2B18;
+                       font: 30px "Old English Text MT", "Blackadder ITC", "Palatino Linotype", Georgia, serif; text-shadow: 0 0 6px #EFE4C8, 0 0 2px #EFE4C8; }
+  #fullmap .legend { position: absolute; left: 12px; bottom: 12px; padding: 8px 11px; border-radius: 10px; background: rgba(239, 228, 200, .9);
+                     border: 1px solid #B89F72; color: #3E2B18; font: 12px/1.6 "Palatino Linotype", Georgia, serif; pointer-events: none; }
+  #fullmap .legend div { display: flex; align-items: center; gap: 6px; }
+  #fullmap .legend i { display: inline-block; width: 15px; height: 10px; border-radius: 2px; border: 1px solid rgba(62, 43, 24, .55); }
+  #fullmap .legend i.fog { background-size: 60px; }
+  #fullmap .hint { position: absolute; right: 14px; bottom: 10px; color: #5A4530; font: italic 12px "Palatino Linotype", Georgia, serif; pointer-events: none; }
   /* skill gains: small lines at the bottom right */
   #skilllog { position: fixed; right: 16px; bottom: 64px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; pointer-events: none; user-select: none; }
   #skilllog div { padding: 2px 9px; border-radius: 6px; background: rgba(46, 58, 36, .55); color: #F4EEDC; font-size: 12px; font-variant-numeric: tabular-nums;
@@ -144,7 +163,7 @@
   <div><b>Left mouse</b> pick a target (ground: clear it / free swing)</div>
   <div><b>Wheel</b> zoom</div>
   <div><b>Esc</b> clear target / menu · <b>F5</b> / <b>F9</b> save / load · <b>F3</b> debug</div>
-  <div><b>C</b> / <b>I</b> character &amp; pack · <b>1</b> / <b>2</b> / <b>3</b> equip a dagger / sword / axe from the pack</div>
+  <div><b>C</b> / <b>I</b> character &amp; pack · <b>M</b> map · <b>1</b> / <b>2</b> / <b>3</b> equip a dagger / sword / axe from the pack</div>
   <div id="stats"></div>
   <div id="perf"></div>
 </div>
@@ -153,6 +172,11 @@
 <div id="deathfade" hidden><span></span></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="debug" hidden></div>
+<div id="minimap" title="Mapa (M)"></div>
+<div id="fullmap" hidden role="dialog" aria-label="Mapa">
+  <div class="mapframe"><canvas></canvas><div class="maptitle">Mapa kraje</div><div class="legend"></div>
+    <div class="hint">tažením posun · kolečkem přiblížení · M / Esc zavřít</div></div>
+</div>
 <div id="skilllog" aria-live="polite"></div>
 <button id="charbtn" title="Postava a batoh (C / I)">Postava</button>
 <div id="overweight" hidden title="Přetížení: rychlost −50 %">

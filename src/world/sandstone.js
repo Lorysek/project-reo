@@ -12,6 +12,7 @@ import { GN, blocked, cellCenter, forCircle, markBlocked, markOccupied, occupied
 import { SBLOCKS, minGround } from './rocks.js';
 
 export const TOWN_PLANTS = [];   // little pines & bushes growing on tower tops and ledges (planted with the vegetation)
+export const TOWN_LOBES = [];    // every tower's base ovals (the map draws their footprints); filled by buildRockTown
 /* Sandstone towers. Every tower (or every lobe of a massive one) has an OVAL footprint: an ellipse with aspect 1.3–2.2,
    a random orientation and a low-harmonic outline noise, kept through all stacked bedding layers; each layer varies a
    little in size, offset and rotation. Shapes: taper (top 40–70% of the base: needles, cones), column (slight bulges
@@ -122,7 +123,7 @@ export function buildRockTown(scene) {   // single towers, small clusters split 
       return lobesAll.every(O => lobeGap2(L, O) >= (attach && cur.towers.includes(O.tower) ? T.chasm[0] * .9 : T.groupGap)); });
     if (!ok) { if (attach && ++cur.fails > 25) cur = null; continue; }
     const tower = { x: lobes[0].x, z: lobes[0].z, h, shape, lobes }; lobes.forEach(L => L.tower = tower);
-    towers.push(tower); lobesAll.push(...lobes); if (hi >= 0) heights.splice(hi, 1); si++;
+    towers.push(tower); lobesAll.push(...lobes); TOWN_LOBES.push(...lobes); if (hi >= 0) heights.splice(hi, 1); si++;
     if (attach) { cur.towers.push(tower); tower.cluster = cur; }
     else { cur = { kind: shape === 'massive' ? 'massive' : 'cluster', towers: [tower], size: shape === 'massive' ? 1 : rand() < T.clusterChance ? 2 + (rand() < .35 ? 1 : 0) : 1, fails: 0 }; tower.cluster = cur; clusters.push(cur); }
   }

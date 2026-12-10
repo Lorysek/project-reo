@@ -6,23 +6,25 @@ import { defaultHero, gameState, starterInventory } from './gameState.js';
 import { makeEquipment, makeItem } from '../items/items.js';
 
 /* =====================================================================
-   SAVE FORMAT (version 5)
-   { format: 'bohemian-diorama-save', version: 5, savedAt: ISO time,
+   SAVE FORMAT (version 6)
+   { format: 'bohemian-diorama-save', version: 6, savedAt: ISO time,
      state: { seed, time, player: { x, y, z, rot, health, maxHealth, equipment: { head, chest, legs, weapon, shield },
                                     sex: 'male' | 'female', name, appearance: { hairColor, hairStyle, beard } },
               inventory: [cols × rows cells: { id, n } | null], skills: { dagger, sword, axe, blocking } (use counters),
               quests: {}, entities: { id: record } (changed world entities and every dynamic one: enemies, loot bags),
-              spawners: { id: { slots: [{ enemy, respawnAt }] } }, stats: { dummyHits, kills } } }
+              spawners: { id: { slots: [{ enemy, respawnAt }] } }, stats: { dummyHits, kills },
+              map: { cell, size, explored: base64 bitset of the explored map cells } } }
    Version history: 1 = first format; 2 = the player's equipped weapon, enemy records with enemyType, stats.kills;
    3 = items: equipment records instead of a weapon id, the pack, skill counters, loot bags; enemies no longer flee;
    4 = the hero's sex, name and appearance (older saves: the male hero Radim with the original look);
    5 = enemies belong to spawn points: dynamic enemy records (spawner, slot, wander, diedAt), gameState.spawners, enemy loot
-       bags with expiresAt (older saves: the old bandit records are dropped and every spawn point fills again).
+       bags with expiresAt (older saves: the old bandit records are dropped and every spawn point fills again);
+   6 = the explored part of the maps, gameState.map (older saves: nothing explored; the hero's surroundings reveal at once).
    Older versions are upgraded step by step through MIGRATIONS[v] (v → v + 1); a newer version,
    a different seed or a broken file is rejected with a reason and the running game is left untouched.
    ===================================================================== */
 export const SAVE_FORMAT = 'bohemian-diorama-save';
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 const OLD_WEAPONS = { dagger: 'sax', sword: 'sword', axe: 'axe' };   // version 2 weapon ids → item ids
 const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 1
   1: save => {
@@ -56,6 +58,11 @@ const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 
     for (const [id, r] of Object.entries(s.entities || {})) if (r && r.type === 'enemy') delete s.entities[id];
     delete s.spawners;
     save.version = 5; return save;
+  },
+  5: save => {   // the maps' exploration: nothing explored yet
+    const s = save.state || {};
+    s.map = { cell: CONFIG.map.explore.cell, size: CONFIG.world.size / CONFIG.map.explore.cell, explored: '' };
+    save.version = 6; return save;
   },
 };
 

@@ -76,7 +76,7 @@ export function createDebug({ scene, renderer, entities }, { profiler, resolutio
       `Health ${p.health} / ${p.maxHealth}  ·  path ${p.path.length} pts`,
       `Entities ${entities.count}  (${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')})`,
       'Grid: red blocked · green free',
-      'Shift + right mouse: teleport  ·  G: one of every item  ·  H: half resolution',
+      'Shift + right mouse: teleport  ·  G: one of every item  ·  H: half resolution  ·  K: shield clearance check  ·  R: reveal the whole map',
     ].join('\n');
   }
 

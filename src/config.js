@@ -133,6 +133,10 @@ export const CONFIG = {
   // high-detail hero portrait (character window and creation dialog only; hero/portrait.js, ui/portraitView.js)
   portrait: { pixelRatio: 2.5, maxPixels: 1.6e6, fov: 22, yaw: -.62, spin: .45, zoomSpeed: .0015, shadowSize: 1024,
               full: { y: .9, dist: 6.1 }, upper: { y: 1.42, dist: 2.6 },   // camera target height and distance: full body … upper body
+              // the guard (chest frame: x = the body's left, y up, z forward): right upper arm / forearm rotations, the weapon's
+              // direction from the fist, and the shield's offset from the left fist (x, y) and forward along its face (z);
+              // chosen so the right arm and the weapon keep ≥ debug.minShieldGap from the shield (K in debug mode checks it)
+              guard: { armR: [-.22, 0, -.32], foreR: [-1.3, 0, .12], weaponDir: [-.46, 1, .3], shield: [.24, .02, .15] },
               colors: { tunic: '#A8442E', trousers: '#5A4A3A', linen: '#E9E0CB', wraps: '#CDB88E', gambeson: '#CDBB8C', boots: '#3E2C1E', belt: '#4A3020',
                         leather: '#7A5233', leatherDark: '#553823', strap: '#4A3020', metal: '#C9CED4', iron: '#8E959C', brass: '#B8924A', mail: '#A9B0B8',
                         wood: '#8A6440', woodDark: '#5A3E28', skin: '#E8B58E', lips: '#B9706A', eyeWhite: '#E2D8C8', iris: '#5F7480', hair: '#6A4428' },
@@ -216,19 +220,39 @@ export const CONFIG = {
   // type 'village' | 'town'; entering the radius shows the name; after death the hero wakes at the nearest one's respawnPoint.
   // A new settlement needs only a new entry here.
   settlements: [
-    { id: 'radim', name: 'Ves Radim', type: 'village', center: [0, 0], radius: 32, respawnPoint: [3, 2] },
+    { id: 'radim', name: 'Radim', type: 'village', center: [0, 0], radius: 32, respawnPoint: [3, 2] },
   ],
   // death of the hero: the body falls, after fadeDelay s the screen fades to black (fadeTime) with the message, stays black
   // (holdTime), then the hero wakes at the nearest settlement with `health` × max health and the picture fades back (wakeFade)
   death: { fadeDelay: 1.0, fadeTime: 1.2, holdTime: 1.6, wakeFade: 1.2, health: .5, message: 'Padl jsi…' },
   placeName: { time: 3.2 },   // the settlement name on entering its radius (s on screen, fades included)
+  /* ---------- maps (map/, ui/minimap.js, ui/fullMap.js) ----------
+     The map image is painted once at startup from the world data (pxPerUnit pixels per world unit, world-aligned) and drawn
+     turned 45° like the isometric camera, so "up" on the screen is "up" on the map. Fixed constants (they never follow the camera
+     zoom or the window size), from the camera on the 1920 × 1080 reference viewport (CONFIG.view: height 36, orthographic,
+     35.26° down):
+     - minimap worldW × worldH = the ground visible at the maximum zoom-out (zoomMin 0.5): 36 × 16/9 / 0.5 = 128 across,
+       36 / 0.5 / sin 35.26° = 124.7 deep;
+     - explore.revealRadius = half the screen width at 6× zoomed out from the maximum zoom-in (zoomMax 2.4 / 6 = 0.4):
+       36 × 16/9 / 0.4 / 2 = 80. */
+  map: {
+    pxPerUnit: 4,
+    minimap: { worldW: 128, worldH: 124.7, size: 200, enemyRange: 20 },   // size = the width in CSS px (the height follows worldH / worldW)
+    full: { screen: .8, detailUnits: 36, zoomSpeed: .0016 },   // overlay share of the window; the most zoomed-in view shows detailUnits across its smaller side
+    explore: { cell: 2, revealRadius: 80, feather: 5, syncInterval: .5 },   // fog grid (world units per cell), reveal radius, soft edge (units), state sync (s)
+    hillshade: .6, tint: .1,   // hillshading strength; how far the colours lean toward the parchment
+    colors: { parchment: '#EFE4C8', parchmentDark: '#D9C9A2', ink: '#4A3520', water: '#6FB7C4', waterDeep: '#4E8FA6', ford: '#A9D8D0',
+              forest: '#4C7F36', pine: '#3D6638', sandstone: '#CDBB98', sandstoneEdge: '#8F7C5E', rock: '#8E949B', path: '#A8875C',
+              palisade: '#5A4532', building: '#9A6B3E', buildingEdge: '#4E3522', yard: '#B79E74', bridge: '#7A5636',
+              hero: '#C8321E', enemy: '#D9311E', loot: '#E3B23C', label: '#3E2B18' },
+  },
   // loot and bodies: each worn equipment piece of a dead enemy drops with equipmentChance (otherwise it is destroyed); its
   // body and its loot bag disappear corpseTime s after death, sinking for the last sinkTime s (bags the hero drops stay)
   loot: { equipmentChance: .1, corpseTime: 120, sinkTime: 1.5, sinkDepth: .7 },
   /* ---------- skills (use-based, asymptotic): value = 100 × (1 − (1 − r)^n), n = successful uses ----------
      Weapon skills count landed hits on enemies (on training dummies only while the skill is below dummyCap);
-     Blocking counts successful blocks. A rise of at least `announceStep` shows a small message. */
-  skills: { weaponRate: .0015, blockingRate: .006, dummyCap: 30, announceStep: .1, messageTime: 2.6,
+     Blocking counts successful blocks. A small message shows when a skill reaches a whole number ("Meče 6"). */
+  skills: { weaponRate: .0015, blockingRate: .006, dummyCap: 30, messageTime: 2.6,   // a message only when a skill reaches a whole number
             names: { dagger: 'Dýky', sword: 'Meče', axe: 'Sekery', blocking: 'Blokování' } },
   // items, pack and loot: pack grid (one item per cell), carry capacity (kg) with speed factors by load ratio; pickups are
   // refused above refuseAt × capacity; loot bags open within lootRange; a dropped item joins a bag within bagMerge
@@ -247,7 +271,8 @@ export const CONFIG = {
   // save / load: localStorage key, autosave period (s), on-screen message time (s), export file name prefix
   save: { storageKey: 'bohemian-diorama.save', autosaveInterval: 60, messageTime: 2.2, exportName: 'bohemian-diorama-save' },
   // debug mode (F3): walk-grid overlay colours and opacity, hero path line colour, panel refresh (s)
-  debug: { blockedColor: '#E0463A', freeColor: '#5BD16A', overlayOpacity: .32, overlayLift: .07, pathColor: '#FFE14D', refresh: .25,
+  debug: { minShieldGap: .1,   // K in debug mode: the shield clearance check passes when nothing comes closer to the shield than this
+           blockedColor: '#E0463A', freeColor: '#5BD16A', overlayOpacity: .32, overlayLift: .07, pathColor: '#FFE14D', refresh: .25,
            halfResScale: .5 },   // H in debug mode: render at this fraction of the resolution (CPU / GPU bottleneck test)
   light: { elevationDeg: 45, azimuthDeg: 200, sunIntensity: 2.3, hemiIntensity: 1.9, shadowSize: 36, shadowMapSize: 2048 },
   fog: { near: 0, far: 130 },   // measured beyond the camera follow distance

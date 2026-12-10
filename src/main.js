@@ -46,6 +46,11 @@ import { createMessages, createSkillLog } from './ui/messages.js';
 import { createPlaceName } from './ui/placeName.js';
 import { createDeathScreen } from './ui/deathScreen.js';
 import { createCharWindow } from './ui/charWindow.js';
+import { buildMapImage } from './map/mapImage.js';
+import { createMapRenderer } from './map/mapView.js';
+import { loadExploration, revealAll, revealAround, syncExploration } from './map/exploration.js';
+import { createMinimap } from './ui/minimap.js';
+import { createFullMap } from './ui/fullMap.js';
 import { setupMenu } from './ui/menu.js';
 import { createDebug } from './debug/debug.js';
 import { createProfiler, pBegin, pEnd, tagSystem } from './debug/profiler.js';
@@ -89,6 +94,8 @@ entities.add(player); player.applyAppearance();   // the hero's sex and looks (r
 dummySpawns.forEach((d, i) => entities.add(new Dummy('dummy-' + i, d)));   // world entities: ids follow the config order
 const spawners = createSpawners(ctx); spawners.sync();                      // spawn points (CONFIG.spawners): the bandit camp at the forest edge
 
+await step('Drawing the map…'); const mapRenderer = createMapRenderer(buildMapImage());   // the map image, painted once from the world data
+
 // UI, save system, debug mode. Loading a save replaces gameState; entities re-bind to it and the camera snaps to the hero.
 const focus = new THREE.Vector3();
 const snapCamera = () => { focus.set(player.x, player.y, player.z); updateCamera(rig, 0, focus, true); marker.material.opacity = 0; };
@@ -97,14 +104,17 @@ const notify = createMessages(), skillGain = createSkillLog(), placeName = creat
 const dropToGround = inst => { const a = player.rot + Math.PI; dropIntoBag(scene, entities, player.x + Math.sin(a) * .5, player.z + Math.cos(a) * .5, [inst]); };
 const inventory = createInventory({ entities, notify, dropToGround });
 const itemArt = createItemRenderer();   // item icons (rendered once now); its renderer then draws the hero portrait
-const portrait = createPortraitView(itemArt, createPortraitModel(createHeroTextures()));   // high-detail hero: character window + creation
-const charWin = createCharWindow({ player, inventory, icons: itemArt.icons, preview: portrait, onToggle: open => { entities.aiPaused = open; } });   // enemy AI pauses while it is open
+const portraitModel = createPortraitModel(createHeroTextures()), portrait = createPortraitView(itemArt, portraitModel);   // high-detail hero: character window + creation
+const charWin = createCharWindow({ player, inventory, icons: itemArt.icons, preview: portrait, onToggle: () => updateAiPause() });   // enemy AI pauses while it is open
+const fullMap = createFullMap(mapRenderer, { player, entities, onToggle: () => updateAiPause() });   // M: the full map (the AI pauses too)
+const minimap = createMinimap(mapRenderer, { player, entities, onClick: () => toggleMap() });
+function updateAiPause() { entities.aiPaused = charWin.isOpen || fullMap.isOpen; }
 let creation = null;   // the character creation dialog (below); nothing is saved while it is open
-const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creation?.isOpen, onStateApplied: () => { spawners.sync(); entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = null; deathScreen.reset(); inventory.events.emit('changed'); } });
+const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creation?.isOpen, beforeSave: () => syncExploration(0, true), onStateApplied: () => { loadExploration(); revealAround(player.x, player.z); spawners.sync(); entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = null; deathScreen.reset(); inventory.events.emit('changed'); } });
 const profiler = createProfiler(renderer, scene);   // debug mode: CPU / GPU time per system (measures only)
 const resolution = createDynamicResolution(renderer, profiler);   // ~85% resolution only while frames run over budget
 creation = createCreation({ view: portrait, onStart: hero => saves.newGame(hero) });   // new game: choose sex, name and looks first
-const menu = setupMenu(saves, () => { charWin.close(); creation.open({ cancellable: true }); }), debug = createDebug(ctx, { profiler, resolution }), fx = tagSystem(scene, 'combat', () => createCombatFx(ctx));
+const menu = setupMenu(saves, () => { charWin.close(); fullMap.close(); creation.open({ cancellable: true }); }), debug = createDebug(ctx, { profiler, resolution }), fx = tagSystem(scene, 'combat', () => createCombatFx(ctx));
 const paused = () => menu.isOpen || creation.isOpen;
 // loot bags: a left click opens one within reach, or walks to it and opens it on arrival
 let pendingLoot = null;
@@ -115,16 +125,26 @@ const updateInput = setupInput(ctx, pickTargets, { isPaused: paused, canTeleport
 inventory.events.on('lootChanged', bag => { if (bag.empty) entities.remove(bag); });   // an emptied bag disappears
 const quickEquip = cls => { if (inventory.quickEquip(cls)) notify(`${player.weapon.name}: švih ${player.weapon.swingTime} s · dosah ${player.weapon.reach}`); };
 const giveAll = () => { for (const id of Object.keys(ITEMS)) inventory.addToPack(makeItem(id, ITEMS[id].stackable ? 10 : 1)); notify('Debug: one of every item added to the pack'); };
-const toggleChar = () => { if (!menu.isOpen && !creation.isOpen) charWin.toggle(); };
+const clearanceCheck = async () => {   // debug: the shield clearance check (debug/clearance.js), report in the console
+  const { runClearanceCheck } = await import('./debug/clearance.js');
+  const r = runClearanceCheck({ portraitModel, hero: player.hero, equipment: gameState.player.equipment });
+  console.table(r.rows); notify(`Shield clearance: ${r.ok ? 'OK' : 'FAIL'} · min gap ${r.minGap.toFixed(3)} (${r.rows.length} checks, see console)`, r.ok ? 'ok' : 'error');
+  return r;
+};
+const toggleChar = () => { if (!menu.isOpen && !creation.isOpen) { fullMap.close(); charWin.toggle(); } };
+function toggleMap() { if (!menu.isOpen && !creation.isOpen) { charWin.close(); fullMap.toggle(); } }
+const debugReveal = () => { if (debug.enabled) { revealAll(); notify('Debug: the whole map revealed'); } };
 setupHotkeys({ F5: () => { if (!creation.isOpen) saves.save(); }, F9: () => { if (!creation.isOpen) saves.load(); }, F3: () => debug.toggle(),
-  Escape: () => { if (creation.isOpen) { if (creation.cancellable) creation.close(); } else if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
-  c: toggleChar, C: toggleChar, i: toggleChar, I: toggleChar,
+  Escape: () => { if (creation.isOpen) { if (creation.cancellable) creation.close(); } else if (fullMap.isOpen) fullMap.close(); else if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
+  c: toggleChar, C: toggleChar, i: toggleChar, I: toggleChar, m: toggleMap, M: toggleMap,
   g: () => { if (debug.enabled) giveAll(); }, G: () => { if (debug.enabled) giveAll(); },
   h: () => debug.toggleHalfRes(), H: () => debug.toggleHalfRes(),   // debug mode: half resolution (CPU / GPU test)
+  k: () => { if (debug.enabled) clearanceCheck(); }, K: () => { if (debug.enabled) clearanceCheck(); },   // debug mode: shield clearance check
+  r: debugReveal, R: debugReveal,   // debug mode: reveal the whole map
   ...Object.fromEntries(CONFIG.combat.quickEquipKeys.map((cls, i) => [String(i + 1), () => quickEquip(cls)])) });   // 1 / 2 / 3: equip a dagger / sword / axe from the pack
 combatEvents.on('death', ({ entity, killer }) => {
   if (entity === player) {   // the death screen fades in (ui/deathScreen.js); every enemy forgets the hero
-    charWin.close(); pendingLoot = null;
+    charWin.close(); fullMap.close(); pendingLoot = null;
     for (const e of entities.byType('enemy')) if (e.combat.target === player) e.loseTarget();
   } else if (entity.type === 'enemy') {
     if (killer === player) gameState.stats.kills++;
@@ -135,10 +155,10 @@ combatEvents.on('death', ({ entity, killer }) => {
 combatEvents.on('skill', skillGain);
 combatEvents.on('respawn', ({ entity }) => { if (entity === player) { entities.syncMeshes(); snapCamera(); } });   // woke up at the nearest settlement
 entities.syncMeshes(); snapCamera();
-resetSkillMessages(); if (!saves.loadOnStart()) creation.open();   // no save: create the hero before the world shows
+loadExploration(); resetSkillMessages(); if (!saves.loadOnStart()) creation.open();   // no save: create the hero before the world shows
 loading.remove();
 Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
-  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, creation, portrait, profiler, resolution, spawners } });   // console debugging & smoke checks
+  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, creation, portrait, portraitModel, profiler, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);
 const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
@@ -164,6 +184,8 @@ renderer.setAnimationLoop(() => {
   if (pendingLoot && (!pendingLoot.manager || !player.alive)) pendingLoot = null;
   if (pendingLoot && inLootRange(pendingLoot)) { charWin.openLoot(pendingLoot); pendingLoot = null; }
   else if (pendingLoot && !player.path.length) pendingLoot = null;   // stopped short of it (blocked)
+  revealAround(player.x, player.z); syncExploration(dt);   // fog of war on the maps (only re-checked after moving)
+  minimap.update(dt); fullMap.update(dt);
   saves.update(dt);
   debug.update(dt);
   statsEl.textContent = `Health ${Math.ceil(player.health)} / ${player.maxHealth} · ${player.weapon.name} · Kills ${gameState.stats.kills} · Dummy hits ${gameState.stats.dummyHits}`;
