@@ -2,7 +2,9 @@
 // appearance: the low-poly model is rebuilt from them when they change, see applyAppearance);
 // skills (gameState.skills) and the pack (gameState.inventory) belong to the hero too. The path, swing timer, combat
 // target and animation are transient and reset on load.
-// Death: the hero falls, and after CONFIG.player.respawnTime stands up again at the start with full health.
+// Death (CONFIG.death): the hero falls, the screen fades to black (ui/deathScreen.js), and the hero wakes up at the
+// respawn point of the settlement nearest to the place of death with `death.health` × max health, keeping the equipment
+// and the pack. Enemies drop the hero as their target (entities/Enemy.js).
 import { CONFIG } from '../config.js';
 import { Fighter } from './Fighter.js';
 import { updateHeroMovement } from '../hero/movement.js';
@@ -11,6 +13,9 @@ import { combatEvents } from '../utils/events.js';
 import { makeEquipment } from '../items/items.js';
 import { defaultHero } from '../state/gameState.js';
 import { heroSkill } from '../combat/skills.js';
+import { nearestSettlement } from '../world/settlements.js';
+
+const wakeAfter = () => { const D = CONFIG.death; return D.fadeDelay + D.fadeTime + D.holdTime; };
 
 export class Player extends Fighter {
   constructor(scene) {
@@ -34,14 +39,15 @@ export class Player extends Fighter {
   update(dt, t) {
     if (this.alive) updateHeroMovement(this, dt);   // walking, wading, turning (slowed while swinging and by the load)
     this.updateFighter(dt, t);
-    if (!this.alive && this.deadT >= CONFIG.player.respawnTime) this.respawn();
+    if (!this.alive && this.deadT >= wakeAfter()) this.respawn();
   }
 
+  // Wake up at the settlement nearest to where the hero fell (the start point if there is none), wounded.
   respawn() {
-    const s = this.spawn;
-    this.state.dead = false; this.state.health = this.state.maxHealth;
-    this.teleport(s.x, s.z, s.rot);
-    combatEvents.emit('respawn', { entity: this });
+    const s = nearestSettlement(this.x, this.z), p = s ? s.respawn : this.spawn;
+    this.state.dead = false; this.state.health = Math.max(1, Math.round(this.state.maxHealth * CONFIG.death.health));
+    this.teleport(p.x, p.z, this.spawn.rot);
+    combatEvents.emit('respawn', { entity: this, settlement: s });
   }
 
   // Jump straight to a point (debug teleport, respawn): no path, standing on the ground.

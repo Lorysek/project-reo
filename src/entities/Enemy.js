@@ -1,8 +1,11 @@
 // Enemy: a fighter driven by an enemy type from CONFIG.enemyTypes (stats, skills, loadouts, speeds, AI ranges, look).
 // It follows the same swing-timer rules as the hero: it recharges only within rechargeRange × reach of its target, its
 // held swing strikes the moment the target is in reach, and it strikes while moving. It fights until it dies or loses the target by distance (no fleeing).
-// State machine: idle / patrol / chase / attack / dead. Saved: position, health, AI state, home, equipment.
+// State machine: idle / patrol / chase / attack / dead. Enemies are spawned by spawn points (entities/spawners.js) as dynamic
+// entities. Saved: position, health, AI state, home, wander radius, spawner and slot, equipment, time of death (diedAt,
+// game time). A body sinks into the ground and is removed CONFIG.loot.corpseTime s after death.
 import { CONFIG } from '../config.js';
+import { gameState } from '../state/gameState.js';
 import { Fighter } from './Fighter.js';
 import { groundY } from '../nav/ground.js';
 import { cellCenter, cellOf, nearestFree } from '../nav/grid.js';
@@ -16,11 +19,11 @@ export const ENEMY_STATES = ['idle', 'patrol', 'chase', 'attack', 'dead'];
 const rnd = (a, b) => a + Math.random() * (b - a);   // AI choices are runtime randomness, never the world stream
 
 export class Enemy extends Fighter {
-  // member: index in its group, picks the loadout (loadouts[member % n])
-  constructor(scene, id, { x = 0, z = 0, rot = 0, enemyType = 'bandit', member = 0 } = {}) {
+  // member: index in its spawner, picks the loadout (loadouts[member % n]); wander: patrol radius round home (from the spawner)
+  constructor(scene, id, { x = 0, z = 0, rot = 0, enemyType = 'bandit', member = 0, wander = 6, spawner = null, slot = 0 } = {}) {
     const T = CONFIG.enemyTypes[enemyType] || Object.values(CONFIG.enemyTypes)[0];
     const loadout = T.loadouts?.length ? T.loadouts[member % T.loadouts.length] : {};
-    super(scene, 'enemy', id, { x, y: groundY(x, z), z, rot, enemyType, ai: 'idle', homeX: x, homeZ: z, equipment: makeEquipment(loadout) }, { ...T, team: 'enemies' });
+    super(scene, 'enemy', id, { x, y: groundY(x, z), z, rot, enemyType, ai: 'idle', homeX: x, homeZ: z, wander, spawner, slot, diedAt: null, equipment: makeEquipment(loadout) }, { ...T, team: 'enemies' });
     this.def = T;
     this.resetAI();
   }
@@ -44,7 +47,7 @@ export class Enemy extends Fighter {
       update() { if (this.wantsFight()) return this.setAI('chase'); if (this.stateTime > this.idleFor) this.setAI('patrol'); return 0; },
     },
     patrol: {   // wander to a point near home (also the way back home after a chase)
-      enter() { const a = rnd(0, Math.PI * 2), r = rnd(0, this.def.patrolRadius); this.goal = this.freePoint(this.state.homeX + Math.cos(a) * r, this.state.homeZ + Math.sin(a) * r); },
+      enter() { const a = rnd(0, Math.PI * 2), r = rnd(0, this.state.wander ?? 6); this.goal = this.freePoint(this.state.homeX + Math.cos(a) * r, this.state.homeZ + Math.sin(a) * r); },
       update(dt) { if (this.wantsFight()) return this.setAI('chase'); return this.moveToward(this.goal, this.def.walkSpeed, dt) ? (this.setAI('idle'), 0) : 0; },
     },
     chase: {   // run at the target; the held swing fires on its own as soon as it is in reach
@@ -72,6 +75,7 @@ export class Enemy extends Fighter {
 
   update(dt, t) {
     if (!this.alive && this.state.ai !== 'dead') this.setAI('dead');
+    if (!this.alive && this.updateCorpse()) return;
     if (this.alive && this.manager?.aiPaused) {   // the character window is open: hold still, keep breathing
       this.speed = 0; animateCharacter(this, dt, t, null); return;
     }
@@ -84,7 +88,21 @@ export class Enemy extends Fighter {
     this.updateFighter(dt, t);
   }
 
-  die() { super.die(); this.setAI('dead'); }
+  die() { super.die(); this.state.diedAt = gameState.time; this.setAI('dead'); }
+
+  // The body sinks and fades for the last sinkTime s, then the entity is removed (corpseTime s after death). → removed?
+  updateCorpse() {
+    const L = CONFIG.loot, age = gameState.time - (this.state.diedAt ?? gameState.time);
+    if (age >= L.corpseTime) { this.manager?.remove(this); return true; }
+    this.setVanish(Math.max(0, (age - (L.corpseTime - L.sinkTime)) / L.sinkTime));
+    return false;
+  }
+
+  // The target died or is gone (the hero fell): forget it and walk back home.
+  loseTarget() {
+    this.combat.target = null;
+    if (this.state.ai === 'chase' || this.state.ai === 'attack') this.setAI('patrol');
+  }
   canRegen() { const a = this.state.ai; return a === 'idle' || a === 'patrol'; }
 
   /* ---------- helpers for the states ---------- */

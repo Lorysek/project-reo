@@ -1,6 +1,7 @@
 // Fighter: an entity with a character model, worn equipment and a swing timer (the Player and every Enemy).
 // Saved: position, rotation, health, dead, equipment { head, chest, legs, weapon, shield } (item instances).
-// Transient: swing timer, walk cycle, knockback, hit flash, shield raise, weapon raise (the visible wind-up).
+// Transient: swing timer, walk cycle, knockback, hit flash, shield raise, weapon raise (the visible wind-up), the fight-stance
+// blend, and the sinking / fading of a body about to disappear (setVanish).
 import { CONFIG } from '../config.js';
 import { Entity } from './Entity.js';
 import { animateCharacter, buildCharacterModel, setEquipmentModel, setFlash, setSilhouette } from '../hero/model.js';
@@ -11,7 +12,7 @@ import { groundY } from '../nav/ground.js';
 import { cellOf, isFree } from '../nav/grid.js';
 
 export class Fighter extends Entity {
-  // stats = { maxHealth, defense, regen, regenDelay, radius, look, team, damageScale? }; state.equipment = item instances by slot
+  // stats = { maxHealth, regen, regenDelay, radius, look, team, damageScale? }; state.equipment = item instances by slot
   constructor(scene, type, id, state, stats) {
     super(type, id, { health: stats.maxHealth, maxHealth: stats.maxHealth, equipment: makeEquipment(), ...state });
     this.stats = stats; this.team = stats.team; this.hittable = true; this.radius = stats.radius ?? .4;
@@ -23,7 +24,8 @@ export class Fighter extends Entity {
   }
 
   resetFighter() {
-    Object.assign(this, { speed: 0, phase: 0, flash: 0, knock: null, sinceHurt: 99, deadT: this.state.dead ? 99 : 0, aimYaw: 0, blockT: 0, raise: 0 });
+    Object.assign(this, { speed: 0, phase: 0, flash: 0, knock: null, sinceHurt: 99, deadT: this.state.dead ? 99 : 0, aimYaw: 0, blockT: 0, raise: 0, guard: 0 });
+    this.setVanish(0);
     Object.assign(this.combat, createCombat(this.weaponId));
   }
 
@@ -40,7 +42,6 @@ export class Fighter extends Entity {
   get equipment() { return this.state.equipment; }
   get weaponId() { return this.state.equipment?.weapon?.id ?? null; }
   get weapon() { return getWeapon(this.weaponId); }
-  get defense() { return this.stats.defense ?? 0; }   // subtracted from an attacker's hit chance
   skill() { return 0; }                                // 0–100 by skill key (weapon class or 'blocking')
 
   // After the equipment record changed: weapon timer, weapon mesh and worn armour follow it.
@@ -105,8 +106,20 @@ export class Fighter extends Entity {
     }
   }
 
+  dispose() {   // removed for good (a despawned body): free the merged geometries and this character's materials
+    super.dispose();
+    this.mesh?.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
+    for (const m of Object.values(this.parts.mats)) m.dispose(); this.parts.sil?.dispose();
+  }
+
+  // A body about to disappear: k = 0 (normal) … 1 (sunk sinkDepth into the ground and faded out).
+  setVanish(k) {
+    if (k === this.vanish) return; this.vanish = k;
+    const m = this.parts.mats.merged; m.transparent = k > 0; m.opacity = 1 - k; m.depthWrite = k < .5; m.needsUpdate = true;
+  }
+
   syncMesh() {
-    this.mesh.position.set(this.state.x, this.state.y, this.state.z);
+    this.mesh.position.set(this.state.x, this.state.y - (this.vanish || 0) * CONFIG.loot.sinkDepth, this.state.z);
     this.mesh.rotation.y = this.state.rot; this.mesh.visible = true;   // the dead stay as bodies
     setSilhouette(this.parts, this.alive);
   }

@@ -28,7 +28,7 @@ import { EntityManager } from './entities/EntityManager.js';
 import { Player } from './entities/Player.js';
 import { Dummy } from './entities/Dummy.js';
 import { registerEntityTypes } from './entities/types.js';
-import { spawnEncounters } from './entities/spawns.js';
+import { createSpawners } from './entities/spawners.js';
 import { dropIntoBag, rollEnemyLoot } from './entities/LootBag.js';
 import { createCombatFx } from './combat/fx.js';
 import { resetSkillMessages } from './combat/skills.js';
@@ -43,6 +43,8 @@ import { createPortraitModel } from './hero/portrait.js';
 import { createPortraitView } from './ui/portraitView.js';
 import { createCreation } from './ui/creation.js';
 import { createMessages, createSkillLog } from './ui/messages.js';
+import { createPlaceName } from './ui/placeName.js';
+import { createDeathScreen } from './ui/deathScreen.js';
 import { createCharWindow } from './ui/charWindow.js';
 import { setupMenu } from './ui/menu.js';
 import { createDebug } from './debug/debug.js';
@@ -85,12 +87,12 @@ const pickTargets = [...terrainChunks, ...rockChunks, bridgeMesh, fordMesh];
 { const s = nearestFree(cellOf(VX + VIL.heroStart[0]), cellOf(VZ + VIL.heroStart[1])); player.teleport(cellCenter(s[0]), cellCenter(s[1]), Math.PI / 4); player.setSpawn(); }
 entities.add(player); player.applyAppearance();   // the hero's sex and looks (rebuilt again when a save is loaded)
 dummySpawns.forEach((d, i) => entities.add(new Dummy('dummy-' + i, d)));   // world entities: ids follow the config order
-spawnEncounters(scene, entities);                                           // bandits at the forest edge (CONFIG.encounters)
+const spawners = createSpawners(ctx); spawners.sync();                      // spawn points (CONFIG.spawners): the bandit camp at the forest edge
 
 // UI, save system, debug mode. Loading a save replaces gameState; entities re-bind to it and the camera snaps to the hero.
 const focus = new THREE.Vector3();
 const snapCamera = () => { focus.set(player.x, player.y, player.z); updateCamera(rig, 0, focus, true); marker.material.opacity = 0; };
-const notify = createMessages(), skillGain = createSkillLog();
+const notify = createMessages(), skillGain = createSkillLog(), placeName = createPlaceName(), deathScreen = createDeathScreen(player);
 // items: the pack and equipment (items/inventory.js); a thrown-away item lands in a bag just behind the hero
 const dropToGround = inst => { const a = player.rot + Math.PI; dropIntoBag(scene, entities, player.x + Math.sin(a) * .5, player.z + Math.cos(a) * .5, [inst]); };
 const inventory = createInventory({ entities, notify, dropToGround });
@@ -98,7 +100,7 @@ const itemArt = createItemRenderer();   // item icons (rendered once now); its r
 const portrait = createPortraitView(itemArt, createPortraitModel(createHeroTextures()));   // high-detail hero: character window + creation
 const charWin = createCharWindow({ player, inventory, icons: itemArt.icons, preview: portrait, onToggle: open => { entities.aiPaused = open; } });   // enemy AI pauses while it is open
 let creation = null;   // the character creation dialog (below); nothing is saved while it is open
-const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creation?.isOpen, onStateApplied: () => { entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = null; inventory.events.emit('changed'); } });
+const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creation?.isOpen, onStateApplied: () => { spawners.sync(); entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = null; deathScreen.reset(); inventory.events.emit('changed'); } });
 const profiler = createProfiler(renderer, scene);   // debug mode: CPU / GPU time per system (measures only)
 const resolution = createDynamicResolution(renderer, profiler);   // ~85% resolution only while frames run over budget
 creation = createCreation({ view: portrait, onStart: hero => saves.newGame(hero) });   // new game: choose sex, name and looks first
@@ -121,20 +123,22 @@ setupHotkeys({ F5: () => { if (!creation.isOpen) saves.save(); }, F9: () => { if
   h: () => debug.toggleHalfRes(), H: () => debug.toggleHalfRes(),   // debug mode: half resolution (CPU / GPU test)
   ...Object.fromEntries(CONFIG.combat.quickEquipKeys.map((cls, i) => [String(i + 1), () => quickEquip(cls)])) });   // 1 / 2 / 3: equip a dagger / sword / axe from the pack
 combatEvents.on('death', ({ entity, killer }) => {
-  if (entity === player) notify('You have fallen…', 'error');
-  else if (entity.type === 'enemy') {
+  if (entity === player) {   // the death screen fades in (ui/deathScreen.js); every enemy forgets the hero
+    charWin.close(); pendingLoot = null;
+    for (const e of entities.byType('enemy')) if (e.combat.target === player) e.loseTarget();
+  } else if (entity.type === 'enemy') {
     if (killer === player) gameState.stats.kills++;
-    const items = rollEnemyLoot(entity), a = Math.random() * Math.PI * 2;   // a loot bag beside the body
-    if (items.length) dropIntoBag(scene, entities, entity.x + Math.cos(a) * .7, entity.z + Math.sin(a) * .7, items);
+    const items = rollEnemyLoot(entity), a = Math.random() * Math.PI * 2;   // a loot bag beside the body, gone with it
+    if (items.length) dropIntoBag(scene, entities, entity.x + Math.cos(a) * .7, entity.z + Math.sin(a) * .7, items, { expiresAt: entity.state.diedAt + CONFIG.loot.corpseTime });
   }
 });
 combatEvents.on('skill', skillGain);
-combatEvents.on('respawn', ({ entity }) => { if (entity === player) { entities.syncMeshes(); snapCamera(); notify('You rise again'); } });
+combatEvents.on('respawn', ({ entity }) => { if (entity === player) { entities.syncMeshes(); snapCamera(); } });   // woke up at the nearest settlement
 entities.syncMeshes(); snapCamera();
 resetSkillMessages(); if (!saves.loadOnStart()) creation.open();   // no save: create the hero before the world shows
 loading.remove();
 Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
-  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, creation, portrait, profiler, resolution } });   // console debugging & smoke checks
+  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, creation, portrait, profiler, resolution, spawners } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);
 const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
@@ -142,7 +146,7 @@ renderer.setAnimationLoop(() => {
   profiler.frameStart();   // debug mode only: per-system timing (pBegin / pEnd do nothing while it is off)
   timer.update(); const dt = Math.min(Math.max(timer.getDelta(), 0), .1), t = timer.getElapsed();
   waveTime.value = t;
-  if (!paused()) { gameState.time += dt; pBegin('input'); updateInput(); pEnd(); pBegin('entities'); entities.update(dt, t); pEnd(); }
+  if (!paused()) { gameState.time += dt; pBegin('input'); updateInput(); pEnd(); pBegin('entities'); entities.update(dt, t); spawners.update(); pEnd(); placeName.update(player, dt); }
   pBegin('entities'); entities.syncMeshes(); pEnd(); pBegin('combat'); updateEffects(paused() ? 0 : dt); pEnd();
   pBegin('clouds'); updateSkyLife(dt, t, focus); pEnd(); pBegin('water'); updateFord(dt, t); pEnd();
   pBegin('village');
@@ -156,7 +160,7 @@ renderer.setAnimationLoop(() => {
   pBegin('combat'); fx.update(dt); pEnd();   // fx adds the shake after the camera is placed
   profiler.renderBegin(); resolution.renderBegin(); renderer.render(scene, camera); resolution.renderEnd(); profiler.renderEnd();
   pBegin('ui');
-  charWin.update(dt, t); creation.update(dt, t);
+  charWin.update(dt, t); creation.update(dt, t); deathScreen.update(paused() ? 0 : dt);
   if (pendingLoot && (!pendingLoot.manager || !player.alive)) pendingLoot = null;
   if (pendingLoot && inLootRange(pendingLoot)) { charWin.openLoot(pendingLoot); pendingLoot = null; }
   else if (pendingLoot && !player.path.length) pendingLoot = null;   // stopped short of it (blocked)

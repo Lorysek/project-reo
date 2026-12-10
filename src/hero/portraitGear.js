@@ -1,8 +1,8 @@
 // High-detail equipment for the hero portrait, keyed by the item's `model` (the same ids as items/models.js, so the
 // portrait and the in-world model always show the same gear). Armour shells are built from the body's own torso rings
 // (offset outward), so every piece fits both the male and the female body without separate data.
-// Frames: weapons in the fist's grip frame (local −y from the grip to the tip, −z the edge), the shield on the left
-// forearm, head gear in the head frame, chest armour on the chest / pelvis / arm frames, leg armour on the shins.
+// Frames: weapons in the fist's grip frame (local −y from the grip to the tip or axe head, −z the edge), the shield on the left
+// forearm (oriented by the pose), head gear in the head frame, chest armour on the chest / pelvis / arm frames, leg armour on the shins.
 import * as THREE from 'three';
 import { adiff, bump, planarUV, ringBody, spindle, tube } from './portraitGeo.js';
 import { ringAt, ringsOf, skirtRings } from './portrait.js';
@@ -183,9 +183,9 @@ const GEAR = {
     mesh(h, nasal, M.iron, [0, 0, .112 * k], [-.2, 0, 0]);
   },
 
-  /* shield: strapped to the left forearm, the face outward */
+  /* shield: strapped to the left forearm; the pose (hero/portrait.js) turns its face forward in front of the left side */
   roundShield(R, [g]) {
-    const { M, mesh } = R, Rr = .38, sh = R.group(g, [.064, -.15, .0], [0, 0, -Math.PI / 2]);
+    const { M, mesh } = R, Rr = .38, sh = R.shieldFace = R.group(g, [.064, -.15, .0], [0, 0, -Math.PI / 2]);
     const prof = [[0, .03], [.06, .028], [.16, .022], [.27, .012], [.36, .003], [Rr, 0]].map(([r, h]) => new THREE.Vector2(r + .0001, h));
     const face = planarUV(new THREE.LatheGeometry(prof, 64), Rr, ['x', 'z']);
     const faceMat = M.shieldFace.clone(); faceMat.side = THREE.DoubleSide;
@@ -222,10 +222,11 @@ const GEAR = {
   axe(R, [g]) { axeHead(R, g, .82, .3, [[.02, .28], [.06, .275], [.12, .29], [.16, .31], [.172, .23], [.16, .15], [.11, .17], [.06, .195], [.02, .205]]); },
   beardedAxe(R, [g]) { axeHead(R, g, .98, .32, [[.02, .315], [.06, .325], [.14, .345], [.178, .33], [.185, .22], [.168, .08], [.145, .055], [.125, .1], [.085, .17], [.045, .205], [.02, .215]]); },
 };
-// held below the head (head up and forward of the forearm, the haft slanting down behind the leg); the blade profile [x out, y up] is extruded and
-// bevelled toward the edge (−z), the beard of the bearded axe hanging toward the hand
+// held head up (toward the grip frame's −y, like a blade) with the fist low on the haft, gripLow above its end; the blade
+// profile [x out, y up] is extruded and bevelled toward the edge (−z), the beard of the bearded axe hanging toward the hand
+const gripLow = .24;
 function axeHead(R, gr, L, top, profile) {
-  const { M, mesh } = R, y1 = top - L, g = R.group(gr, [0, 0, 0], [.45, Math.PI, 0]);   // tilted forward, past the forearm; edge forward
+  const { M, mesh } = R, y1 = top - L, g = R.group(gr, [0, y1 + gripLow, 0], [0, 0, Math.PI]);   // flipped: head toward −y, edge stays −z
   mesh(g, ringBody([{ y: top, rx: .013, rz: .017 }, { y: top - L * .4, rx: .0135, rz: .017 }, { y: y1 + .04, rx: .014, rz: .018 }, { y: y1, rx: .015, rz: .019 }], { seg: 16, capStart: true, capEnd: true }), M.wood);
   const hi = Math.max(...profile.map(p => p[1])), lo = profile[profile.length - 1][1];
   mesh(g, ringBody([{ y: Math.min(top + .006, hi), rx: .018, rz: .025, cz: -.003 }, { y: lo - .012, rx: .018, rz: .025, cz: -.003 }], { seg: 20, capStart: true, capEnd: true }), M.iron);

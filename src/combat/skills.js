@@ -13,7 +13,10 @@ export const heroSkill = key => key && SKILL_KEYS.includes(key) ? skillValue(gam
 
 // Effects of a weapon skill (linear in the skill value).
 export const damageMultiplier = skill => 1 + skill * CONFIG.combat.damagePerSkill;
-export const hitBonus = skill => skill * CONFIG.combat.hitPerSkill;
+// Hit chance: baseHit at skill 0, rising linearly to 100 % at fullHitSkill and staying there (the same for every weapon class).
+export const hitChanceAt = skill => {
+  const C = CONFIG.combat; return Math.min(1, C.baseHit + (1 - C.baseHit) * Math.max(0, skill || 0) / C.fullHitSkill);
+};
 
 // The last value shown in a message, per skill (transient: reset to the current values after a load).
 const round1 = v => Math.round(v * 10) / 10;

@@ -6,7 +6,7 @@
    { id, name, type: 'weapon' | 'shield' | 'armor' | 'misc', slot: 'weapon' | 'shield' | 'head' | 'chest' | 'legs' | null,
      weight (kg, per piece), stackable, model, stats }
    - weapon stats: weaponClass ('dagger' | 'sword' | 'axe', the skill it trains and uses), damage [min, max], swingTime (s),
-     reach (units, centre to the target's edge), accuracy (added to the hit chance),
+     reach (units, centre to the target's edge),
      knockback (units), shake (camera trauma when the hero is involved)
    - shield stats: baseBlock (chance), skillBonus (chance added at Blocking 100); a shield has no AR
    - armour stats: ar (armour rating of its location)
@@ -19,13 +19,13 @@ export const CLASS_NAMES = { dagger: 'dýka', sword: 'meč', axe: 'sekera' };
 export const ITEMS = {
   // ---------- weapons (numbers continue the swing-timer balance: dagger fast and light, axes slow and heavy) ----------
   sax: { name: 'Sax', type: 'weapon', slot: 'weapon', weight: .8, model: 'dagger',
-         stats: { weaponClass: 'dagger', damage: [3, 6], swingTime: 1.2, reach: 1.4, accuracy: .05, knockback: .2, shake: 0 } },
+         stats: { weaponClass: 'dagger', damage: [3, 6], swingTime: 1.2, reach: 1.4, knockback: .2, shake: 0 } },
   sword: { name: 'Meč', type: 'weapon', slot: 'weapon', weight: 1.5, model: 'sword',
-           stats: { weaponClass: 'sword', damage: [6, 11], swingTime: 1.8, reach: 1.8, accuracy: 0, knockback: .35, shake: .15 } },
+           stats: { weaponClass: 'sword', damage: [6, 11], swingTime: 1.8, reach: 1.8, knockback: .35, shake: .15 } },
   axe: { name: 'Sekera', type: 'weapon', slot: 'weapon', weight: 1.8, model: 'axe',
-         stats: { weaponClass: 'axe', damage: [10, 18], swingTime: 2.6, reach: 2.0, accuracy: -.05, knockback: .6, shake: .45 } },
+         stats: { weaponClass: 'axe', damage: [10, 18], swingTime: 2.6, reach: 2.0, knockback: .6, shake: .45 } },
   bearded_axe: { name: 'Bradatice', type: 'weapon', slot: 'weapon', weight: 2.5, model: 'beardedAxe',
-                 stats: { weaponClass: 'axe', damage: [13, 22], swingTime: 3.0, reach: 2.1, accuracy: -.08, knockback: .75, shake: .55 } },
+                 stats: { weaponClass: 'axe', damage: [13, 22], swingTime: 3.0, reach: 2.1, knockback: .75, shake: .55 } },
   // ---------- shield ----------
   round_shield: { name: 'Kulatý štít', type: 'shield', slot: 'shield', weight: 4, model: 'roundShield', stats: { baseBlock: .10, skillBonus: .25 } },
   // ---------- armour ----------

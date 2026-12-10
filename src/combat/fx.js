@@ -1,11 +1,10 @@
-// Combat feedback (visual only, it never changes the simulation): target ring, swing-timer ring at the hero's feet,
-// whoosh arcs (the weapon trail), floating damage numbers, the shield-block thunk, the target's health bar, and
-// trauma-based camera shake. A missed swing shows no text: only its trail.
+// Combat feedback (visual only, it never changes the simulation): target ring, whoosh arcs (the weapon trail), floating
+// damage numbers, the shield-block thunk, the target's health bar, and trauma-based camera shake. A missed swing shows no
+// text: only its trail. There is no swing-timer indicator: the raised weapon (hero/model.js) is the only cue.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { clamp } from '../utils/math.js';
 import { combatEvents } from '../utils/events.js';
-import { chargeProgress, inStance, isReady } from './swing.js';
 import { spawnSplinters } from '../hero/effects.js';
 import { playThunk } from '../audio/sfx.js';
 
@@ -24,12 +23,6 @@ export function createCombatFx({ scene, camera, entities }, layer = document.get
 
   /* ---------- target ring ---------- */
   const ring = flatRing(.55, .72, 32, F.targetColor, F.ringOpacity); scene.add(ring);
-
-  /* ---------- swing timer around the hero's feet: faint track + progress arc (drawRange over theta-ordered segments) ---------- */
-  const SEG = 48, [ri, ro] = F.indicatorRadius;
-  const trackOpacity = .18, track = flatRing(ri, ro, SEG, F.chargeColor, trackOpacity), arc = flatRing(ri, ro, SEG, F.chargeColor, .8);
-  arc.material.depthTest = track.material.depthTest = false;
-  scene.add(track, arc);
 
   /* ---------- whoosh arcs: a short-lived slash band in front of the attacker ---------- */
   const whooshes = Array.from({ length: 8 }, () => {
@@ -94,20 +87,6 @@ export function createCombatFx({ scene, camera, entities }, layer = document.get
     // target ring under the selected target, gently pulsing
     ring.visible = !!t;
     if (t) { ring.position.set(t.x, t.y + .06, t.z); ring.scale.setScalar((t.radius + .45) / .72 * (1 + Math.sin(performance.now() / 180) * .04)); }
-    // swing timer: the recharge progress; dimmed while paused (target out of range), glowing and pulsing while a held swing
-    // is ready (in a fight stance), and a short red pulse when a free-swing click was ignored because it was not ready
-    const c = p?.combat, ready = c && isReady(c), held = ready && inStance(c), deny = c ? c.deny / F.denyTime : 0;
-    const show = p && p.alive && (c.cooldown > 0 || held || deny > 0);
-    track.visible = arc.visible = !!show;
-    if (show) {
-      for (const m of [track, arc]) m.position.set(p.x, p.y + .05, p.z);
-      const k = ready ? 1 : chargeProgress(c), now = performance.now();
-      arc.geometry.setDrawRange(0, Math.max(0, Math.round(k * SEG)) * 6);
-      arc.material.color.set(deny > 0 ? F.denyColor : held ? F.readyColor : c.paused ? F.pausedColor : F.chargeColor);
-      arc.material.opacity = deny > 0 ? .95 : held ? .75 + Math.sin(now / 120) * .25 : c.paused ? F.pausedOpacity : .8;
-      track.material.opacity = c.paused && deny <= 0 ? trackOpacity * .5 : trackOpacity;
-      arc.scale.setScalar(deny > 0 ? 1 + Math.sin(deny * Math.PI) * .14 : held ? 1.08 + Math.sin(now / 120) * .03 : 1); track.scale.copy(arc.scale);
-    }
     // whooshes fade
     for (const k of thunks) if (k.t > 0) { k.t -= dt; const a = 1 - Math.max(0, k.t) / .24; k.m.quaternion.copy(camera.quaternion); k.m.scale.setScalar(1 + a * 1.6); k.m.material.opacity = (1 - a) * .9; if (k.t <= 0) k.m.visible = false; }
     for (const w of whooshes) if (w.t > 0) { w.t -= dt; w.m.material.opacity = Math.max(0, w.t / .28) * w.peak; w.m.scale.multiplyScalar(1 + dt * .8); if (w.t <= 0) w.m.visible = false; }

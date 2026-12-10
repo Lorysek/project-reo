@@ -76,9 +76,11 @@ function makeMaterials(T) {
     skin: new THREE.MeshPhysicalMaterial({ color: P.skin, roughness: 1, roughnessMap: T.skin.roughnessMap, normalMap: T.skin.normalMap, normalScale: new THREE.Vector2(.35, .35),
       sheen: .35, sheenRoughness: .6, sheenColor: new THREE.Color('#FFC9AE') }),
     lips: new THREE.MeshPhysicalMaterial({ color: P.lips, roughness: .45, sheen: .3, sheenColor: new THREE.Color('#FFB0A0') }),
-    eyeWhite: new THREE.MeshPhysicalMaterial({ color: P.eyeWhite, roughness: .2, clearcoat: 1, clearcoatRoughness: .05 }),
-    iris: new THREE.MeshPhysicalMaterial({ color: P.iris, roughness: .3, clearcoat: 1, clearcoatRoughness: .05 }),
+    eyeWhite: new THREE.MeshPhysicalMaterial({ color: P.eyeWhite, roughness: .35, clearcoat: .6, clearcoatRoughness: .15 }),
+    iris: new THREE.MeshPhysicalMaterial({ color: P.iris, roughness: .4, clearcoat: 1, clearcoatRoughness: .08 }),
     pupil: new THREE.MeshStandardMaterial({ color: '#0C0A09', roughness: .2 }),
+    glint: new THREE.MeshBasicMaterial({ color: '#FFFFFF', toneMapped: false }),
+    lash: new THREE.MeshStandardMaterial({ color: '#2A1C14', roughness: .8 }),
     hair: new THREE.MeshPhysicalMaterial({ color: P.hair, map: T.hair.map, normalMap: T.hair.normalMap, roughnessMap: T.hair.roughnessMap, roughness: 1,
       sheen: 1, sheenRoughness: .35, sheenColor: new THREE.Color('#FFE2B8'), side: THREE.DoubleSide }),
   };
@@ -87,6 +89,7 @@ function makeMaterials(T) {
 /* ---------- the model ---------- */
 export function createPortraitModel(textures) {
   const M = makeMaterials(textures), root = new THREE.Group();
+  M.face = M.skin.clone(); M.face.vertexColors = true;   // the face: skin with a per-vertex tint (warmer cheeks, lips, nose tip)
   let rig = null, heroKey = '', worn = {}, hero = null;
 
   const mesh = (parent, geo, mat, pos, rot) => {
@@ -206,32 +209,48 @@ export function createPortraitModel(textures) {
     const rings = [[-.118, .03, .035, .03, .045], [-.104, .048 * jaw, .052, .045, .036], [-.085, .062 * jaw, .07, .06, .02], [-.06, .07 * (F ? .95 : 1), .085, .078, .006], [-.03, .074, .093, .09, 0],
       [0, .077, .097, .099, -.004], [.03, .079, .096, .105, -.008], [.06, .08, .093, .107, -.01], [.09, .077, .087, .1, -.012], [.115, .066, .073, .086, -.012], [.132, .045, .049, .06, -.012], [.142, .014, .017, .02, -.012]]
       .map(([y, rx, rz, rzB, cz]) => ({ y: y * k, rx: rx * k, rz: rz * k, rzB: rzB * k, cz: cz * k }));
+    // facial structure by displacement: shallow eye sockets under a brow ridge, cheekbones, the nose bridge, the groove
+    // under the lower lip, chin and jaw (softer for the woman), temples
+    const EY = .01, EX = .031, EA = Math.asin(EX / .078);   // eye height (mid-head), eye centre offset and its ring angle
+    const socket = (a, y) => Math.max(bump(adiff(a, EA), 0, .22), bump(adiff(a, -EA), 0, .22)) * bump(y, EY, .02);
     const face = (a, y) => {
       y /= k; const ab = Math.abs(a), ad = Math.abs(adiff(a, 0));
-      return k * (-.0095 * Math.max(bump(adiff(a, .4), 0, .2), bump(adiff(a, -.4), 0, .2)) * bump(y, .004, .02)
-        + (F ? .003 : .0065) * bump(ad, .32, .38) * bump(y, .03, .011)
-        + .006 * bump(ad, .78, .25) * bump(y, -.02, .02)
-        - .003 * bump(ad, 0, .25) * bump(y, -.052, .01)
-        + (F ? .003 : .006) * bump(ad, 0, .35) * bump(y, -.098, .014)
-        + (F ? .002 : .007) * bump(ad, 1.05, .28) * bump(y, -.075, .02)
-        - .004 * bump(ab, 1.2, .2) * bump(y, .05, .03) * (ad < 2 ? 1 : 0));
+      return k * (-.0065 * socket(a, y)
+        + (F ? .0032 : .0062) * bump(ad, .33, .36) * bump(y, .033, .011)    // brow ridge
+        + .0038 * bump(ad, 0, .09) * bump(y, .022, .016)                    // nose bridge between the eyes
+        + (F ? .0052 : .006) * bump(ad, .72, .24) * bump(y, -.018, .018)    // cheekbones
+        - .0018 * bump(ad, .5, .16) * bump(y, -.045, .02)                   // soft hollow under the cheekbone
+        - .003 * bump(ad, 0, .25) * bump(y, -.067, .008)                    // groove under the lower lip
+        + (F ? .0035 : .0062) * bump(ad, 0, .33) * bump(y, -.098, .014)     // chin
+        + (F ? .002 : .0072) * bump(ad, 1.05, .28) * bump(y, -.078, .02)    // jaw angle
+        - .004 * bump(ab, 1.2, .2) * bump(y, .05, .03) * (ad < 2 ? 1 : 0)); // temples
     };
-    mesh(head, ringBody(rings, { seg: 48, disp: face, capStart: true, capEnd: true }), M.skin);
+    const skull = ringBody(rings, { seg: 64, disp: face, capStart: true, capEnd: true });
+    // the eyeballs sit just behind the skin of the sockets (slightly recessed under the brow); the skin inside the eye
+    // opening is carved back behind them so only the lids frame the eye
+    const r = .0132 * k, eyes = [-1, 1].map(sd => {
+      const pos = skull.attributes.position; let zs = 0, n = 0;
+      for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getX(i) - sd * EX * k) < .005 * k && Math.abs(pos.getY(i) - EY * k) < .005 * k && pos.getZ(i) > 0) { zs += pos.getZ(i); n++; }
+      return { sd, c: new THREE.Vector3(sd * EX * k, EY * k, (n ? zs / n : .08 * k) - r + .0012 * k), yaw: sd * .2 };
+    });
+    carveSockets(skull, eyes, r);
+    tintFace(skull, (x, y, z) => {   // subtle skin tone variation: warmer cheeks, lips and nose tip, slightly darker sockets
+      const a = Math.atan2(x, z), ad = Math.abs(a), yy = y / k;
+      const warm = (F ? .9 : .75) * bump(ad, .62, .3) * bump(yy, -.028, .026) + .7 * bump(ad, 0, .3) * bump(yy, -.057, .012) + .45 * bump(ad, 0, .14) * bump(yy, -.03, .016);
+      const dark = socket(a, yy) * .8 + .5 * bump(ad, .4, .2) * bump(yy, -.006, .008);
+      return [1 - .04 * dark, 1 - .16 * warm - .07 * dark, 1 - .19 * warm - .05 * dark];
+    });
+    mesh(head, skull, M.face);
     // nose: bridge to tip, then the alae
     const nose = group(head, [0, .03 * k, .089 * k], [-.08, 0, 0]), ns = F ? .9 : 1;
     mesh(nose, ringBody([[0, .008, .006, 0], [-.02, .0095, .009, .006], [-.04, .012, .013, .013], [-.052, .015, .016, .017], [-.06, .012, .012, .018], [-.064, .005, .005, .016]]
       .map(([y, rx, rz, cz]) => ({ y: y * k * ns, rx: rx * k * ns, rz: rz * k * ns, cz: cz * k * ns })), { seg: 18, capStart: true, capEnd: true }), M.skin);
     for (const sd of [-1, 1]) mesh(nose, new THREE.SphereGeometry(.0085 * k * ns, 12, 8), M.skin, [sd * .012 * k * ns, -.056 * k * ns, .008 * k], null).scale.set(1, .8, 1);
-    // eyes: whites, iris, pupil, upper and lower lids
-    for (const sd of [-1, 1]) {
-      const e = group(head, [sd * .0315 * k, .004 * k, .078 * k], [0, sd * .06, 0]), r = .0125 * k;
-      mesh(e, new THREE.SphereGeometry(r, 20, 14), M.eyeWhite);
-      mesh(e, new THREE.SphereGeometry(r * 1.012, 18, 6, 0, Math.PI * 2, 0, .5), M.iris, null, [Math.PI / 2, 0, 0]);
-      mesh(e, new THREE.SphereGeometry(r * 1.018, 14, 4, 0, Math.PI * 2, 0, .2), M.pupil, null, [Math.PI / 2, 0, 0]);
-      mesh(e, new THREE.SphereGeometry(r * 1.14, 20, 8, 0, Math.PI * 2, 0, Math.PI * .44), M.skin, null, [-.22, 0, 0]);
-      mesh(e, new THREE.SphereGeometry(r * 1.1, 20, 6, 0, Math.PI * 2, Math.PI * .66, Math.PI * .3), M.skin, null, [.08, 0, 0]);
-      // brow
-      mesh(head, tube([[sd * .012, .03, .094], [sd * .032, .036, .092], [sd * .05, .033, .083], [sd * .06, .026, .072]].map(p => p.map(v => v * k)), spindle(.0042 * k * (F ? .8 : 1), .3), { segs: 10, radial: 5 }), M.hair);
+    for (const E of eyes) {
+      const sd = E.sd;
+      buildEye(head, E, r, F);
+      // brow: a tapered strand along the brow ridge (finer for the woman)
+      mesh(head, tube([[sd * .012, .037, .094], [sd * .03, .042, .092], [sd * .048, .04, .084], [sd * .06, .033, .073]].map(p => p.map(v => v * k)), spindle((F ? .0026 : .0042) * k, .3), { segs: 12, radial: 5 }), M.hair);
       // ear: a flattened shell with a rim
       const ear = group(head, [sd * .078 * k, -.004 * k, -.012 * k], [0, sd * -.25, sd * .08]);
       mesh(ear, new THREE.SphereGeometry(.022 * k, 16, 12), M.skin).scale.set(.38, 1.35, .82);
@@ -239,12 +258,66 @@ export function createPortraitModel(textures) {
       mesh(ear, rim, M.skin, [sd * .004 * k, 0, 0]);
     }
     // lips
-    const lipW = F ? .0235 : .022, lp = F ? .0062 : .005;
-    mesh(head, tube([[-lipW, -.051, .084], [-.011, -.047, .093], [0, -.049, .095], [.011, -.047, .093], [lipW, -.051, .084]].map(p => p.map(v => v * k)), spindle(lp * k, .35), { segs: 16, radial: 8 }), M.lips);
-    mesh(head, tube([[-lipW * .9, -.054, .083], [-.01, -.061, .09], [0, -.062, .091], [.01, -.061, .09], [lipW * .9, -.054, .083]].map(p => p.map(v => v * k)), spindle((lp + .0012) * k, .35), { segs: 16, radial: 8 }), M.lips);
+    // lips: a little fuller for the woman, set into the face rather than in front of it
+    const lipW = F ? .0225 : .022, lp = F ? .0053 : .0045;
+    mesh(head, tube([[-lipW, -.051, .083], [-.011, -.0475, .0905], [0, -.049, .0925], [.011, -.0475, .0905], [lipW, -.051, .083]].map(p => p.map(v => v * k)), spindle(lp * k, .35), { segs: 16, radial: 8 }), M.lips);
+    mesh(head, tube([[-lipW * .9, -.054, .082], [-.01, -.06, .0875], [0, -.061, .0885], [.01, -.06, .0875], [lipW * .9, -.054, .082]].map(p => p.map(v => v * k)), spindle((lp + .0009) * k, .35), { segs: 16, radial: 8 }), M.lips);
     const hairG = group(head), crown = group(hairG);
     bag = new Map(); buildHair(R, h, hairG, crown, k); flushHair();
     return { head, hair: hairG, crown, gear: group(head) };
+  }
+
+  /* ---------- eyes: eyeball in a socket, upper lid over the top of the iris, a subtle lower lid, lash line ---------- */
+  // E = { sd, c (centre in the head frame), yaw }; r = eyeball radius. The white and the lids are widened × EW across, so
+  // the opening is about a fifth of the head wide; the iris and pupil sit on a round cap that looks straight ahead.
+  const EW = 1.24, TU = .55, TL = .35, EU = .26, EL = .45, IRIS = .44;   // lid tilts (rad), lid edges (elevation, rad), iris / r
+  function buildEye(head, E, r, F) {
+    const g = group(head, E.c.toArray(), [0, E.yaw, 0]), lids = group(g); lids.scale.set(EW, 1, 1);
+    const wg = new THREE.SphereGeometry(r, 32, 20); wg.rotateX(Math.PI / 2); mesh(lids, wg, M.eyeWhite);
+    // iris, pupil, a tiny specular highlight (looking forward: undo the yaw of the eye group)
+    const look = group(g, [0, 0, 0], [0, -E.yaw, 0]), ri = r * 1.03, ia = Math.asin(IRIS / 1.03);
+    mesh(look, new THREE.SphereGeometry(ri, 28, 6, 0, Math.PI * 2, 0, ia), M.iris, null, [Math.PI / 2, 0, 0]);
+    mesh(look, new THREE.SphereGeometry(ri * 1.002, 20, 4, 0, Math.PI * 2, 0, ia * .4), M.pupil, null, [Math.PI / 2, 0, 0]);
+    const hl = new THREE.Vector3(.32, .38, 1).normalize().multiplyScalar(ri * 1.01);
+    mesh(look, new THREE.SphereGeometry(r * .075, 8, 6), M.glint, hl.toArray());
+    // lids: shells round the eyeball, their edge planes tilted back so the upper edge arches up and the lower one down
+    const rl = r * 1.06, thU = Math.PI / 2 - EU + TU, thL = Math.PI / 2 - EL + TL;
+    mesh(lids, new THREE.SphereGeometry(rl, 36, 14, 0, Math.PI * 2, 0, thU), M.skin, null, [-TU, 0, 0]);
+    mesh(lids, new THREE.SphereGeometry(rl * .995, 36, 10, 0, Math.PI * 2, Math.PI - thL, thL), M.skin, null, [TL, 0, 0]);
+    // lid margins: a dark lash line on the upper edge, a thin skin rim on the lower one
+    const aU = new THREE.Vector3(0, Math.cos(TU), -Math.sin(TU)), aL = new THREE.Vector3(0, -Math.cos(TL), -Math.sin(TL));
+    const edge = (ax, th, other, thO, rr) => {
+      const x = new THREE.Vector3(1, 0, 0), w = new THREE.Vector3().crossVectors(x, ax).normalize(); if (w.z < 0) w.negate();
+      const pts = [];
+      for (let i = 0; i <= 40; i++) {
+        const ph = i / 40 * Math.PI, p = ax.clone().multiplyScalar(Math.cos(th)).addScaledVector(x, Math.sin(th) * Math.cos(ph)).addScaledVector(w, Math.sin(th) * Math.sin(ph));
+        if (p.dot(other) <= Math.cos(thO) + .02) pts.push(p.multiplyScalar(rr));
+      }
+      return pts;
+    };
+    const up = edge(aU, thU, aL, thL, rl * 1.01), lo = edge(aL, thL, aU, thU, rl * 1.005);
+    if (up.length > 3) mesh(lids, tube(up, t => r * (F ? .085 : .07) * (.35 + .65 * Math.sin(Math.PI * t)), { segs: 24, radial: 6 }), M.lash);
+    if (lo.length > 3) mesh(lids, tube(lo, t => r * .045 * (.3 + .7 * Math.sin(Math.PI * t)), { segs: 24, radial: 5 }), M.skin);
+  }
+  // push the skin inside each eye opening back behind the eyeball (smoothly blending out round it)
+  function carveSockets(geo, eyes, r) {
+    const p = geo.attributes.position, d = new THREE.Vector3(), q = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) for (const E of eyes) {
+      d.set(p.getX(i), p.getY(i), p.getZ(i)).sub(E.c);
+      q.copy(d).applyAxisAngle(new THREE.Vector3(0, 1, 0), -E.yaw); q.x /= EW;
+      if (q.z < -r * .2) continue;
+      const rho = Math.hypot(q.x, q.y * 1.5) / r, f = 1 - Math.min(1, Math.max(0, (rho - 1.0) / .7)), len = d.length(), target = r * .8;
+      if (f <= 0 || len <= target) continue;
+      const s = f * f * (3 - 2 * f), nl = len - s * (len - target);
+      p.setXYZ(i, E.c.x + d.x * nl / len, E.c.y + d.y * nl / len, E.c.z + d.z * nl / len);
+    }
+    geo.computeVertexNormals();
+  }
+  // per-vertex skin tint (multiplies the skin colour): fn(x, y, z) → [r, g, b]
+  function tintFace(geo, fn) {
+    const p = geo.attributes.position, c = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) c.set(fn(p.getX(i), p.getY(i), p.getZ(i)), i * 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
   }
 
   /* ---------- hair: a scalp layer plus strand clumps; styles per sex; the beard ---------- */
@@ -362,10 +435,33 @@ export function createPortraitModel(textures) {
     const [L, Rl] = [R.legs[1], R.legs[0]];
     Rl.hip.rotation.set(.01, 0, .035); Rl.knee.rotation.x = .02; Rl.ankle.rotation.set(-.03, 0, -.035);
     L.hip.rotation.set(-.15, -.12, .045); L.knee.rotation.x = .27; L.ankle.rotation.set(-.12, 0, -.01);
-    const arm = R.arms[0], sh = R.arms[1], shield = !!worn.shield;
-    arm.shoulder.rotation.set(.05 + b * .01, 0, -.07 - b * .006); arm.elbow.rotation.set(-.14, 0, 0); arm.wrist.rotation.set(0, .2, 0);
-    if (shield) { sh.shoulder.rotation.set(-.32 + b * .01, 0, .2); sh.elbow.rotation.set(-1.25, .5, 0); sh.wrist.rotation.set(.15, 0, 0); }
+    const arm = R.arms[0], sh = R.arms[1], shield = !!worn.shield, armed = !!worn.weapon;
+    // weapon hand: the forearm forward, the fist at waist-to-chest height, the weapon upright (blade / head up, slightly
+    // forward and outward, the edge toward the front); without a weapon the arm hangs relaxed
+    if (armed) { arm.shoulder.rotation.set(-.22 + b * .008, 0, -.16); arm.elbow.rotation.set(-1.3, 0, .12); arm.wrist.rotation.set(0, 0, 0); }
+    else { arm.shoulder.rotation.set(.05 + b * .01, 0, -.07 - b * .006); arm.elbow.rotation.set(-.14, 0, 0); arm.wrist.rotation.set(0, .2, 0); }
+    // shield arm: the forearm across the front of the body, the shield strapped to it facing forward over the left side
+    if (shield) { sh.shoulder.rotation.set(-.12 + b * .008, 0, .32); sh.elbow.rotation.set(-1.45, 0, -.62); sh.wrist.rotation.set(0, 0, 0); }
     else { sh.shoulder.rotation.set(.03 + b * .01, 0, .1 + b * .006); sh.elbow.rotation.set(-.16, 0, 0); sh.wrist.rotation.set(0, -.2, 0); }
+    if (armed && arm.grip) {   // the grip, oriented in the chest frame
+      const d = _v1.set(-.26, 1, .36).normalize(), y = _v2.copy(d).negate(), z = _v3.set(0, 0, -1).addScaledVector(y, y.z).normalize();
+      orientIn(arm.grip, R.chest, _v4.crossVectors(y, z), y, z);
+    }
+    if (shield && R.shieldFace?.parent) {   // face forward (tilted a touch up), the boss over the fist, the forearm behind it
+      const y = _v1.set(0, .06, 1).normalize(), z = _v2.set(0, 1, 0).addScaledVector(y, -y.y).normalize();
+      R.chest.updateWorldMatrix(true, false); (sh.grip || sh.hand).updateWorldMatrix(true, false);
+      const mid = R.chest.worldToLocal((sh.grip || sh.hand).localToWorld(_v5.set(0, 0, 0))).addScaledVector(y, .055).add(_v3.set(.08, .02, 0));   // a little toward the left edge of the body
+      orientIn(R.shieldFace, R.chest, _v4.crossVectors(y, z), y, z, mid);
+    }
+  }
+  // Set o's orientation (and position) so that its local axes are x, y, z (and its origin is pos) in the frame of `ref`.
+  const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3();
+  const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _m4 = new THREE.Matrix4();
+  function orientIn(o, ref, x, y, z, pos = null) {
+    ref.updateWorldMatrix(true, false); o.parent.updateWorldMatrix(true, false);
+    _qa.setFromRotationMatrix(_m4.makeBasis(x, y, z)).premultiply(ref.getWorldQuaternion(_qb));
+    o.quaternion.copy(o.parent.getWorldQuaternion(_qb).invert().multiply(_qa));
+    if (pos) o.position.copy(o.parent.worldToLocal(ref.localToWorld(pos.clone())));
   }
 
   /* ---------- equipment ---------- */

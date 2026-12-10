@@ -11,7 +11,7 @@ const _ax = new THREE.Quaternion(), _base = new THREE.Quaternion(), _up = new TH
 export class Dummy extends Entity {
   constructor(id, { x, z, g, mat }) {
     super('dummy', id, { x, y: g.position.y, z, rot: g.rotation.y, health: 1, maxHealth: 1, hits: 0 });
-    this.hittable = true; this.radius = .45; this.defense = 0;   // a training dummy never dodges
+    this.hittable = true; this.radius = .45;
     this.mesh = g; this.mat = mat; g.userData.entity = this;
     this.flash = 0; this.wobT = 9; this.axis = new THREE.Vector3(1, 0, 0);   // transient hit feedback
   }

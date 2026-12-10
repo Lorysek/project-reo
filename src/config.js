@@ -114,9 +114,9 @@ export const CONFIG = {
   counts: { trees: 3800, coniferShareLow: .3, coniferShareUpland: .75, pineShareTown: .78, pineShareElsewhere: .03, townTreeBoost: 1.0, bushes: 1100, grass: 11000, flowers: 3000, looseBoulders: 70, birds: 10, clouds: 12 },
   hero: { speed: 5.5, turnSpeed: 12, repathInterval: 0.2, clearance: 0.32,
           uphillSlow: .9, downhillFast: .55, minSpeedFactor: .6, maxSpeedFactor: 1.25 },
-  // the hero as a fighter: starting equipment and pack (item ids from src/items/items.js), defense modifier (subtracted from
-  // an attacker's hit chance), health regeneration out of combat, respawn delay (s). Head gear, armour and shield follow the equipment.
-  player: { maxHealth: 100, defense: 0, regen: 1.5, regenDelay: 5, respawnTime: 3.5,
+  // the hero as a fighter: starting equipment and pack (item ids from src/items/items.js), health regeneration out of combat.
+  // Head gear, armour and shield follow the equipment. Death: see `death` below.
+  player: { maxHealth: 100, regen: 1.5, regenDelay: 5,
             equipment: { head: null, chest: 'gambeson', legs: 'leg_wraps', weapon: 'sword', shield: 'round_shield' },
             inventory: [['coins', 25]],
             look: { tunic: 'tunic', pants: 'pants', skin: 'skin', hair: 'hair', head: 'bare', silhouette: 'silhouette' } },
@@ -135,7 +135,7 @@ export const CONFIG = {
               full: { y: .9, dist: 6.1 }, upper: { y: 1.42, dist: 2.6 },   // camera target height and distance: full body … upper body
               colors: { tunic: '#A8442E', trousers: '#5A4A3A', linen: '#E9E0CB', wraps: '#CDB88E', gambeson: '#CDBB8C', boots: '#3E2C1E', belt: '#4A3020',
                         leather: '#7A5233', leatherDark: '#553823', strap: '#4A3020', metal: '#C9CED4', iron: '#8E959C', brass: '#B8924A', mail: '#A9B0B8',
-                        wood: '#8A6440', woodDark: '#5A3E28', skin: '#E8B58E', lips: '#B9706A', eyeWhite: '#EEE8DE', iris: '#5F7480', hair: '#6A4428' },
+                        wood: '#8A6440', woodDark: '#5A3E28', skin: '#E8B58E', lips: '#B9706A', eyeWhite: '#E2D8C8', iris: '#5F7480', hair: '#6A4428' },
               light: { key: ['#FFD9B0', 3.1], fill: ['#B8CCF0', .9], rim: ['#FFF1DC', 2.6], ambient: .35, env: .45, exposure: 1.05 } },
 
   /* ---------- combat (swing timer, Ultima Online style) ----------
@@ -144,51 +144,67 @@ export const CONFIG = {
      A full timer is a HELD swing that stays ready at any distance; the moment the target is within `reach` (units from the
      attacker's centre to the target's edge) the strike happens at once: the hit is decided at its start, then the strike
      animation plays. Only a swing that happened resets the timer. Weapons are items: their stats (damage, swingTime, reach,
-     accuracy, knockback, shake, model, weaponClass) live in src/items/items.js. */
+     knockback, shake, model, weaponClass) live in src/items/items.js. */
   combat: {
     strikeTime: .17, followTime: .3,           // strike animation after the instant hit decision, then the arm settles back (s)
     rechargeRange: 2,                          // with a target, the timer recharges only within rechargeRange × weapon reach
     stanceTime: 3,                             // the weapon stays raised this long after a swing even with no target (s)
     moveSlow: .85,                             // movement speed factor during the strike
-    baseHit: .55, hitPerSkill: .003, hitChance: [.1, .95],   // hit chance = baseHit + skill × hitPerSkill + accuracy − target defense, clamped
+    baseHit: .9, fullHitSkill: 50,             // hit chance = baseHit, rising linearly with the weapon skill to 100 % at fullHitSkill (every class)
     damagePerSkill: 1 / 200,                   // damage × (1 + skill × damagePerSkill): up to +50% at skill 100
     hitLocations: [['chest', .5], ['legs', .3], ['head', .2]], headDamage: 1.25, armorK: 10,   // reduction = AR / (AR + armorK), armour of the hit location only
     blockTime: .38,                            // shield-raise animation after a block (s)
     // with no weapon equipped
-    unarmed: { id: null, name: 'Pěsti', model: 'none', weaponClass: null, swingTime: 1.0, reach: 1.1, damage: [1, 3], accuracy: 0, knockback: .1, shake: 0 },
+    unarmed: { id: null, name: 'Pěsti', model: 'none', weaponClass: null, swingTime: 1.0, reach: 1.1, damage: [1, 3], knockback: .1, shake: 0 },
     freeSwingArc: 1.15,                        // a free swing hits everything within ±arc (rad); a click while recharging is ignored
+    raiseSharpness: 9,                         // how fast the visible wind-up follows the charge (shown only within rechargeRange)
     maxTwist: 1.5, twistSharpness: 10,         // upper body turns up to ±1.5 rad toward the target
     knockbackTime: .15, flashTime: .18, separation: .75,    // knockback duration, hit-flash time (s), min distance between fighters
     quickEquipKeys: ['dagger', 'sword', 'axe'],             // keys 1 / 2 / 3 equip the first weapon of that class from the pack
-    fx: { targetColor: '#E8533A', chargeColor: '#F4EEDC', readyColor: '#FFD45A', pausedColor: '#8A8F96', pausedOpacity: .35,
-          denyColor: '#E8533A', denyTime: .3,   // indicator: recharge paused out of range; pulse when a free swing is not ready yet
-          whooshColor: '#FFFFFF', thunkColor: '#E8C898',
-          ringOpacity: .85, indicatorRadius: [.62, .74], numberTime: .9, numberRise: 1.1, missTrail: .3,
+    fx: { targetColor: '#E8533A', whooshColor: '#FFFFFF', thunkColor: '#E8C898',
+          ringOpacity: .85, numberTime: .9, numberRise: 1.1, missTrail: .3,
           shakeDecay: 1.6, shakeOffset: .45, shakeStrength: 1 },   // shake = trauma², decays per second; strength 0 turns it off
   },
-  // enemy types: health, damage × damageScale, defense modifier (subtracted from the attacker's hit chance), fixed skill values
-  // (weapon classes and blocking, 0–100), AI ranges (units), speeds, idle time [min, max] (s), model look (colour keys from `colors`).
-  // loadouts: equipment per group member (member i wears loadouts[i % n]; item ids from src/items/items.js).
-  // loot: each worn piece drops with `dropChance`, plus coins [min, max] and extras [id, chance, count].
+  // enemy types: health, damage × damageScale, fixed skill values (weapon classes and blocking, 0–100; the same hit and block
+  // formulas as the hero), AI ranges (units), speeds, idle time [min, max] (s), respawnTime (s after death, see `spawners`),
+  // model look (colour keys from `colors`).
+  // loadouts: equipment per spawner member (member i wears loadouts[i % n]; item ids from src/items/items.js).
+  // loot: coins [min, max] and extras [id, chance, count]; worn equipment drops by CONFIG.loot.equipmentChance.
   enemyTypes: {
-    bandit: { name: 'Bandit', maxHealth: 45, damageScale: .6, defense: .05, radius: .4,
-              skills: { dagger: 25, sword: 25, axe: 30, blocking: 20 },
-              walkSpeed: 2.2, runSpeed: 4.4, sightRange: 9, loseRange: 16, patrolRadius: 6, idleTime: [2, 5],
-              regen: 2, regenDelay: 6, repathInterval: .4,
+    bandit: { name: 'Bandit', maxHealth: 45, damageScale: .6, radius: .4,
+              skills: { dagger: 20, sword: 20, axe: 20, blocking: 20 },
+              walkSpeed: 2.2, runSpeed: 4.4, sightRange: 9, loseRange: 16, idleTime: [2, 5],
+              regen: 2, regenDelay: 6, repathInterval: .4, respawnTime: 60,
               loadouts: [
                 { weapon: 'axe', chest: 'gambeson', legs: 'leg_wraps' },
                 { weapon: 'sax', head: 'leather_cap', chest: 'leather_armor', legs: 'leg_wraps' },
                 { weapon: 'sword', head: 'leather_cap', chest: 'gambeson', legs: 'leather_greaves', shield: 'round_shield' },
                 { weapon: 'bearded_axe', head: 'spangenhelm', chest: 'mail_shirt', legs: 'leg_wraps' },
               ],
-              loot: { dropChance: .4, coins: [2, 15], extra: [['bread', .35, 1]] },
+              loot: { coins: [2, 15], extra: [['bread', .35, 1]] },
               look: { tunic: 'banditTunic', pants: 'banditPants', skin: 'skin', hair: 'banditHair', head: 'hood', hood: 'banditHood', silhouette: 'enemySilhouette' } },
   },
-  // groups placed with the world: `near` is relative to the village centre (like the dummies); the group gathers around the
-  // most forest-edge-like free cell within `search` units; members spread on a golden-angle spiral (`spread` units)
-  encounters: [
-    { type: 'bandit', count: 4, near: [28, -26], search: 8, spread: 2.2 },
+  // spawn points (entities/spawners.js): `near` is relative to the village centre (like the dummies); the spawn point is the
+  // most forest-edge-like free cell within `search` units of it; its `count` members stand on a golden-angle spiral (`spread`
+  // units) and wander within `wander` units of their place. A dead member comes back after its type's respawnTime, but only
+  // while the hero is farther than `spawning.minHeroDistance` from the spawn point and the spawn point is off-screen.
+  spawners: [
+    { id: 'bandit-camp', type: 'bandit', count: 4, near: [28, -26], search: 8, spread: 2.2, wander: 6 },
   ],
+  spawning: { minHeroDistance: 25, screenMargin: .15 },   // the respawn waits for this distance and to be outside the view (+ NDC margin)
+  // settlements (world/settlements.js): positions in world units relative to the village centre (like the dummies);
+  // type 'village' | 'town'; entering the radius shows the name; after death the hero wakes at the nearest one's respawnPoint.
+  // A new settlement needs only a new entry here.
+  settlements: [
+    { id: 'radim', name: 'Ves Radim', type: 'village', center: [0, 0], radius: 32, respawnPoint: [3, 2] },
+  ],
+  // death of the hero: the body falls, after fadeDelay s the screen fades to black (fadeTime) with the message, stays black
+  // (holdTime), then the hero wakes at the nearest settlement with `health` × max health and the picture fades back (wakeFade)
+  death: { fadeDelay: 1.0, fadeTime: 1.2, holdTime: 1.6, wakeFade: 1.2, health: .5, message: 'Padl jsi…' },
+  placeName: { time: 3.2 },   // the settlement name on entering its radius (s on screen, fades included)
+  // loot and bodies: each worn equipment piece of a dead enemy drops with equipmentChance (otherwise it is destroyed); its
+  // body and its loot bag disappear corpseTime s after death, sinking for the last sinkTime s (bags the hero drops stay)
+  loot: { equipmentChance: .1, corpseTime: 120, sinkTime: 1.5, sinkDepth: .7 },
   /* ---------- skills (use-based, asymptotic): value = 100 × (1 − (1 − r)^n), n = successful uses ----------
      Weapon skills count landed hits on enemies (on training dummies only while the skill is below dummyCap);
      Blocking counts successful blocks. A rise of at least `announceStep` shows a small message. */

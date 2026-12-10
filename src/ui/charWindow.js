@@ -6,7 +6,7 @@ import { CONFIG } from '../config.js';
 import { gameState } from '../state/gameState.js';
 import { CLASS_NAMES, SLOTS, SLOT_NAMES, getItem } from '../items/items.js';
 import { carriedWeight } from '../items/inventory.js';
-import { SKILL_KEYS, damageMultiplier, heroSkill, hitBonus, skillName } from '../combat/skills.js';
+import { SKILL_KEYS, damageMultiplier, heroSkill, hitChanceAt, skillName } from '../combat/skills.js';
 import { armorAt, armorReduction, blockChance } from '../combat/defense.js';
 import { clamp } from '../utils/math.js';
 
@@ -59,7 +59,7 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
   function renderStats() {
     const W = player.weapon, sk = W.weaponClass ? heroSkill(W.weaponClass) : 0, bc = blockChance(player);
     const ar = loc => { const a = armorAt(player, loc); return `${a}${a ? ` <i>(−${pct(armorReduction(a))})</i>` : ''}`; };
-    const hit = clamp(CONFIG.combat.baseHit + hitBonus(sk) + (W.accuracy || 0), ...CONFIG.combat.hitChance);
+    const hit = hitChanceAt(sk);   // the same for every target: only shields and armour defend
     statsEl.innerHTML = `
       <div class="row"><span>Zdraví</span><b>${Math.ceil(player.health)} / ${player.maxHealth}</b></div>
       <div class="row"><span>Zbroj (AR)</span><b>Hlava ${ar('head')} · Hruď ${ar('chest')} · Nohy ${ar('legs')}</b></div>

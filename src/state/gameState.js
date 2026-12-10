@@ -11,7 +11,8 @@ import { makeEquipment, makeItem } from '../items/items.js';
    - skills:    the hero's skill counters n (successful uses) by key: dagger, sword, axe, blocking
    - quests:    quest flags, keyed by quest id (empty for now)
    - entities:  records of the world / spawned entities, keyed by entity id (dummies, enemies, loot bags);
-                a defeated entity keeps its record with `dead: true`
+                a dead enemy keeps its record with `dead: true` and `diedAt` until its body disappears
+   - spawners:  spawn point state by spawner id: { slots: [{ enemy: entity id | null, respawnAt: game time | null }] }
    - stats:     counters (dummy hits, kills)
    - time:      game time in seconds (advances only while the game is not paused)
    - seed:      the world seed; the world is regenerated from it, never saved
@@ -39,6 +40,7 @@ export function createGameState() {
     skills: { dagger: 0, sword: 0, axe: 0, blocking: 0 },
     quests: {},
     entities: {},
+    spawners: {},
     stats: { dummyHits: 0, kills: 0 },
   };
 }
@@ -53,7 +55,7 @@ export function replaceGameState(data = {}) {
   for (const k of Object.keys(gameState)) delete gameState[k];
   for (const k of Object.keys(def)) {
     const d = def[k], v = src[k];
-    gameState[k] = v === undefined ? d : isPlainObject(d) && isPlainObject(v) && k !== 'entities' && k !== 'quests' ? { ...d, ...v } : v;
+    gameState[k] = v === undefined ? d : isPlainObject(d) && isPlainObject(v) && k !== 'entities' && k !== 'quests' && k !== 'spawners' ? { ...d, ...v } : v;
   }
   const inv = Array.isArray(gameState.inventory) ? gameState.inventory : [];
   gameState.inventory = Array.from({ length: packSize() }, (_, i) => inv[i] || null);
