@@ -3,7 +3,10 @@
 // boots with soles, a shaped head (nose, brow, eyes with whites and irises, eyelids, ears, lips), hair and beard from
 // layered strand clumps, and clothing with thickness and folds: a wool tunic with embroidered trims at the hem, cuffs and
 // neckline, trousers, a leather belt with a buckle and a pouch. Gear comes from the same equipment record as the in-world
-// model (hero/portraitGear.js), so both always show the same items. Pose: a relaxed contrapposto with idle breathing.
+// model (hero/portraitGear.js), so both always show the same items. Skeleton: the joints are named THREE.Bones (hips, spine,
+// chest, neck, head, armR/foreR/handR, thighR/shinR/footR … as in the world rig, hero/rig.js) with the smooth parts and the
+// gear attached rigidly to them; an AnimationMixer plays code-generated clips on them: a relaxed contrapposto with idle
+// breathing, and per arm a relaxed or a guard pose (weapon upright, shield in front), cross-faded when the equipment changes.
 // Materials: MeshStandard / MeshPhysical with the canvas textures of hero/textures.js. No rand: clumps use a local seed.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -11,6 +14,7 @@ import { CONFIG } from '../config.js';
 import { adiff, bump, ringBody, seeded, spindle, taper, tube } from './portraitGeo.js';
 import { buildGear } from './portraitGear.js';
 import { getItem } from '../items/items.js';
+import { sampleClip } from './clips.js';
 
 /* ---------- body dimensions (metres, feet at y 0, facing +z) ---------- */
 // torso rings: pelvis part (hips to the waist, in the pelvis frame) and chest part (waist to the neck, in the chest frame)
@@ -98,20 +102,23 @@ export function createPortraitModel(textures) {
     parent.add(m); return m;
   };
   const group = (parent, pos = [0, 0, 0], rot) => { const g = new THREE.Group(); g.position.set(...pos); if (rot) g.rotation.set(...rot); parent.add(g); return g; };
+  let boneList = null;   // the joints of the rig being built
+  const bone = (parent, pos, name) => { const b = new THREE.Bone(); b.name = name; b.position.set(...pos); parent.add(b); boneList.push(b); return b; };
   const dispose = o => o.traverse(c => { if (c.isMesh) c.geometry.dispose(); });
+  let lastT = null;
   // hair strands are collected per parent and merged into one mesh each (hundreds of clumps, a few draw calls)
   let bag = null;
   const hairGeo = (parent, geo) => { if (!bag.has(parent)) bag.set(parent, []); bag.get(parent).push(geo); };
   const flushHair = () => { for (const [parent, list] of bag) { mesh(parent, mergeGeometries(list), M.hair); list.forEach(g => g.dispose()); } bag = null; };
 
   function build(h) {
-    if (rig) { root.remove(rig.body); dispose(rig.body); }
-    const B = bodyOf(h.sex), body = group(root), F = B.sex === 'female', s = B.limbS;
+    if (rig) { root.remove(rig.body); dispose(rig.body); rig.mixer.stopAllAction(); rig.mixer.uncacheRoot(rig.body); }
+    const B = bodyOf(h.sex), body = group(root), F = B.sex === 'female', s = B.limbS; boneList = [];
     M.hair.color.set(h.appearance.hairColor); M.hair.sheenColor.set(h.appearance.hairColor).lerp(new THREE.Color('#FFE2B8'), .55);
     const R = { B, body, M, mesh, group, hero: h };
 
     /* pelvis: lower torso, tunic skirt with hem, trim; legs */
-    const pelvis = R.pelvis = group(body, [0, B.hipY, 0]);
+    const pelvis = R.pelvis = bone(body, [0, B.hipY, 0], 'hips');
     const low = ringBody(ringsOf(B.pelvis), { seg: 40, capStart: true, disp: torsoShape(B) }); low.translate(0, -B.hipY, 0); mesh(pelvis, low, M.tunic);
     const sk = skirtRings(B, B.hemY), folds = skirtFolds(B);
     const skirt = ringBody(sk, { seg: 56, disp: folds, off: .004 }); skirt.translate(0, -B.hipY, 0); mesh(pelvis, skirt, M.tunic);
@@ -124,7 +131,7 @@ export function createPortraitModel(textures) {
     R.legs = [-1, 1].map(side => buildLeg(R, side));
 
     /* chest: upper torso, neckline trim, neck, shoulders, arms, head */
-    const spine = R.spine = group(pelvis, [0, B.waistY - B.hipY, 0]), chest = R.chest = group(spine);
+    const spine = R.spine = bone(pelvis, [0, B.waistY - B.hipY, 0], 'spine'), chest = R.chest = bone(spine, [0, 0, 0], 'chest');
     const up = ringBody(ringsOf(B.chest), { seg: 40, disp: torsoShape(B) }); up.translate(0, -B.waistY, 0); mesh(chest, up, M.tunic);
     const ch = ringsOf(B.chest), nk = ch[ch.length - 2], nk2 = ch[ch.length - 1];
     const neckTrim = ringBody([{ ...nk, y: nk.y - .006 }, { ...nk2, y: nk2.y + .004 }], { seg: 40, off: .004, uv: 'band' }); neckTrim.translate(0, -B.waistY, 0); mesh(chest, neckTrim, M.trim);
@@ -133,21 +140,23 @@ export function createPortraitModel(textures) {
     neck.translate(0, -B.waistY, 0); mesh(chest, neck, M.skin);
     R.arms = [-1, 1].map(side => buildArm(R, side));
     R.head = buildHead(R, h);
+    R.skeleton = new THREE.Skeleton(boneList); boneList = null;
+    animateRig(R);
     return R;
   }
 
   /* ---------- legs: thigh, knee, shin (trousers), ankle boot with sole ---------- */
   function buildLeg(R, side) {
-    const { B, M } = R, s = B.limbS, hip = group(R.pelvis, [side * B.hipX, 0, 0]);
+    const { B, M } = R, s = B.limbS, S = side < 0 ? 'R' : 'L', hip = bone(R.pelvis, [side * B.hipX, 0, 0], 'thigh' + S);
     const tf = (a, y) => .0025 * Math.sin(a * 7 + y * 30) * bump(y, -.38, .05) + .0015 * Math.sin(a * 5 + 1);
     mesh(hip, ringBody([{ y: .06, rx: .075 * s, rz: .07 * s }, { y: 0, rx: .088 * s, rz: .082 * s, rzB: .09 * s }, { y: -.15, rx: .082 * s, rz: .08 * s, rzB: .086 * s },
       { y: -.3, rx: .068 * s, rz: .066 * s }, { y: -B.thighL - .02, rx: .058 * s, rz: .058 * s }], { seg: 28, disp: tf }), M.trousers);
-    const knee = group(hip, [0, -B.thighL, 0]);
+    const knee = bone(hip, [0, -B.thighL, 0], 'shin' + S);
     mesh(knee, new THREE.SphereGeometry(.059 * s, 20, 14), M.trousers);
     const sf = (a, y) => .004 * Math.sin(a * 6 + y * 40) * bump(y, -.28, .06);
     mesh(knee, ringBody([{ y: .01, rx: .058 * s, rz: .058 * s }, { y: -.12, rx: .058 * s, rz: .056 * s, rzB: .066 * s }, { y: -.25, rx: .05 * s, rz: .048 * s, rzB: .052 * s },
       { y: -B.shinL + .02, rx: .045 * s, rz: .045 * s }], { seg: 26, disp: sf }), M.trousers);
-    const ankle = group(knee, [0, -B.shinL, 0]);
+    const ankle = bone(knee, [0, -B.shinL, 0], 'foot' + S);
     buildBoot(R, ankle, side);
     return { hip, knee, ankle, gear: group(knee) };
   }
@@ -167,17 +176,17 @@ export function createPortraitModel(textures) {
   /* ---------- arms: shoulder cap, sleeves with folds and embroidered cuffs, hands ---------- */
   function buildArm(R, side) {
     const { B, M } = R, s = B.limbS, [sx, sy, sz] = B.shoulder;
-    const shoulder = group(R.chest, [side * sx, sy - B.waistY, sz]);
+    const S = side < 0 ? 'R' : 'L', shoulder = bone(R.chest, [side * sx, sy - B.waistY, sz], 'arm' + S);
     mesh(shoulder, new THREE.SphereGeometry(.066 * s, 24, 16), M.tunic, [side * -.012, -.004, 0], null).scale.set(1, 1.1, 1.05);
     const fu = (a, y) => .004 * Math.sin(a * 5 + y * 35) * bump(y, -B.upperL + .03, .05);
     mesh(shoulder, ringBody([{ y: .0, rx: .064 * s, rz: .066 * s }, { y: -.08, rx: .063 * s, rz: .062 * s }, { y: -.2, rx: .055 * s, rz: .055 * s }, { y: -B.upperL - .015, rx: .05 * s, rz: .05 * s }], { seg: 26, disp: fu }), M.tunic);
-    const elbow = group(shoulder, [0, -B.upperL, 0]);
+    const elbow = bone(shoulder, [0, -B.upperL, 0], 'fore' + S);
     mesh(elbow, new THREE.SphereGeometry(.05 * s, 20, 14), M.tunic);
     const ff = (a, y) => .0045 * Math.sin(a * 6 + y * 50) * bump(y, -B.foreL + .07, .05);
     mesh(elbow, ringBody([{ y: .01, rx: .05 * s, rz: .05 * s }, { y: -.1, rx: .048 * s, rz: .046 * s }, { y: -B.foreL + .035, rx: .044 * s, rz: .042 * s }, { y: -B.foreL + .012, rx: .046 * s, rz: .045 * s }], { seg: 26, disp: ff }), M.tunic);
     mesh(elbow, ringBody([{ y: -B.foreL + .05, rx: .046 * s, rz: .044 * s }, { y: -B.foreL + .012, rx: .047 * s, rz: .046 * s }], { seg: 26, off: .0035, uv: 'band' }), M.trim);
     mesh(elbow, tube(Array.from({ length: 20 }, (_, i) => { const a = i / 20 * Math.PI * 2; return [Math.sin(a) * .05 * s, -B.foreL + .012, Math.cos(a) * .049 * s]; }), .004, { segs: 40, radial: 5, closed: true }), M.tunic);
-    const wrist = group(elbow, [0, -B.foreL, 0]);
+    const wrist = bone(elbow, [0, -B.foreL, 0], 'hand' + S);
     mesh(wrist, ringBody([{ y: .03, rx: .025 * s, rz: .03 * s }, { y: -.008, rx: .022 * s, rz: .028 * s }], { seg: 16 }), M.skin);
     return { side, shoulder, elbow, wrist, hand: group(wrist), grip: null, gear: { upper: group(shoulder), fore: group(elbow) } };
   }
@@ -204,7 +213,7 @@ export function createPortraitModel(textures) {
   /* ---------- head: skull and face, eyes, ears, lips, brows; hair group ---------- */
   function buildHead(R, h) {
     const { B, M } = R, F = B.sex === 'female', k = B.headS;
-    const head = group(R.chest, [0, B.headY - B.waistY, .012]);
+    const neck = bone(R.chest, [0, B.neck[0] - B.waistY, 0], 'neck'), head = bone(neck, [0, B.headY - B.neck[0], .012], 'head');
     const jaw = F ? .9 : 1;
     const rings = [[-.118, .03, .035, .03, .045], [-.104, .048 * jaw, .052, .045, .036], [-.085, .062 * jaw, .07, .06, .02], [-.06, .07 * (F ? .95 : 1), .085, .078, .006], [-.03, .074, .093, .09, 0],
       [0, .077, .097, .099, -.004], [.03, .079, .096, .105, -.008], [.06, .08, .093, .107, -.01], [.09, .077, .087, .1, -.012], [.115, .066, .073, .086, -.012], [.132, .045, .049, .06, -.012], [.142, .014, .017, .02, -.012]]
@@ -424,30 +433,40 @@ export function createPortraitModel(textures) {
     }
   }
 
-  /* ---------- pose: contrapposto, the arms by what they hold; idle breathing ---------- */
-  function pose(R, t) {
-    const b = Math.sin(t * Math.PI * 2 / 4.3), b2 = Math.sin(t * Math.PI * 2 / 7.1);
-    R.pelvis.rotation.set(0, .05, -.035 + b2 * .004);
-    R.pelvis.position.y = R.B.hipY - .004;
-    R.spine.rotation.set(.02, -.06, .055 - b2 * .004);
-    R.chest.scale.set(1 + b * .006, 1 + b * .004, 1 + b * .011); R.chest.rotation.x = -b * .01;
-    R.head.head.rotation.set(.03 + b * .008, .14 + b2 * .02, -.035);
-    const [L, Rl] = [R.legs[1], R.legs[0]];
-    Rl.hip.rotation.set(.01, 0, .035); Rl.knee.rotation.x = .02; Rl.ankle.rotation.set(-.03, 0, -.035);
-    L.hip.rotation.set(-.15, -.12, .045); L.knee.rotation.x = .27; L.ankle.rotation.set(-.12, 0, -.01);
-    const arm = R.arms[0], sh = R.arms[1], shield = !!worn.shield, armed = !!worn.weapon;
-    // weapon hand: the forearm forward, the fist at waist-to-chest height, the weapon upright (blade / head up, slightly
-    // forward and outward, the edge toward the front); without a weapon the arm hangs relaxed
-    if (armed) { arm.shoulder.rotation.set(-.22 + b * .008, 0, -.16); arm.elbow.rotation.set(-1.3, 0, .12); arm.wrist.rotation.set(0, 0, 0); }
-    else { arm.shoulder.rotation.set(.05 + b * .01, 0, -.07 - b * .006); arm.elbow.rotation.set(-.14, 0, 0); arm.wrist.rotation.set(0, .2, 0); }
-    // shield arm: the forearm across the front of the body, the shield strapped to it facing forward over the left side
-    if (shield) { sh.shoulder.rotation.set(-.12 + b * .008, 0, .32); sh.elbow.rotation.set(-1.45, 0, -.62); sh.wrist.rotation.set(0, 0, 0); }
-    else { sh.shoulder.rotation.set(.03 + b * .01, 0, .1 + b * .006); sh.elbow.rotation.set(-.16, 0, 0); sh.wrist.rotation.set(0, -.2, 0); }
-    if (armed && arm.grip) {   // the grip, oriented in the chest frame
+  /* ---------- pose: clips on the skeleton (contrapposto, breathing, the arms by what they hold) ---------- */
+  // one loop of 8.6 s: breathing every 4.3 s, a slower sway every 8.6 s
+  function animateRig(R) {
+    const T = 8.6, n = 43, W = Math.PI * 2, br = t => Math.sin(t * W / 4.3), sw = t => Math.sin(t * W / T);
+    const mixer = R.mixer = new THREE.AnimationMixer(R.body);
+    const act = (name, bones, fn, opts) => { const a = mixer.clipAction(sampleClip(name, T, n, fn, bones, opts)); a.play(); return a; };
+    const body = ['hips', 'spine', 'chest', 'neck', 'head', 'thighR', 'shinR', 'footR', 'thighL', 'shinL', 'footL'];
+    act('portrait:stand', body, t => { const b = br(t), b2 = sw(t); return {
+      hipsPos: [0, R.B.hipY - .004, 0], hips: [0, .05, -.035 + b2 * .004], spine: [.02, -.06, .055 - b2 * .004],
+      chest: [-b * .01, 0, 0], chestScale: [1 + b * .006, 1 + b * .004, 1 + b * .011], head: [.03 + b * .008, .14 + b2 * .02, -.035],
+      thighR: [.01, 0, .035], shinR: [.02, 0, 0], footR: [-.03, 0, -.035], thighL: [-.15, -.12, .045], shinL: [.27, 0, 0], footL: [-.12, 0, -.01] }; },
+      { hips: [0, R.B.hipY, 0], scale: ['chest'] });
+    // weapon arm: relaxed, or the guard (forearm forward, fist at waist-to-chest height; the grip turns the weapon upright)
+    // shield arm: relaxed, or the forearm across the front of the body with the shield facing forward over the left side
+    R.arm = {
+      R: { relaxed: act('portrait:armR:relaxed', ['armR', 'foreR', 'handR'], t => { const b = br(t); return { armR: [.05 + b * .01, 0, -.07 - b * .006], foreR: [-.14, 0, 0], handR: [0, .2, 0] }; }),
+           guard: act('portrait:armR:guard', ['armR', 'foreR', 'handR'], t => ({ armR: [-.22 + br(t) * .008, 0, -.16], foreR: [-1.3, 0, .12] })), w: 0 },
+      L: { relaxed: act('portrait:armL:relaxed', ['armL', 'foreL', 'handL'], t => { const b = br(t); return { armL: [.03 + b * .01, 0, .1 + b * .006], foreL: [-.16, 0, 0], handL: [0, -.2, 0] }; }),
+           guard: act('portrait:armL:guard', ['armL', 'foreL', 'handL'], t => ({ armL: [-.12 + br(t) * .008, 0, .32], foreL: [-1.45, 0, -.62] })), w: 0 },
+    };
+  }
+  // advance the mixer; the arm poses cross-fade toward what is worn (snap: jump there at once)
+  function pose(R, dt, snap) {
+    for (const [s, want] of [['R', worn.weapon ? 1 : 0], ['L', worn.shield ? 1 : 0]]) {
+      const A = R.arm[s]; A.w = snap ? want : A.w + (want - A.w) * (1 - Math.exp(-dt / .08));
+      A.guard.setEffectiveWeight(A.w); A.relaxed.setEffectiveWeight(1 - A.w);
+    }
+    R.mixer.update(dt);
+    const arm = R.arms[0], sh = R.arms[1];
+    if (worn.weapon && arm.grip) {   // the grip, oriented in the chest frame: the weapon upright, a little forward and outward
       const d = _v1.set(-.26, 1, .36).normalize(), y = _v2.copy(d).negate(), z = _v3.set(0, 0, -1).addScaledVector(y, y.z).normalize();
       orientIn(arm.grip, R.chest, _v4.crossVectors(y, z), y, z);
     }
-    if (shield && R.shieldFace?.parent) {   // face forward (tilted a touch up), the boss over the fist, the forearm behind it
+    if (worn.shield && R.shieldFace?.parent) {   // face forward (tilted a touch up), the boss over the fist, the forearm behind it
       const y = _v1.set(0, .06, 1).normalize(), z = _v2.set(0, 1, 0).addScaledVector(y, -y.y).normalize();
       R.chest.updateWorldMatrix(true, false); (sh.grip || sh.hand).updateWorldMatrix(true, false);
       const mid = R.chest.worldToLocal((sh.grip || sh.hand).localToWorld(_v5.set(0, 0, 0))).addScaledVector(y, .055).add(_v3.set(.08, .02, 0));   // a little toward the left edge of the body
@@ -487,10 +506,10 @@ export function createPortraitModel(textures) {
     setHero(h, eq) {
       const key = JSON.stringify([h.sex, h.appearance]); hero = h;
       if (key === heroKey && rig) return;
-      heroKey = key; rig = build(h); worn = {}; dress(eq, true); pose(rig, 0);
+      heroKey = key; rig = build(h); worn = {}; dress(eq, true); pose(rig, 0, true);
     },
-    setEquipment(eq) { if (rig) { dress(eq, false); pose(rig, 0); } },
-    animate(t) { if (rig) pose(rig, t); },
+    setEquipment(eq) { if (rig) { dress(eq, false); pose(rig, 0, false); } },
+    animate(t) { if (!rig) return; const dt = lastT === null ? 0 : Math.min(.1, Math.max(0, t - lastT)); lastT = t; pose(rig, dt, false); },
   };
 }
 

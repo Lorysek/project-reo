@@ -165,6 +165,26 @@ export const CONFIG = {
           ringOpacity: .85, numberTime: .9, numberRise: 1.1, missTrail: .3,
           shakeDecay: 1.6, shakeOffset: .45, shakeStrength: 1 },   // shake = trauma², decays per second; strength 0 turns it off
   },
+  /* ---------- character animation (hero/clips.js, hero/animator.js) ----------
+     Gait: stride = distance per full cycle (two steps), beta = share of the cycle a foot is on the ground, forward = shift of
+     the stance range ahead of the hips, footX = feet apart, lift = swing-foot lift, heelLift = heel rise at toe-off, hipY /
+     bob = pelvis height and bounce, sway / yaw / roll = pelvis side shift, turn and tilt, lean = upper body forward,
+     armSwing / armBias = arm swing and its centre, elbow / elbowFwd = elbow bend and the extra bend on the forward swing,
+     weapon = the weapon's pitch held by the wrist through the swing.
+     The playback follows the speed (phase += distance / stride), so the planted foot does not slide. */
+  animation: {
+    gait: {
+      walk: { stride: 1.15, beta: .6, forward: -.045, footX: .11, lift: .1, heelLift: .07, hipY: .855, bob: .02, sway: .026, yaw: .09, roll: .035, lean: .05,
+              armSwing: .32, armBias: -.04, elbow: .22, elbowFwd: .3, weapon: -1.0, run: false },
+      run: { stride: 2.6, beta: .3, forward: -.02, footX: .085, lift: .26, heelLift: .1, hipY: .77, bob: .04, sway: .016, yaw: .13, roll: .03, lean: .2,
+             armSwing: .55, armBias: -.22, elbow: 1.25, elbowFwd: .35, weapon: -1.55, run: true },
+    },
+    moveBlend: [.08, .6], runBlend: [2.9, 4.3],   // speeds: standing → walking, walking → running
+    fade: .07, fastFade: .025,                    // cross-fade time constants (s): ≈ 0.2 s to settle; strike and death snap in faster
+    twist: { windup: .4, strike: .35, aimSpine: .5 },   // chest twist of the wind-up / chop (rad); share of the aim turn in the spine
+    hitStop: { hit: .045, heavy: .05, block: .035 },    // animation-only hold on impact: hit + heavy × weapon shake, block (s)
+    ik: { maxStep: .35, iterations: 24 },          // foot IK: the largest ground height difference a foot follows, CCD iterations
+  },
   // enemy types: health, damage × damageScale, fixed skill values (weapon classes and blocking, 0–100; the same hit and block
   // formulas as the hero), AI ranges (units), speeds, idle time [min, max] (s), respawnTime (s after death, see `spawners`),
   // model look (colour keys from `colors`).

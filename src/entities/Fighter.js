@@ -1,7 +1,8 @@
 // Fighter: an entity with a character model, worn equipment and a swing timer (the Player and every Enemy).
 // Saved: position, rotation, health, dead, equipment { head, chest, legs, weapon, shield } (item instances).
-// Transient: swing timer, walk cycle, knockback, hit flash, shield raise, weapon raise (the visible wind-up), the fight-stance
-// blend, and the sinking / fading of a body about to disappear (setVanish).
+// Transient: swing timer, stride phase, knockback, hit flash, shield raise, weapon raise (the visible wind-up), the fight-stance
+// blend, and the sinking / fading of a body about to disappear (setVanish). The model is a skinned character animated by an
+// AnimationMixer (hero/animator.js); hits and blocks trigger its reactions and a short animation hit-stop.
 import { CONFIG } from '../config.js';
 import { Entity } from './Entity.js';
 import { animateCharacter, buildCharacterModel, setEquipmentModel, setFlash, setSilhouette } from '../hero/model.js';
@@ -24,19 +25,20 @@ export class Fighter extends Entity {
   }
 
   resetFighter() {
-    Object.assign(this, { speed: 0, phase: 0, flash: 0, knock: null, sinceHurt: 99, deadT: this.state.dead ? 99 : 0, aimYaw: 0, blockT: 0, raise: 0, guard: 0 });
+    Object.assign(this, { speed: 0, phase: 0, flash: 0, knock: null, sinceHurt: 99, deadT: this.state.dead ? 99 : 0, aimYaw: 0, blockT: 0, raise: 0, guard: 0, snapAnim: true });
+    this.parts.anim.reset();
     this.setVanish(0);
     Object.assign(this.combat, createCombat(this.weaponId));
   }
 
   // Replace the character model with one built from another look (the hero's sex, hair …), dressed in the same equipment.
   rebuildModel(look) {
-    const old = this.parts.root, parent = old.parent;
-    parent?.remove(old); old.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
+    const old = this.parts, parent = old.root.parent;
+    parent?.remove(old.root); this.disposeModel(old);
     this.parts = buildCharacterModel(parent, look);
     this.mesh = this.parts.root; this.mesh.userData.entity = this;
     setEquipmentModel(this.parts, this.equipment);
-    this.parts.silOn = undefined;
+    this.snapAnim = true;
   }
 
   get equipment() { return this.state.equipment; }
@@ -57,10 +59,16 @@ export class Fighter extends Entity {
     const kb = hit.knockback || 0, T = CONFIG.combat.knockbackTime;
     if (kb > 0) this.knock = { vx: hit.dirX * kb / T, vz: hit.dirZ * kb / T, t: T };
     if (this.state.health <= 0) this.die();
+    // game feel: the target flinches (stronger for heavy blows) and both poses hold for a moment (animation only)
+    const HS = CONFIG.animation.hitStop, stop = HS.hit + HS.heavy * (hit.weapon?.shake || 0);
+    if (this.alive) this.parts.anim.hit(.7 + kb); this.parts.anim.hitStop(stop); hit.source?.parts?.anim.hitStop(stop);
     return true;
   }
 
-  onBlock() { this.blockT = CONFIG.combat.blockTime; this.sinceHurt = 0; }   // the shield took it: no damage, raise the shield
+  onBlock(b) {   // the shield took it: no damage, raise the shield; a shorter hold on both
+    this.blockT = CONFIG.combat.blockTime; this.sinceHurt = 0;
+    this.parts.anim.block(); this.parts.anim.hitStop(CONFIG.animation.hitStop.block); b?.source?.parts?.anim.hitStop(CONFIG.animation.hitStop.block);
+  }
 
   canRegen() { return true; }   // health regenerates after regenDelay s without being hurt (enemies: only out of a fight)
 
@@ -106,10 +114,12 @@ export class Fighter extends Entity {
     }
   }
 
-  dispose() {   // removed for good (a despawned body): free the merged geometries and this character's materials
-    super.dispose();
-    this.mesh?.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
-    for (const m of Object.values(this.parts.mats)) m.dispose(); this.parts.sil?.dispose();
+  dispose() {   // removed for good (a despawned body): free this character's materials and its mixer (the geometry is shared)
+    super.dispose(); this.disposeModel(this.parts);
+  }
+  disposeModel(P) {
+    for (const m of Object.values(P.mats)) m.dispose(); P.sil?.dispose();
+    P.anim.mixer.stopAllAction(); P.anim.mixer.uncacheRoot(P.root); P.skeleton.dispose();
   }
 
   // A body about to disappear: k = 0 (normal) … 1 (sunk sinkDepth into the ground and faded out).

@@ -23,11 +23,12 @@ const belt = (p, t, r) => { p(t, Cyl(r, r, .06, 8), '#3A2616', 0, .1, 0); p(t, B
 
 /* =====================================================================
    MODELS by item `model`, each { kind, build }:
-   - hand:   build(p, g) in the hand frame (local −y runs from the grip to the tip, −z is the edge)
-   - shield: build(p, g) in the left-arm frame
+   - hand:   build(p, g) at the fist of the right hand (local −y runs from the grip to the tip along the forearm, −z is the edge)
+   - shield: build(p, g) on the left forearm (the face is +x, along the forearm)
    - head:   build(p, head) in the head frame (head centre at y 0.13)
-   - chest:  build(p, { torso, armR, armL }) in the torso frame (waist at y 0, shoulders at y 0.6), arms optional
-   - leg:    build(p, leg) once per leg, in the leg frame (hip at y 0, foot at y −0.84)
+   - chest:  build(p, { torso, armR, armL }) in the torso frame (waist at y 0, shoulders at y 0.6), arms optional (shoulder at
+             y 0, elbow at −0.3: a piece is skinned to the arm segment its centre lies in)
+   - leg:    build(p, leg) once per leg, in the leg frame (hip at y 0, knee at −0.41, ankle at −0.8, foot at −0.84)
    - free:   build(p, g) standing on y = 0 (pack items, the loot bag)
    ===================================================================== */
 export const ITEM_MODELS = {
@@ -62,7 +63,8 @@ export const ITEM_MODELS = {
     for (const [y, r] of [[.5, .244], [.32, .264], [.2, .277]]) p(torso, Cyl(r, r, .022, 8), 'gambesonSeam', 0, y, 0);
     p(torso, Cyl(.152, .2, .09, 8), 'gambesonSeam', 0, .66, 0); p(torso, Cyl(.33, .33, .02, 8), 'gambesonSeam', 0, -.09, 0);
     belt(p, torso, .29);
-    for (const a of [armR, armL]) if (a) { p(a, Cyl(.088, .078, .44, 6), 'gambeson', 0, -.22, 0); p(a, Cyl(.08, .08, .02, 6), 'gambesonSeam', 0, -.43, 0); } } },
+    for (const a of [armR, armL]) if (a) {   // the sleeve in two pieces, above and below the elbow (-0.3), so it bends with the arm
+      p(a, Cyl(.088, .082, .3, 6), 'gambeson', 0, -.15, 0); p(a, Cyl(.082, .078, .14, 6), 'gambeson', 0, -.37, 0); p(a, Cyl(.08, .08, .02, 6), 'gambesonSeam', 0, -.43, 0); } } },
   leatherArmor: { kind: 'chest', build(p, { torso }) {   // hardened leather cuirass with shoulder guards and a skirt of strips
     p(torso, Cyl(.232, .282, .5, 8), 'leatherArmor', 0, .38, 0);
     for (const s of [-1, 1]) p(torso, Ico(.13), 'leatherDark', .25 * s, .62, 0, 0, 0, 0, 1, .55, 1.1);
@@ -73,12 +75,12 @@ export const ITEM_MODELS = {
     p(torso, Cyl(.232, .292, .64, 8), 'mail', 0, .34, 0); p(torso, Cyl(.292, .372, .36, 8), 'mail', 0, -.08, 0);
     p(torso, Cyl(.374, .374, .03, 8), 'mailDark', 0, -.255, 0); p(torso, Cyl(.17, .215, .08, 8), 'mailDark', 0, .66, 0);
     belt(p, torso, .3);
-    for (const a of [armR, armL]) if (a) { p(a, Cyl(.09, .084, .3, 6), 'mail', 0, -.15, 0); p(a, Cyl(.086, .086, .025, 6), 'mailDark', 0, -.3, 0); } } },
+    for (const a of [armR, armL]) if (a) { p(a, Cyl(.09, .084, .3, 6), 'mail', 0, -.15, 0); p(a, Cyl(.086, .086, .025, 6), 'mailDark', 0, -.29, 0); } } },
   legWraps: { kind: 'leg', build(p, l) {   // linen wraps on the shins, held by crossed leather garters
     p(l, Cyl(.08, .078, .32, 6), 'wraps', 0, -.62, 0);
     p(l, Cyl(.083, .083, .018, 6), 'leatherDark', 0, -.55, 0, 0, 0, .28); p(l, Cyl(.083, .083, .018, 6), 'leatherDark', 0, -.69, 0, 0, 0, -.28); } },
   leatherGreaves: { kind: 'leg', build(p, l) {   // leather shin guards with a knee cop
-    p(l, Cyl(.09, .082, .34, 6), 'leatherArmor', 0, -.6, 0); p(l, Ico(.062), 'leatherDark', 0, -.4, .055, 0, 0, 0, 1, .8, .8);
+    p(l, Cyl(.09, .082, .34, 6), 'leatherArmor', 0, -.6, 0); p(l, Ico(.062), 'leatherDark', 0, -.43, .055, 0, 0, 0, 1, .8, .8);   // the knee cop rides on the shin
     for (const y of [-.5, -.7]) p(l, Cyl(.093, .093, .02, 6), 'leatherDark', 0, y, 0); } },
   coins: { kind: 'free', build(p, g) {
     for (let i = 0; i < 4; i++) p(g, Cyl(.09, .09, .028, 10), 'coin', (i % 2) * .012, .014 + i * .03, 0);
