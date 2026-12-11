@@ -46,6 +46,10 @@ import { createMessages, createSkillLog } from './ui/messages.js';
 import { createPlaceName } from './ui/placeName.js';
 import { createDeathScreen } from './ui/deathScreen.js';
 import { createCharWindow } from './ui/charWindow.js';
+import { createTradeWindow } from './ui/tradeWindow.js';
+import { createHealthHud } from './ui/healthHud.js';
+import { createNpcs } from './entities/NPC.js';
+import { updateFood } from './items/food.js';
 import { buildMapImage } from './map/mapImage.js';
 import { createMapRenderer } from './map/mapView.js';
 import { loadExploration, revealAll, revealAround, syncExploration } from './map/exploration.js';
@@ -92,6 +96,7 @@ const pickTargets = [...terrainChunks, ...rockChunks, bridgeMesh, fordMesh];
 { const s = nearestFree(cellOf(VX + VIL.heroStart[0]), cellOf(VZ + VIL.heroStart[1])); player.teleport(cellCenter(s[0]), cellCenter(s[1]), Math.PI / 4); player.setSpawn(); }
 entities.add(player); player.applyAppearance();   // the hero's sex and looks (rebuilt again when a save is loaded)
 dummySpawns.forEach((d, i) => entities.add(new Dummy('dummy-' + i, d)));   // world entities: ids follow the config order
+createNpcs(scene, entities);                                               // friendly villagers (CONFIG.npcs): the merchant Bořek in Radim
 const spawners = createSpawners(ctx); spawners.sync();                      // spawn points (CONFIG.spawners): the bandit camp at the forest edge
 
 await step('Drawing the map…'); const mapRenderer = createMapRenderer(buildMapImage());   // the map image, painted once from the world data
@@ -107,21 +112,34 @@ const itemArt = createItemRenderer();   // item icons (rendered once now); its r
 const portraitModel = createPortraitModel(createHeroTextures()), portrait = createPortraitView(itemArt, portraitModel);   // high-detail hero: character window + creation
 const charWin = createCharWindow({ player, inventory, icons: itemArt.icons, preview: portrait, onToggle: () => updateAiPause() });   // enemy AI pauses while it is open
 const fullMap = createFullMap(mapRenderer, { player, entities, onToggle: () => updateAiPause() });   // M: the full map (the AI pauses too)
+const tradeWin = createTradeWindow({ player, inventory, icons: itemArt.icons, onToggle: () => updateAiPause() });   // a merchant's goods (the AI pauses too)
+const healthHud = createHealthHud({ player, icons: itemArt.icons });   // bottom left: the vertical health bar and the food effects above it
 const minimap = createMinimap(mapRenderer, { player, entities, onClick: () => toggleMap() });
-function updateAiPause() { entities.aiPaused = charWin.isOpen || fullMap.isOpen; }
+function updateAiPause() { entities.aiPaused = charWin.isOpen || fullMap.isOpen || tradeWin.isOpen; }
 let creation = null;   // the character creation dialog (below); nothing is saved while it is open
-const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creation?.isOpen, beforeSave: () => syncExploration(0, true), onStateApplied: () => { loadExploration(); revealAround(player.x, player.z); spawners.sync(); entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = null; deathScreen.reset(); inventory.events.emit('changed'); } });
+const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creation?.isOpen, beforeSave: () => syncExploration(0, true), onStateApplied: () => { loadExploration(); revealAround(player.x, player.z); spawners.sync(); entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = pendingTalk = null; tradeWin.close(); healthHud.reset(); deathScreen.reset(); inventory.events.emit('changed'); } });
 const profiler = createProfiler(renderer, scene);   // debug mode: CPU / GPU time per system (measures only)
 const resolution = createDynamicResolution(renderer, profiler);   // ~85% resolution only while frames run over budget
 creation = createCreation({ view: portrait, onStart: hero => saves.newGame(hero) });   // new game: choose sex, name and looks first
-const menu = setupMenu(saves, () => { charWin.close(); fullMap.close(); creation.open({ cancellable: true }); }), debug = createDebug(ctx, { profiler, resolution }), fx = tagSystem(scene, 'combat', () => createCombatFx(ctx));
+const menu = setupMenu(saves, () => { charWin.close(); fullMap.close(); tradeWin.close(); creation.open({ cancellable: true }); }), debug = createDebug(ctx, { profiler, resolution }), fx = tagSystem(scene, 'combat', () => createCombatFx(ctx));
 const paused = () => menu.isOpen || creation.isOpen;
 // loot bags: a left click opens one within reach, or walks to it and opens it on arrival
 let pendingLoot = null;
 const inLootRange = b => Math.hypot(b.x - player.x, b.z - player.z) <= CONFIG.inventory.lootRange;
+// friendly NPCs: a right click talks to one within CONFIG.npc.talkRange (a merchant opens his trade window), or walks there first
+let pendingTalk = null;
+const inTalkRange = n => Math.hypot(n.x - player.x, n.z - player.z) <= CONFIG.npc.talkRange;
+function talkTo(n) {
+  pendingLoot = null;
+  if (!inTalkRange(n)) { pendingTalk = updateInput.walkTo(n, true) ? n : null; return; }
+  pendingTalk = null; player.path.length = 0; player.rot = Math.atan2(n.x - player.x, n.z - player.z);
+  if (n.isMerchant) { charWin.close(); fullMap.close(); tradeWin.open(n); }
+  else n.interact(player);
+}
 const updateInput = setupInput(ctx, pickTargets, { isPaused: paused, canTeleport: () => debug.enabled, onTeleport: (x, z) => { player.teleport(x, z); entities.syncMeshes(); snapCamera(); },
-  onLoot: bag => { if (inLootRange(bag)) { pendingLoot = null; charWin.openLoot(bag); } else if (updateInput.walkTo(bag, true)) pendingLoot = bag; },
-  onWalk: () => { pendingLoot = null; } });
+  onTalk: talkTo,
+  onLoot: bag => { pendingTalk = null; if (inLootRange(bag)) { pendingLoot = null; charWin.openLoot(bag); } else if (updateInput.walkTo(bag, true)) pendingLoot = bag; },
+  onWalk: () => { pendingLoot = pendingTalk = null; } });
 inventory.events.on('lootChanged', bag => { if (bag.empty) entities.remove(bag); });   // an emptied bag disappears
 const quickEquip = cls => { if (inventory.quickEquip(cls)) notify(`${player.weapon.name}: švih ${player.weapon.swingTime} s · dosah ${player.weapon.reach}`); };
 const giveAll = () => { for (const id of Object.keys(ITEMS)) inventory.addToPack(makeItem(id, ITEMS[id].stackable ? 10 : 1)); notify('Debug: one of every item added to the pack'); };
@@ -132,11 +150,11 @@ const clearanceCheck = async () => {   // debug: the shield clearance check (deb
   notify(`Shield clearance: ${r.ok ? 'OK' : 'FAIL'} · min gap ${r.minGap.toFixed(3)} · portrait grip ${r.gripOk ? 'OK' : 'FAIL'} (${r.rows.length + r.grips.length} checks, see console)`, r.ok ? 'ok' : 'error');
   return r;
 };
-const toggleChar = () => { if (!menu.isOpen && !creation.isOpen) { fullMap.close(); charWin.toggle(); } };
-function toggleMap() { if (!menu.isOpen && !creation.isOpen) { charWin.close(); fullMap.toggle(); } }
+const toggleChar = () => { if (!menu.isOpen && !creation.isOpen) { fullMap.close(); tradeWin.close(); charWin.toggle(); } };
+function toggleMap() { if (!menu.isOpen && !creation.isOpen) { charWin.close(); tradeWin.close(); fullMap.toggle(); } }
 const debugReveal = () => { if (debug.enabled) { revealAll(); notify('Debug: the whole map revealed'); } };
 setupHotkeys({ F5: () => { if (!creation.isOpen) saves.save(); }, F9: () => { if (!creation.isOpen) saves.load(); }, F3: () => debug.toggle(),
-  Escape: () => { if (creation.isOpen) { if (creation.cancellable) creation.close(); } else if (fullMap.isOpen) fullMap.close(); else if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
+  Escape: () => { if (creation.isOpen) { if (creation.cancellable) creation.close(); } else if (fullMap.isOpen) fullMap.close(); else if (tradeWin.isOpen) tradeWin.close(); else if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
   c: toggleChar, C: toggleChar, i: toggleChar, I: toggleChar, m: toggleMap, M: toggleMap,
   g: () => { if (debug.enabled) giveAll(); }, G: () => { if (debug.enabled) giveAll(); },
   h: () => debug.toggleHalfRes(), H: () => debug.toggleHalfRes(),   // debug mode: half resolution (CPU / GPU test)
@@ -145,7 +163,7 @@ setupHotkeys({ F5: () => { if (!creation.isOpen) saves.save(); }, F9: () => { if
   ...Object.fromEntries(CONFIG.combat.quickEquipKeys.map((cls, i) => [String(i + 1), () => quickEquip(cls)])) });   // 1 / 2 / 3: equip a dagger / sword / axe from the pack
 combatEvents.on('death', ({ entity, killer }) => {
   if (entity === player) {   // the death screen fades in (ui/deathScreen.js); every enemy forgets the hero
-    charWin.close(); fullMap.close(); pendingLoot = null;
+    charWin.close(); fullMap.close(); tradeWin.close(); pendingLoot = pendingTalk = null;
     for (const e of entities.byType('enemy')) if (e.combat.target === player) e.loseTarget();
   } else if (entity.type === 'enemy') {
     if (killer === player) gameState.stats.kills++;
@@ -159,7 +177,7 @@ entities.syncMeshes(); snapCamera();
 loadExploration(); resetSkillMessages(); if (!saves.loadOnStart()) creation.open();   // no save: create the hero before the world shows
 loading.remove();
 Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
-  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, creation, portrait, portraitModel, profiler, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer } });   // console debugging & smoke checks
+  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, tradeWin, healthHud, creation, portrait, portraitModel, profiler, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);
 const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
@@ -167,7 +185,7 @@ renderer.setAnimationLoop(() => {
   profiler.frameStart();   // debug mode only: per-system timing (pBegin / pEnd do nothing while it is off)
   timer.update(); const dt = Math.min(Math.max(timer.getDelta(), 0), .1), t = timer.getElapsed();
   waveTime.value = t;
-  if (!paused()) { gameState.time += dt; pBegin('input'); updateInput(); pEnd(); pBegin('entities'); entities.update(dt, t); spawners.update(); pEnd(); placeName.update(player, dt); }
+  if (!paused()) { gameState.time += dt; updateFood(player, dt); pBegin('input'); updateInput(); pEnd(); pBegin('entities'); entities.update(dt, t); spawners.update(); pEnd(); placeName.update(player, dt); }
   pBegin('entities'); entities.syncMeshes(); pEnd(); pBegin('combat'); updateEffects(paused() ? 0 : dt); pEnd();
   pBegin('clouds'); updateSkyLife(dt, t, focus); pEnd(); pBegin('water'); updateFord(dt, t); pEnd();
   pBegin('village');
@@ -185,11 +203,15 @@ renderer.setAnimationLoop(() => {
   if (pendingLoot && (!pendingLoot.manager || !player.alive)) pendingLoot = null;
   if (pendingLoot && inLootRange(pendingLoot)) { charWin.openLoot(pendingLoot); pendingLoot = null; }
   else if (pendingLoot && !player.path.length) pendingLoot = null;   // stopped short of it (blocked)
+  if (pendingTalk && (!pendingTalk.manager || !player.alive || paused())) pendingTalk = null;
+  if (pendingTalk && inTalkRange(pendingTalk)) talkTo(pendingTalk);
+  else if (pendingTalk && !player.path.length) pendingTalk = null;
+  tradeWin.update(); healthHud.update(dt);
   revealAround(player.x, player.z); syncExploration(dt);   // fog of war on the maps (only re-checked after moving)
   minimap.update(dt); fullMap.update(dt);
   saves.update(dt);
   debug.update(dt);
-  statsEl.textContent = `Health ${Math.ceil(player.health)} / ${player.maxHealth} · ${player.weapon.name} · Kills ${gameState.stats.kills} · Dummy hits ${gameState.stats.dummyHits}`;
+  statsEl.textContent = `${player.weapon.name} · Kills ${gameState.stats.kills} · Dummy hits ${gameState.stats.dummyHits}`;
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 1) { const r = renderer.info.render; perfEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${r.calls} draws · ${(r.triangles / 1000).toFixed(0)}k tris`; fpsAcc = 0; fpsN = 0; }
   resolution.update(dt);

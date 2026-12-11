@@ -82,10 +82,19 @@ export const ITEM_MODELS = {
   leatherGreaves: { kind: 'leg', build(p, l) {   // leather shin guards with a knee cop
     p(l, Cyl(.09, .082, .34, 6), 'leatherArmor', 0, -.6, 0); p(l, Ico(.062), 'leatherDark', 0, -.43, .055, 0, 0, 0, 1, .8, .8);   // the knee cop rides on the shin
     for (const y of [-.5, -.7]) p(l, Cyl(.093, .093, .02, 6), 'leatherDark', 0, y, 0); } },
-  coins: { kind: 'free', build(p, g) {
-    for (let i = 0; i < 4; i++) p(g, Cyl(.09, .09, .028, 10), 'coin', (i % 2) * .012, .014 + i * .03, 0);
-    for (let i = 0; i < 2; i++) p(g, Cyl(.09, .09, .028, 10), 'coin', .17, .014 + i * .03, .06);
-    p(g, Cyl(.09, .09, .028, 10), 'coin', -.12, .06, .12, .9, 0, .3); } },
+  coins: { kind: 'free', build(p, g) {   // zlaťáky: stacked gold coins, each with a darker rim and a raised centre
+    const coin = (x, y, z, rx = 0, rz = 0) => { const c = p(g, Cyl(.09, .09, .028, 12), 'coinEdge', x, y, z, rx, 0, rz);
+      p(c, Cyl(.078, .078, .031, 12), 'coin'); p(c, Cyl(.04, .04, .034, 8), 'coin', 0, 0, 0, 0, .3, 0); };
+    for (let i = 0; i < 4; i++) coin((i % 2) * .012, .014 + i * .03, 0);
+    for (let i = 0; i < 2; i++) coin(.17, .014 + i * .03, .06);
+    coin(-.12, .06, .12, .9, .3); } },
+  roastMeat: { kind: 'free', build(p, g) {   // pečené maso: a roasted haunch on the bone, browned crust, a cut showing the fat
+    p(g, Ico(.17, 1), 'meatCrust', 0, .15, 0, 0, 0, 0, 1.35, .85, 1);
+    p(g, Ico(.15, 1), 'meat', .03, .17, .02, 0, .4, 0, 1.25, .8, .95);
+    for (const [x, z] of [[-.08, .07], [.06, .1], [.1, -.06], [-.05, -.09]]) p(g, Ico(.045), 'meatCrust', x, .27, z);
+    p(g, Cyl(.1, .1, .02, 8), 'meatFat', .2, .16, 0, 0, 0, Math.PI / 2, 1, 1, .8);
+    p(g, Cyl(.03, .03, .2, 6), 'bone', .27, .17, 0, 0, 0, Math.PI / 2);
+    p(g, Ico(.042), 'bone', .38, .19, .02); p(g, Ico(.04), 'bone', .38, .15, -.02); } },
   bread: { kind: 'free', build(p, g) {
     p(g, Ico(.2, 1), 'bread', 0, .12, 0, 0, 0, 0, 1.35, .62, 1);
     for (const x of [-.1, 0, .1]) p(g, Box(.025, .02, .18), 'breadTop', x, .235, 0, 0, .35, 0); } },

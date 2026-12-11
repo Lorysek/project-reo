@@ -70,6 +70,7 @@ export class Fighter extends Entity {
     this.parts.anim.block(); this.parts.anim.hitStop(CONFIG.animation.hitStop.block); b?.source?.parts?.anim.hitStop(CONFIG.animation.hitStop.block);
   }
 
+  regenRate() { return this.stats.regen || 0; }   // health / s (the hero adds food bonuses)
   canRegen() { return true; }   // health regenerates after regenDelay s without being hurt (enemies: only out of a fight)
 
   die() { super.die(); this.deadT = 0; this.knock = null; this.blockT = 0; this.combat.target = null; this.combat.phase = 'idle'; }
@@ -83,7 +84,8 @@ export class Fighter extends Entity {
       this.separate();
       this.sinceHurt += dt; this.blockT = Math.max(0, this.blockT - dt);
       const S = this.stats;
-      if (S.regen && this.sinceHurt > S.regenDelay && this.canRegen() && this.state.health < this.state.maxHealth) this.state.health = Math.min(this.state.maxHealth, this.state.health + S.regen * dt);
+      const rate = this.regenRate();
+      if (rate && this.sinceHurt > S.regenDelay && this.canRegen() && this.state.health < this.state.maxHealth) this.state.health = Math.min(this.state.maxHealth, this.state.health + rate * dt);
     }
     this.flash = Math.max(0, this.flash - dt); setFlash(this.parts, this.flash);
     this.state.y = groundY(this.x, this.z);

@@ -1,13 +1,15 @@
 // The single central game state: every piece of data that changes during play, as plain JSON-serializable data.
 // three.js objects never live here; entities read their record from it and sync their meshes each frame.
 import { CONFIG } from '../config.js';
-import { makeEquipment, makeItem } from '../items/items.js';
+import { CURRENCY, makeEquipment, makeItem } from '../items/items.js';
 
 /* =====================================================================
    GAME STATE
-   - player:    the hero's record (position, rotation, health, max health, equipment { head, chest, legs, weapon, shield },
+   - player:    the hero's record (position, rotation, health, max health (= base + active food bonuses), equipment
+                { head, chest, legs, weapon, shield }, active food effects food: [{ id, left (s of game time) }],
                 sex 'male' | 'female', name, appearance { hairColor, hairStyle, beard }), bound to the Player entity
-   - inventory: the pack, cols × rows cells (CONFIG.inventory), each an item instance { id, n } or null
+   - inventory: the pack, cols × rows cells (CONFIG.inventory), each an item instance { id, n } or null (money = the
+                zlaťák item, CURRENCY)
    - skills:    the hero's skill counters n (successful uses) by key: dagger, sword, axe, blocking
    - quests:    quest flags, keyed by quest id (empty for now)
    - entities:  records of the world / spawned entities, keyed by entity id (dummies, enemies, loot bags);
@@ -22,8 +24,8 @@ import { makeEquipment, makeItem } from '../items/items.js';
 export const packSize = () => CONFIG.inventory.cols * CONFIG.inventory.rows;
 
 export function starterInventory() {
-  const inv = new Array(packSize()).fill(null);
-  CONFIG.player.inventory.forEach(([id, n], i) => { inv[i] = makeItem(id, n); });
+  const inv = new Array(packSize()).fill(null), P = CONFIG.player;
+  [[CURRENCY, P.startCoins], ...P.inventory].filter(([, n]) => n > 0).forEach(([id, n], i) => { inv[i] = makeItem(id, n); });
   return inv;
 }
 
@@ -37,7 +39,7 @@ export function createGameState() {
   return {
     seed: CONFIG.seed,
     time: 0,
-    player: { x: 0, y: 0, z: 0, rot: 0, health: CONFIG.player.maxHealth, maxHealth: CONFIG.player.maxHealth, equipment: makeEquipment(CONFIG.player.equipment), ...defaultHero() },
+    player: { x: 0, y: 0, z: 0, rot: 0, health: CONFIG.player.maxHealth, maxHealth: CONFIG.player.maxHealth, equipment: makeEquipment(CONFIG.player.equipment), food: [], ...defaultHero() },
     inventory: starterInventory(),
     skills: { dagger: 0, sword: 0, axe: 0, blocking: 0 },
     quests: {},

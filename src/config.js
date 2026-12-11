@@ -47,7 +47,7 @@ export const CONFIG = {
     pineBark: '#B5653A', pineBarkLow: '#6B5A4A', pineA: '#3E6B3A', pineB: '#2F5530', birchBark: '#E6E2D6', birchMark: '#2E2C2A', birchLeaf: '#9BC24A',
     flowers: ['#E8433A', '#FFFFFF', '#F5CF2E', '#5C7CE8', '#B266D6'],
     gambeson: '#CDBB8C', gambesonSeam: '#A8956A', leatherArmor: '#7A5233', leatherDark: '#553823', mail: '#9DA4AC', mailDark: '#767D85',   // armour
-    coin: '#D4D2CA', bread: '#B9824A', breadTop: '#D9A464', sack: '#B59A6A', sackTie: '#6B4A2F', linen: '#E9E0CB', splinter: '#B08050', boots: '#3E2C1E',   // items, loot bag
+    coin: '#E2B53E', coinEdge: '#A8781E', meat: '#94502A', meatCrust: '#6A3417', meatFat: '#D9A272', bone: '#EDE3CC', pouch: '#A0703F', pouchDark: '#6E4A2C', glint: '#FFF6CF', bread: '#B9824A', breadTop: '#D9A464', sack: '#B59A6A', sackTie: '#6B4A2F', linen: '#E9E0CB', splinter: '#B08050', boots: '#3E2C1E',   // items, loot bag
     banditTunic: '#6B6048', banditPants: '#4A4038', banditHood: '#4F5A3C', banditHair: '#3E2C1E', leather: '#7A5A3A', enemySilhouette: '#E0563A',   // bandit
   },
   layout: {
@@ -114,11 +114,12 @@ export const CONFIG = {
   counts: { trees: 3800, coniferShareLow: .3, coniferShareUpland: .75, pineShareTown: .78, pineShareElsewhere: .03, townTreeBoost: 1.0, bushes: 1100, grass: 11000, flowers: 3000, looseBoulders: 70, birds: 10, clouds: 12 },
   hero: { speed: 5.5, turnSpeed: 12, repathInterval: 0.2, clearance: 0.32,
           uphillSlow: .9, downhillFast: .55, minSpeedFactor: .6, maxSpeedFactor: 1.25 },
-  // the hero as a fighter: starting equipment and pack (item ids from src/items/items.js), health regeneration out of combat.
+  // the hero as a fighter: base max health (food adds to it, items/food.js), starting equipment, starting money (zlaťáky) and
+  // the rest of the starting pack (item ids from src/items/items.js), health regeneration out of combat.
   // Head gear, armour and shield follow the equipment. Death: see `death` below.
-  player: { maxHealth: 100, regen: 1.5, regenDelay: 5,
+  player: { maxHealth: 50, regen: 1.5, regenDelay: 5,
             equipment: { head: null, chest: 'gambeson', legs: 'leg_wraps', weapon: 'sword', shield: 'round_shield' },
-            inventory: [['coins', 25]],
+            startCoins: 25, inventory: [],
             look: { tunic: 'tunic', pants: 'pants', skin: 'skin', hair: 'hair', head: 'bare', silhouette: 'silhouette' } },
   // the hero's sex, name and looks, chosen in the character creation dialog (ui/creation.js) and saved in gameState.player.
   // Gameplay stats are identical for both sexes. hairStyles: [id, Czech label]; male beard on / off; hair colours (hex).
@@ -231,6 +232,31 @@ export const CONFIG = {
   settlements: [
     { id: 'radim', name: 'Radim', type: 'village', center: [0, 0], radius: 32, respawnPoint: [3, 2] },
   ],
+  // friendly NPCs (entities/NPC.js): world entities placed after generation (no rand) at `pos` (world units relative to the
+  // village centre, like the dummies; snapped to the nearest free cell, which is then blocked), facing the point `face`;
+  // role 'merchant' sells from merchants[shop]; look as for enemies (colour keys from `colors` or hex). They cannot be targeted
+  // or attacked. Right-click one: the hero walks within npc.talkRange, then its window opens; it closes beyond npc.leaveRange.
+  npcs: [
+    { id: 'merchant-borek', name: 'Kupec Bořek', role: 'merchant', shop: 'borek', pos: [.5, 2.7], face: [9, 11],
+      look: { sex: 'male', tunic: '#2F6A86', pants: '#5E4E3C', skin: 'skin', hair: '#3A2A1E', head: 'bare', hairStyle: 'short', beard: true, silhouette: false } },
+  ],
+  // npc: interaction ranges (units), turning toward the hero (within faceRange, rad/s), and the merchant's floating coin pouch
+  // (height above the feet, bob amplitude (units) and speed (rad/s), spin (rad/s), size)
+  npc: { talkRange: 2.5, leaveRange: 4, faceRange: 5, turnSpeed: 4, pickPx: 34,
+         pouch: { height: 2.45, bob: .07, bobSpeed: 1.8, spin: .9, scale: 1.4 } },
+  // merchants' goods: per shop, items (id from src/items/items.js), price in zlaťáky per piece, stock (null = unlimited);
+  // a new merchant = a new entry here + an NPC with that `shop`
+  merchants: {
+    borek: { stock: [{ id: 'roast_meat', price: 5, stock: null }] },
+  },
+  trade: { buyMany: 5 },   // Shift + double-click buys this many
+  // the hero's vertical health bar (bottom left, ui/healthHud.js): height = max health × pxPerHp within [minHeight, maxHeight] px,
+  // a tick every `tick` HP; the fill drains at `drain` (1/s, exponential), the white damage trail waits trailDelay s then follows
+  // at trailSpeed; a hit flashes for flashTime s; below `low` × max health the frame pulses red
+  healthBar: { pxPerHp: 2.4, minHeight: 90, maxHeight: 330, tick: 25, drain: 10, trailDelay: .35, trailSpeed: 3, flashTime: .22, low: .2 },
+  // food effects (items/food.js; each food item carries stats.food { hpBonus, duration (s, game time), regenBonus? }): the icon
+  // above the health bar blinks for the last blinkAt s
+  food: { blinkAt: 30 },
   // death of the hero: the body falls, after fadeDelay s the screen fades to black (fadeTime) with the message, stays black
   // (holdTime), then the hero wakes at the nearest settlement with `health` × max health and the picture fades back (wakeFade)
   death: { fadeDelay: 1.0, fadeTime: 1.2, holdTime: 1.6, wakeFade: 1.2, health: .5, message: 'Padl jsi…' },

@@ -3,13 +3,15 @@
 
 /* =====================================================================
    ITEM
-   { id, name, type: 'weapon' | 'shield' | 'armor' | 'misc', slot: 'weapon' | 'shield' | 'head' | 'chest' | 'legs' | null,
-     weight (kg, per piece), stackable, model, stats }
+   { id, name, type: 'weapon' | 'shield' | 'armor' | 'food' | 'misc', slot: 'weapon' | 'shield' | 'head' | 'chest' | 'legs' | null,
+     weight (kg, per piece), stackable, model, stats, forms? (Czech count forms [1, 2–4, 5+], e.g. the currency) }
    - weapon stats: weaponClass ('dagger' | 'sword' | 'axe', the skill it trains and uses), damage [min, max], swingTime (s),
      reach (units, centre to the target's edge),
      knockback (units), shake (camera trauma when the hero is involved)
    - shield stats: baseBlock (chance), skillBonus (chance added at Blocking 100); a shield has no AR
    - armour stats: ar (armour rating of its location)
+   - food stats: food { hpBonus (max health while active), duration (s of game time), regenBonus? (health / s) }; eaten with a
+     double-click in the pack (items/food.js)
    An item in the pack or worn is an instance { id, n } (n = count, 1 for non-stackables).
    ===================================================================== */
 export const SLOTS = ['head', 'chest', 'legs', 'weapon', 'shield'];
@@ -36,11 +38,15 @@ export const ITEMS = {
   mail_shirt: { name: 'Kroužková košile', type: 'armor', slot: 'chest', weight: 10, model: 'mailShirt', stats: { ar: 12 } },
   leg_wraps: { name: 'Ovinky', type: 'armor', slot: 'legs', weight: 1, model: 'legWraps', stats: { ar: 2 } },
   leather_greaves: { name: 'Kožené chrániče', type: 'armor', slot: 'legs', weight: 3, model: 'leatherGreaves', stats: { ar: 4 } },
+  // ---------- food (stackable) ----------
+  roast_meat: { name: 'Pečené maso', type: 'food', slot: null, weight: .3, stackable: true, model: 'roastMeat', stats: { food: { hpBonus: 25, duration: 600, regenBonus: 0 } } },
   // ---------- misc (stackable) ----------
-  coins: { name: 'Stříbrné mince', type: 'misc', slot: null, weight: .01, stackable: true, model: 'coins', stats: {} },
+  zlatak: { name: 'Zlaťák', forms: ['zlaťák', 'zlaťáky', 'zlaťáků'], type: 'misc', slot: null, weight: .01, stackable: true, model: 'coins', stats: {} },   // the currency
   bread: { name: 'Chléb', type: 'misc', slot: null, weight: .3, stackable: true, model: 'bread', stats: {} },
 };
 for (const [id, it] of Object.entries(ITEMS)) { it.id = id; it.stackable = !!it.stackable; }
+
+export const CURRENCY = 'zlatak';   // the money item (prices, starting money, enemy loot)
 
 export const getItem = id => (id && ITEMS[id]) || null;
 export const makeItem = (id, n = 1) => ITEMS[id] ? { id, n: ITEMS[id].stackable ? n : 1 } : null;
@@ -48,6 +54,12 @@ export const itemWeight = inst => inst ? (ITEMS[inst.id]?.weight ?? 0) * (inst.n
 export const isEquippable = inst => !!getItem(inst?.id)?.slot;
 export const weaponClassOf = id => getItem(id)?.stats.weaponClass ?? null;
 export const armorRating = inst => getItem(inst?.id)?.stats.ar ?? 0;
+export const foodOf = id => getItem(id)?.stats.food ?? null;
+// "5 zlaťáků": a count with the Czech form of the item's name (1 / 2–4 / 5+ and 0), the name itself without forms
+export function countName(id, n) {
+  const f = getItem(id)?.forms, k = Math.abs(n); if (!f) return `${n} × ${getItem(id)?.name ?? id}`;
+  return `${n} ${k === 1 ? f[0] : k >= 2 && k <= 4 ? f[1] : f[2]}`;
+}
 
 // Equipment record { head, chest, legs, weapon, shield } of item instances from a { slot: id } loadout.
 export function makeEquipment(loadout = {}) {

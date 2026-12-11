@@ -1,10 +1,11 @@
 // The hero's pack and equipment: weight and carry capacity, and every item move the UI can ask for
-// (pack ↔ equipment slot ↔ loot bag ↔ ground). The data lives in gameState (inventory, player.equipment) and in the
+// (pack ↔ equipment slot ↔ loot bag ↔ ground), eating food from the pack, and buying from a merchant (money = zlaťáky). The data lives in gameState (inventory, player.equipment) and in the
 // loot bag records; this module only changes that data and announces it ('changed'), the views follow.
 import { CONFIG } from '../config.js';
 import { gameState } from '../state/gameState.js';
 import { createEmitter } from '../utils/events.js';
-import { SLOTS, getItem, itemWeight } from './items.js';
+import { CURRENCY, SLOTS, countName, foodOf, getItem, itemWeight } from './items.js';
+import { eatFood } from './food.js';
 import { addToBag } from '../entities/LootBag.js';
 
 /* ---------- weight and carry capacity (pure, read every frame by the hero's movement) ---------- */
@@ -110,6 +111,45 @@ export function createInventory({ entities, notify, dropToGround }) {
     return !bag.state.items.length;
   }
 
+  // Double-click in the pack: eat food, else equip.
+  function useFromPack(i) {
+    const a = inv()[i]; if (!a) return false;
+    if (foodOf(a.id)) return eat(i);
+    return equipFromPack(i);
+  }
+  // Eat one piece of a food stack: it starts (or refreshes) its effect (items/food.js).
+  function eat(i) {
+    const a = inv()[i], F = foodOf(a?.id), hero = entities.player; if (!F || !hero?.alive) return false;
+    const r = eatFood(hero, a.id); if (!r) return false;
+    if (--a.n <= 0) inv()[i] = null;
+    notify(r.refreshed ? `${getItem(a.id).name}: účinek obnoven na ${Math.round(F.duration / 60)} min` : `${getItem(a.id).name}: +${F.hpBonus} max. zdraví na ${Math.round(F.duration / 60)} min`);
+    changed(); return true;
+  }
+
+  // How many pieces of an item the pack holds (all stacks), and taking n of them out (→ false if there are not enough).
+  const count = id => inv().reduce((s, c) => s + (c && c.id === id ? c.n : 0), 0);
+  function take(id, n) {
+    if (count(id) < n) return false;
+    for (let i = 0; i < inv().length && n > 0; i++) { const c = inv()[i]; if (!c || c.id !== id) continue;
+      const k = Math.min(c.n, n); c.n -= k; n -= k; if (c.n <= 0) inv()[i] = null; }
+    return true;
+  }
+  // Buy n pieces of a merchant's offer { id, price } into the pack (into cell `prefer` if it is free): checks the money, the
+  // carry limit (the same as for pickups) and the room in the pack; on any shortage a short message and nothing happens.
+  function buy(offer, n = 1, prefer = -1) {
+    const it = getItem(offer.id); if (!it || n < 1) return false;
+    if (!it.stackable) n = 1;
+    const cost = offer.price * n;
+    if (count(CURRENCY) < cost) return fail('Nemáš dost zlaťáků');
+    const dw = it.weight * n - getItem(CURRENCY).weight * cost;
+    if (dw > 0 && heavy(dw)) return fail('Neuneseš víc');
+    const stack = it.stackable && inv().some(c => c && c.id === it.id), coinsGone = count(CURRENCY) === cost;
+    if (!stack && firstFree() < 0 && !coinsGone) return fail('Batoh je plný');
+    take(CURRENCY, cost); addToPack({ id: it.id, n }, prefer);
+    notify(`Koupeno: ${it.name}${n > 1 ? ' × ' + n : ''} za ${countName(CURRENCY, cost)}`);
+    changed(); return true;
+  }
+
   // Keys 1 / 2 / 3: equip the first weapon of a class from the pack.
   function quickEquip(weaponClass) {
     const i = inv().findIndex(c => c && getItem(c.id)?.stats.weaponClass === weaponClass);
@@ -117,5 +157,5 @@ export function createInventory({ entities, notify, dropToGround }) {
     return equipFromPack(i);
   }
 
-  return { events, get, move, equipFromPack, unequip, takeAll, quickEquip, addToPack: inst => { const ok = addToPack(inst); if (ok) changed(); return ok; }, stow };
+  return { events, get, move, equipFromPack, useFromPack, eat, count, buy, unequip, takeAll, quickEquip, addToPack: inst => { const ok = addToPack(inst); if (ok) changed(); return ok; }, stow };
 }

@@ -1,9 +1,10 @@
-// The player entity: the hero. Saved record = gameState.player (position, rotation, health, max health, equipment, sex, name,
+// The player entity: the hero. Saved record = gameState.player (position, rotation, health, max health (base + food, items/food.js),
+// active food effects, equipment, sex, name,
 // appearance: the low-poly model is rebuilt from them when they change, see applyAppearance);
 // skills (gameState.skills) and the pack (gameState.inventory) belong to the hero too. The path, swing timer, combat
 // target and animation are transient and reset on load.
 // Death (CONFIG.death): the hero falls, the screen fades to black (ui/deathScreen.js), and the hero wakes up at the
-// respawn point of the settlement nearest to the place of death with `death.health` × max health, keeping the equipment
+// respawn point of the settlement nearest to the place of death with `death.health` × the base max health (death removes food), keeping the equipment
 // and the pack. Enemies drop the hero as their target (entities/Enemy.js).
 import { CONFIG } from '../config.js';
 import { Fighter } from './Fighter.js';
@@ -14,6 +15,7 @@ import { makeEquipment } from '../items/items.js';
 import { defaultHero } from '../state/gameState.js';
 import { heroSkill } from '../combat/skills.js';
 import { nearestSettlement } from '../world/settlements.js';
+import { applyMaxHealth, clearFood, foodRegenBonus } from '../items/food.js';
 
 const wakeAfter = () => { const D = CONFIG.death; return D.fadeDelay + D.fadeTime + D.holdTime; };
 
@@ -32,6 +34,8 @@ export class Player extends Fighter {
   }
 
   skill(key) { return heroSkill(key); }
+  regenRate() { return super.regenRate() + foodRegenBonus(this); }
+  die() { super.die(); clearFood(this); }   // death removes every food effect (max health back to the base)
 
   get target() { return this.combat.target; }
   setTarget(e) { this.combat.target = e && e !== this && e.alive && e.hittable ? e : null; }   // the swing timer keeps its charge
@@ -74,5 +78,5 @@ export class Player extends Fighter {
     this.lookKey = key; this.rebuildModel(look); this.syncMesh(); return true;
   }
 
-  onStateLoaded() { super.onStateLoaded(); this.applyAppearance(); this.resetTransient(); }
+  onStateLoaded() { super.onStateLoaded(); this.state.food ||= []; applyMaxHealth(this); this.applyAppearance(); this.resetTransient(); }
 }

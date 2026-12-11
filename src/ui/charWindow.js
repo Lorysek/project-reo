@@ -4,16 +4,16 @@
 // drops the item on the ground; double-click equips / unequips / takes; a tooltip shows the stats and a comparison.
 import { CONFIG } from '../config.js';
 import { gameState } from '../state/gameState.js';
-import { CLASS_NAMES, SLOTS, SLOT_NAMES, getItem } from '../items/items.js';
+import { SLOTS, SLOT_NAMES, getItem } from '../items/items.js';
 import { carriedWeight } from '../items/inventory.js';
 import { SKILL_KEYS, damageMultiplier, heroSkill, hitChanceAt, skillName } from '../combat/skills.js';
 import { armorAt, armorReduction, blockChance } from '../combat/defense.js';
 import { clamp } from '../utils/math.js';
+import { baseMaxHealth, foodHpBonus } from '../items/food.js';
+import { esc, itemStatLines, itemTypeName } from './itemText.js';
 
 const fmt = (v, d = 1) => v.toFixed(d);
 const pct = v => `${Math.round(v * 100)} %`;
-const kg = v => `${v < 10 ? v.toFixed(2).replace(/0$/, '') : v.toFixed(1)} kg`;
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ctx: { player, inventory (items/inventory.js API), icons (item id → data URL), preview (portrait view), onToggle(open) }
 export function createCharWindow({ player, inventory, icons, preview, onToggle }, root = document.getElementById('windows')) {
@@ -61,7 +61,7 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
     const ar = loc => { const a = armorAt(player, loc); return `${a}${a ? ` <i>(−${pct(armorReduction(a))})</i>` : ''}`; };
     const hit = hitChanceAt(sk);   // the same for every target: only shields and armour defend
     statsEl.innerHTML = `
-      <div class="row"><span>Zdraví</span><b>${Math.ceil(player.health)} / ${player.maxHealth}</b></div>
+      <div class="row"><span>Zdraví</span><b>${Math.ceil(player.health)} / ${player.maxHealth} <i>(základ ${baseMaxHealth()} + jídlo ${foodHpBonus(player)})</i></b></div>
       <div class="row"><span>Zbroj (AR)</span><b>Hlava ${ar('head')} · Hruď ${ar('chest')} · Nohy ${ar('legs')}</b></div>
       <div class="row"><span>Zbraň</span><b>${esc(W.name)} ${W.damage[0]}–${W.damage[1]} ×${fmt(damageMultiplier(sk), 2)} · švih ${W.swingTime} s</b></div>
       <div class="row"><span>Šance zásahu</span><b>${pct(hit)}</b><span>Šance bloku</span><b>${bc ? `${fmt(bc * 100)} %` : '—'}</b></div>
@@ -97,14 +97,7 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
   }
 
   /* ---------- tooltip ---------- */
-  function statLines(it, n = 1) {
-    const s = it.stats, L = [];
-    if (it.type === 'weapon') L.push(`Poškození ${s.damage[0]}–${s.damage[1]} · švih ${s.swingTime} s · dosah ${s.reach}`, `Třída: ${CLASS_NAMES[s.weaponClass]} (${skillName(s.weaponClass)} ${fmt(heroSkill(s.weaponClass))})`);
-    if (it.type === 'armor') L.push(`AR ${s.ar} · snížení zásahu ${pct(armorReduction(s.ar))} (${SLOT_NAMES[it.slot].toLowerCase()})`);
-    if (it.type === 'shield') L.push(`Blok ${pct(s.baseBlock)} + ${pct(s.skillBonus)} × Blokování`, `Teď: ${fmt((s.baseBlock + heroSkill('blocking') / 100 * s.skillBonus) * 100)} %`);
-    L.push(it.stackable ? `Počet ${n} · váha ${kg(it.weight * n)} (${kg(it.weight)} / ks)` : `Váha ${kg(it.weight)}`);
-    return L;
-  }
+  const statLines = itemStatLines;
   const sign = (v, d = 1, good = v > 0) => `<em class="${v === 0 ? '' : good ? 'up' : 'down'}">${v > 0 ? '+' : v < 0 ? '−' : '±'}${fmt(Math.abs(v), d)}</em>`;
   function compare(it, ref) {
     if (!it.slot || ref.kind === 'equip') return '';
@@ -123,9 +116,9 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
   }
   function showTip(ref, x, y) {
     const inst = ref && inventory.get(ref), it = getItem(inst?.id); if (!it) return hideTip();
-    const type = { weapon: 'zbraň', shield: 'štít', armor: 'zbroj', misc: 'předmět' }[it.type];
-    const hint = ref.kind === 'equip' ? 'Dvojklik: sundat' : ref.kind === 'loot' ? 'Dvojklik: vzít' : it.slot ? 'Dvojklik: nasadit' : '';
-    tip.innerHTML = `<div class="name">${esc(it.name)}<span>${type}${it.type === 'armor' ? ' · ' + SLOT_NAMES[it.slot].toLowerCase() : ''}</span></div>` +
+    const type = itemTypeName(it);
+    const hint = ref.kind === 'equip' ? 'Dvojklik: sundat' : ref.kind === 'loot' ? 'Dvojklik: vzít' : it.slot ? 'Dvojklik: nasadit' : it.stats.food ? 'Dvojklik: sníst' : '';
+    tip.innerHTML = `<div class="name">${esc(it.name)}<span>${type}</span></div>` +
       statLines(it, inst.n).map(l => `<div>${l}</div>`).join('') + compare(it, ref) + (hint ? `<div class="hint">${hint}</div>` : '');
     tip.hidden = false; moveTip(x, y);
   }
@@ -160,7 +153,7 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
   });
   root.addEventListener('dblclick', e => {
     const ref = refOf(e.target); if (!ref || !inventory.get(ref)) return;
-    if (ref.kind === 'inv') inventory.equipFromPack(ref.i);
+    if (ref.kind === 'inv') inventory.useFromPack(ref.i);   // eat food, else equip
     else if (ref.kind === 'equip') inventory.unequip(ref.slot);
     else if (ref.kind === 'loot') { const i = gameState.inventory.findIndex(c => !c); inventory.move(ref, { kind: 'inv', i: i < 0 ? 0 : i }); }
     hideTip(); tip.dataset.key = '';

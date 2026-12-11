@@ -7,7 +7,7 @@ import { CONFIG } from '../config.js';
 import { Entity } from './Entity.js';
 import { groundY } from '../nav/ground.js';
 import { ITEM_MODELS, makePartFn } from '../items/models.js';
-import { getItem, makeItem } from '../items/items.js';
+import { CURRENCY, getItem, makeItem } from '../items/items.js';
 import { gameState } from '../state/gameState.js';
 
 const bagParts = makePartFn();   // one shared material set for every bag
@@ -54,13 +54,13 @@ export function dropIntoBag(scene, entities, x, z, items, { expiresAt = null } =
 }
 
 // What a dead enemy leaves behind (runtime randomness): each worn equipment piece (armour, weapon, shield) only with
-// CONFIG.loot.equipmentChance, otherwise it is destroyed; coins and the type's extras as before.
+// CONFIG.loot.equipmentChance, otherwise it is destroyed; zlaťáky (coins [min, max]) and the type's extras as before.
 export function rollEnemyLoot(enemy) {
   const L = enemy.def?.loot; if (!L) return [];
   const out = [];
   for (const inst of Object.values(enemy.equipment || {})) if (inst && Math.random() < CONFIG.loot.equipmentChance) out.push({ ...inst });
   const [c0, c1] = L.coins || [0, 0], coins = c0 + Math.floor(Math.random() * (c1 - c0 + 1));
-  if (coins > 0) out.push(makeItem('coins', coins));
+  if (coins > 0) out.push(makeItem(CURRENCY, coins));
   for (const [id, chance, n] of L.extra || []) if (Math.random() < chance) out.push(makeItem(id, n));
   return out;
 }

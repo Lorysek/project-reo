@@ -75,9 +75,49 @@
   #charbtn { position: fixed; right: 16px; bottom: 16px; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 12px; border: 1px solid #C9B58C; border-radius: 9px;
              background: rgba(247, 241, 226, .92); color: #6B4A2F; cursor: pointer; box-shadow: 0 3px 10px rgba(40, 70, 30, .2); }
   #charbtn:hover { background: #EFE3C4; border-color: #8A6440; }
-  #overweight { position: fixed; left: 14px; bottom: 16px; width: 34px; height: 34px; border-radius: 9px; background: rgba(122, 40, 28, .85); display: grid; place-items: center;
+  #overweight { position: fixed; left: 64px; bottom: 16px; width: 34px; height: 34px; border-radius: 9px; background: rgba(122, 40, 28, .85); display: grid; place-items: center;
                 box-shadow: 0 3px 10px rgba(0, 0, 0, .25); pointer-events: auto; }
   #overweight[hidden] { display: none; }
+  /* the hero's vitals (bottom left): food effects above a vertical health bar */
+  #vitals { position: fixed; left: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; user-select: none; pointer-events: none; }
+  #vitals .food { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  #vitals .fx { display: flex; flex-direction: column; align-items: center; pointer-events: auto; cursor: default; }
+  #vitals .fx img { width: 34px; height: 34px; border-radius: 8px; background: rgba(28, 20, 14, .55); box-shadow: 0 0 0 1px rgba(255, 236, 200, .35), 0 2px 6px rgba(0, 0, 0, .3); }
+  #vitals .fx span { margin-top: 1px; font-size: 11px; font-weight: 700; color: #FFF6E4; font-variant-numeric: tabular-nums;
+                     text-shadow: 0 1px 0 #2A1A10, 1px 0 0 #2A1A10, -1px 0 0 #2A1A10, 0 -1px 0 #2A1A10; }
+  #vitals .fx.ending { animation: foodblink 1s ease-in-out infinite; }
+  @keyframes foodblink { 50% { opacity: .35; } }
+  #vitals .hpbar { position: relative; width: 34px; height: 120px; transition: height .4s ease; }
+  #vitals .well { position: absolute; inset: 0; border-radius: 7px; overflow: hidden; background: rgba(22, 14, 10, .58);
+                  box-shadow: 0 0 0 1px rgba(255, 236, 200, .38), 0 0 0 3px rgba(22, 14, 10, .35), 0 4px 12px rgba(0, 0, 0, .35); }
+  #vitals .fill, #vitals .trail { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; }
+  #vitals .trail { background: rgba(255, 250, 240, .82); }
+  #vitals .fill { background: linear-gradient(to top, #B3262B, #E0453F); box-shadow: inset 0 1px 0 rgba(255, 200, 190, .5), inset 3px 0 6px rgba(255, 255, 255, .12); }
+  #vitals .ticks i { position: absolute; left: 0; right: 0; height: 1px; background: rgba(20, 8, 6, .55); box-shadow: 0 1px 0 rgba(255, 230, 220, .18); }
+  #vitals .flash { position: absolute; inset: 0; background: #FFFFFF; opacity: 0; }
+  #vitals .num { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 800 20px/1 system-ui, "Segoe UI", sans-serif; color: #FFFFFF;
+                 font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #1E0D08, 1px 1px 0 #1E0D08, -1px -1px 0 #1E0D08, 1px -1px 0 #1E0D08, -1px 1px 0 #1E0D08, 0 2px 4px rgba(0, 0, 0, .45); }
+  #vitals .hpbar.low .well { animation: lowpulse 1s ease-in-out infinite; }
+  @keyframes lowpulse { 50% { box-shadow: 0 0 0 2px #FF3B30, 0 0 14px 4px rgba(255, 40, 30, .65), 0 4px 12px rgba(0, 0, 0, .35); } }
+  #hudtip { position: fixed; left: 0; top: 0; max-width: 240px; padding: 7px 10px; border-radius: 8px; background: rgba(36, 30, 22, .94); color: #F4EEDC; font-size: 12px; line-height: 1.45;
+            pointer-events: none; z-index: 10; box-shadow: 0 6px 18px rgba(0, 0, 0, .3); }
+  #hudtip[hidden] { display: none; }
+  #hudtip .name { font-weight: 700; font-size: 13px; color: #FFE6B0; }
+  /* trade window (merchant): goods with prices left, the pack right */
+  #trade { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; --cell: 34px; }
+  #trade[hidden] { display: none; }
+  #tradewin .cols { display: flex; gap: 16px; padding: 10px 12px 12px; }
+  #tradewin .sub { font-size: 11.5px; font-weight: 700; color: #7A6A58; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+  #tradewin .shop { width: 262px; padding: 10px; border-radius: 10px; background: radial-gradient(ellipse at 50% 30%, #FFFDF6, #E9DFC6 85%); align-self: flex-start; }
+  #tradewin .wares { display: grid; grid-template-columns: repeat(4, 58px); gap: 10px 6px; }
+  #tradewin .ware { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  #tradewin .ware .cell { width: 50px; height: 50px; }
+  #tradewin .price { display: flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 700; color: #6B4A2F; font-variant-numeric: tabular-nums; }
+  #tradewin .price img { width: 15px; height: 15px; }
+  #tradewin .price.short { color: #A8442E; }
+  #tradewin .hint { margin-top: 12px; font-size: 11px; color: #8A7A62; line-height: 1.45; }
+  #tradewin .purse { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-weight: 700; font-size: 13px; color: #6B4A2F; font-variant-numeric: tabular-nums; }
+  #tradewin .purse img { width: 24px; height: 24px; }
   /* character / pack / loot windows */
   #windows { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; pointer-events: none; --cell: 34px; }
   #windows[hidden] { display: none; }
@@ -163,6 +203,7 @@
   <div><b>Left mouse</b> pick a target (ground: clear it / free swing)</div>
   <div><b>Wheel</b> zoom</div>
   <div><b>Esc</b> clear target / menu · <b>F5</b> / <b>F9</b> save / load · <b>F3</b> debug</div>
+  <div><b>Right mouse</b> on a villager: talk / trade</div>
   <div><b>C</b> / <b>I</b> character &amp; pack · <b>M</b> map · <b>1</b> / <b>2</b> / <b>3</b> equip a dagger / sword / axe from the pack</div>
   <div id="stats"></div>
   <div id="perf"></div>
@@ -181,6 +222,22 @@
 <button id="charbtn" title="Postava a batoh (C / I)">Postava</button>
 <div id="overweight" hidden title="Přetížení: rychlost −50 %">
   <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M8 6.5a3 3 0 1 1 6 0" fill="none" stroke="#F4EEDC" stroke-width="2"/><path d="M5 8h12l2.5 11h-17z" fill="#F4EEDC"/><path d="M11 10.5v4.5m0 2v.5" stroke="#7A281C" stroke-width="2" stroke-linecap="round"/></svg>
+</div>
+<div id="vitals" aria-label="Zdraví">
+  <div class="food"></div>
+  <div class="hpbar"><div class="well"><div class="trail"></div><div class="fill"></div><div class="ticks"></div><div class="flash"></div></div><span class="num"></span></div>
+</div>
+<div id="hudtip" hidden></div>
+<div id="trade" hidden>
+  <div id="tradewin" class="win" role="dialog" aria-label="Obchod">
+    <div class="winhead"><h3>Obchod</h3><button class="close" title="Zavřít (Esc)">×</button></div>
+    <div class="cols">
+      <div class="shop"><div class="sub">Zboží</div><div class="wares"></div>
+        <div class="hint">Dvojklik nebo přetažení do batohu: koupit 1 ks<br>Shift + dvojklik: koupit 5 ks</div></div>
+      <div class="mine"><div class="sub">Batoh</div><div class="purse"><img alt=""><span></span></div>
+        <div class="weight"><span class="wtext"></span><div class="wbar"><i></i></div></div><div class="grid"></div></div>
+    </div>
+  </div>
 </div>
 <div id="windows" hidden>
   <div id="lootwin" class="win" hidden>
