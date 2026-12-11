@@ -1,10 +1,11 @@
-// Item data: every item the game knows, with Czech display names. Pure data plus small lookups; no three.js here.
+// Item data: every item the game knows, with Czech display names, built from the tables in /data. Small lookups; no three.js here.
+import { DATA } from '../data/gameData.js';
 // The 3D models (worn on the character and rendered into icons) live in items/models.js, keyed by `model`.
 
 /* =====================================================================
    ITEM
    { id, name, type: 'weapon' | 'shield' | 'armor' | 'food' | 'misc', slot: 'weapon' | 'shield' | 'head' | 'chest' | 'legs' | null,
-     weight (kg, per piece), stackable, model, stats, forms? (Czech count forms [1, 2–4, 5+], e.g. the currency) }
+     weight (kg, per piece), price (base value in zlaťáky), stackable, model, stats, forms? (Czech count forms [1, 2–4, 5+], e.g. the currency) }
    - weapon stats: weaponClass ('dagger' | 'sword' | 'axe', the skill it trains and uses), damage [min, max], swingTime (s),
      reach (units, centre to the target's edge),
      knockback (units), shake (camera trauma when the hero is involved)
@@ -19,34 +20,18 @@ export const SLOTS = ['head', 'chest', 'legs', 'weapon', 'shield'];
 export const SLOT_NAMES = { head: 'Hlava', chest: 'Hruď', legs: 'Nohy', weapon: 'Zbraň', shield: 'Štít' };
 export const CLASS_NAMES = { dagger: 'dýka', sword: 'meč', axe: 'sekera' };
 
-export const ITEMS = {
-  // ---------- weapons (numbers continue the swing-timer balance: dagger fast and light, axes slow and heavy) ----------
-  sax: { name: 'Sax', type: 'weapon', slot: 'weapon', weight: .8, model: 'dagger',
-         stats: { weaponClass: 'dagger', damage: [3, 6], swingTime: 1.2, reach: 1.4, knockback: .2, shake: 0 } },
-  sword: { name: 'Meč', type: 'weapon', slot: 'weapon', weight: 1.5, model: 'sword',
-           stats: { weaponClass: 'sword', damage: [6, 11], swingTime: 1.8, reach: 1.8, knockback: .35, shake: .15 } },
-  axe: { name: 'Sekera', type: 'weapon', slot: 'weapon', weight: 1.8, model: 'axe',
-         stats: { weaponClass: 'axe', damage: [10, 18], swingTime: 2.6, reach: 2.0, knockback: .6, shake: .45 } },
-  bearded_axe: { name: 'Bradatice', type: 'weapon', slot: 'weapon', weight: 2.5, model: 'beardedAxe',
-                 stats: { weaponClass: 'axe', damage: [13, 22], swingTime: 3.0, reach: 2.1, knockback: .75, shake: .55 } },
-  // ---------- shield ----------
-  round_shield: { name: 'Kulatý štít', type: 'shield', slot: 'shield', weight: 4, model: 'roundShield', stats: { baseBlock: .10, skillBonus: .25 } },
-  // ---------- armour ----------
-  leather_cap: { name: 'Kožená čepice', type: 'armor', slot: 'head', weight: .5, model: 'leatherCap', stats: { ar: 2 } },
-  spangenhelm: { name: 'Špangenhelm', type: 'armor', slot: 'head', weight: 2, model: 'spangenhelm', stats: { ar: 6 } },
-  gambeson: { name: 'Prošívanice', type: 'armor', slot: 'chest', weight: 3, model: 'gambeson', stats: { ar: 5 } },
-  leather_armor: { name: 'Kožená zbroj', type: 'armor', slot: 'chest', weight: 5, model: 'leatherArmor', stats: { ar: 7 } },
-  mail_shirt: { name: 'Kroužková košile', type: 'armor', slot: 'chest', weight: 10, model: 'mailShirt', stats: { ar: 12 } },
-  leg_wraps: { name: 'Ovinky', type: 'armor', slot: 'legs', weight: 1, model: 'legWraps', stats: { ar: 2 } },
-  leather_greaves: { name: 'Kožené chrániče', type: 'armor', slot: 'legs', weight: 3, model: 'leatherGreaves', stats: { ar: 4 } },
-  // ---------- food (stackable) ----------
-  roast_meat: { name: 'Pečené maso', type: 'food', slot: null, weight: .3, stackable: true, model: 'roastMeat', gender: 'n', stats: { food: { category: 'maso', hpBonus: 25, duration: 600, regenBonus: 0 } } },
-  klobasa: { name: 'Klobása', type: 'food', slot: null, weight: .2, stackable: true, model: 'sausage', gender: 'f', nameAcc: 'Klobásu', stats: { food: { category: 'maso', hpBonus: 30, duration: 900, regenBonus: 0 } } },
-  bread: { name: 'Chléb', type: 'food', slot: null, weight: .3, stackable: true, model: 'bread', gender: 'm', stats: { food: { category: 'ostatni', hpBonus: 15, duration: 600, regenBonus: 0 } } },
-  zeli: { name: 'Zelí', type: 'food', slot: null, weight: .5, stackable: true, model: 'cabbage', gender: 'n', stats: { food: { category: 'ovoce_zelenina', hpBonus: 10, duration: 1200, regenBonus: 0 } } },
-  // ---------- misc (stackable) ----------
-  zlatak: { name: 'Zlaťák', forms: ['zlaťák', 'zlaťáky', 'zlaťáků'], type: 'misc', slot: null, weight: .01, stackable: true, model: 'coins', stats: {} },   // the currency
-};
+// Built from the data tables (data/weapons.csv, armor.csv, foods.csv, items.csv; read by data/load.js), in that order.
+export const ITEMS = {};
+for (const r of DATA.tables.weapons) ITEMS[r.id] = { name: r.name, type: 'weapon', slot: 'weapon', weight: r.weight, price: r.price, model: r.model,
+  stats: { weaponClass: r.weaponClass, damage: [r.damageMin, r.damageMax], swingTime: r.swingTime, reach: r.reach, knockback: r.knockback, shake: r.shake } };
+for (const r of DATA.tables.armor) ITEMS[r.id] = r.slot === 'shield'
+  ? { name: r.name, type: 'shield', slot: 'shield', weight: r.weight, price: r.price, model: r.model, stats: { baseBlock: r.baseBlock, skillBonus: r.skillBonus } }
+  : { name: r.name, type: 'armor', slot: r.slot, weight: r.weight, price: r.price, model: r.model, stats: { ar: r.AR } };
+for (const r of DATA.tables.foods) ITEMS[r.id] = { name: r.name, type: 'food', slot: null, weight: r.weight, price: r.price, stackable: true, model: r.model,
+  gender: r.gender, ...(r.nameAcc ? { nameAcc: r.nameAcc } : {}),
+  stats: { food: { category: r.category, hpBonus: r.hpBonus, duration: r.duration, regenBonus: r.regenBonus } } };
+for (const r of DATA.tables.items) ITEMS[r.id] = { name: r.name, ...(r.forms ? { forms: r.forms.split('|').map(f => f.trim()) } : {}), type: r.type, slot: null,
+  weight: r.weight, price: r.price, stackable: r.stackable, model: r.model, stats: {} };
 for (const [id, it] of Object.entries(ITEMS)) { it.id = id; it.stackable = !!it.stackable; }
 
 export const CURRENCY = 'zlatak';   // the money item (prices, starting money, enemy loot)

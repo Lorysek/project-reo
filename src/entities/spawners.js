@@ -1,4 +1,5 @@
-// Spawn points (CONFIG.spawners): each places `count` enemies of one type around a point and brings dead ones back.
+// Spawn points (CONFIG.spawners, data/spawners.json): each places `count` enemies of one kind (data/enemies.csv) around a
+// point, member i using the i-th row of the kind, and brings dead ones back.
 // The point and its member places are found when the world is built, deterministically without drawing from `rand`: the
 // most forest-edge-like free cell near `near` (relative to the village centre), members on a golden-angle spiral round it.
 // Enemies are dynamic entities (saved with their records). The respawn timer of a member starts at its death and lasts its
@@ -7,7 +8,7 @@
 // (if the hero is near, it waits). A body still lying there is removed at that moment.
 // State in gameState.spawners[id] = { slots: [{ enemy: entity id | null, respawnAt: game time | null }] } (plain JSON, saved).
 import * as THREE from 'three';
-import { CONFIG } from '../config.js';
+import { CONFIG, enemyDef } from '../config.js';
 import { VX, VZ } from '../world/constants.js';
 import { forestAt } from '../world/heightmap.js';
 import { cellCenter, cellOf, isFree, nearestFree } from '../nav/grid.js';
@@ -79,11 +80,11 @@ export function createSpawners({ scene, camera, entities }) {
         const e = slot.enemy && entities.get(slot.enemy);
         if (e && e.alive) { slot.respawnAt = null; return; }
         if (fresh && !e) { spawn(P, i, slot); return; }
-        if (slot.respawnAt == null) slot.respawnAt = e ? (e.state.diedAt ?? gameState.time) + respawnTime(P) : gameState.time;
+        if (slot.respawnAt == null) slot.respawnAt = e ? (e.state.diedAt ?? gameState.time) + respawnTime(P, i) : gameState.time;
       });
     }
   }
-  const respawnTime = P => CONFIG.enemyTypes[P.def.type]?.respawnTime ?? 60;
+  const respawnTime = (P, i) => enemyDef(P.def.type, i)?.respawnTime ?? 60;
 
   // Per frame while the game runs: start timers at deaths, respawn members that are due when nobody can see it happen.
   function update() {
@@ -92,7 +93,7 @@ export function createSpawners({ scene, camera, entities }) {
       st.slots.forEach((slot, i) => {
         const e = slot.enemy && entities.get(slot.enemy);
         if (e && e.alive) return;
-        if (slot.respawnAt == null) slot.respawnAt = e ? (e.state.diedAt ?? gameState.time) + respawnTime(P) : gameState.time;
+        if (slot.respawnAt == null) slot.respawnAt = e ? (e.state.diedAt ?? gameState.time) + respawnTime(P, i) : gameState.time;
         if (gameState.time < slot.respawnAt || !canRespawn(P)) return;
         if (e) entities.remove(e);   // the old body, if it is still lying there (out of sight)
         spawn(P, i, slot);

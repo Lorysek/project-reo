@@ -1,11 +1,14 @@
-// All tunable constants: sizes, colours, counts, layout and the world seed.
+// All tunable constants: sizes, colours, counts, layout and the world seed, plus the game balance data loaded from /data.
+import { DATA, dataError } from './data/gameData.js';
 
 /* =====================================================================
-   CONFIG — every tunable constant lives here.
+   CONFIG — every tunable constant of the code lives here; the game balance (items, enemies, loot, merchants, quests,
+   dialogues, spawn points, settlements, NPCs and the general rules: health, combat formulas, skills, carrying, timers)
+   lives in /data and is merged in at the end of this file (see data/README.md).
    Map positions and radii in `layout` are FRACTIONS of half the world size,
    so changing world.size scales the whole map. Object sizes are world units.
    ===================================================================== */
-export const CONFIG = {
+const CODE = {
   seed: 9031,
   world: { size: 256, chunkSize: 32, terrainCell: 1.0, gridCell: 1, pathGridCell: 2, waterLevel: 2, skirtBottom: -5 },
   terrain: {
@@ -112,15 +115,10 @@ export const CONFIG = {
   },
   clouds: { clearance: 18, minY: 30, lookAhead: 12, rise: .6, opacity: .7, wind: [1, .35], speed: [.8, 1.5], top: '#E8EEF4', under: '#C9D3DD', shadow: .13, shadowRadius: 1.1 },
   counts: { trees: 3800, coniferShareLow: .3, coniferShareUpland: .75, pineShareTown: .78, pineShareElsewhere: .03, townTreeBoost: 1.0, bushes: 1100, grass: 11000, flowers: 3000, looseBoulders: 70, birds: 10, clouds: 12 },
-  hero: { speed: 5.5, turnSpeed: 12, repathInterval: 0.2, clearance: 0.32,
+  hero: { turnSpeed: 12, repathInterval: 0.2, clearance: 0.32,
           uphillSlow: .9, downhillFast: .55, minSpeedFactor: .6, maxSpeedFactor: 1.25 },
-  // the hero as a fighter: base max health (food adds to it, items/food.js), starting equipment, starting money (zlaťáky) and
-  // the rest of the starting pack (item ids from src/items/items.js), health regeneration out of combat.
-  // Head gear, armour and shield follow the equipment. Death: see `death` below.
-  player: { maxHealth: 50, regen: 1.5, regenDelay: 5,
-            equipment: { head: null, chest: 'gambeson', legs: 'leg_wraps', weapon: 'sword', shield: 'round_shield' },
-            startCoins: 25, inventory: [],
-            look: { tunic: 'tunic', pants: 'pants', skin: 'skin', hair: 'hair', head: 'bare', silhouette: 'silhouette' } },
+  // the hero's look (colour keys); health, regeneration, starting equipment, money and pack: data/config.json `player`
+  player: { look: { tunic: 'tunic', pants: 'pants', skin: 'skin', hair: 'hair', head: 'bare', silhouette: 'silhouette' } },
   // the hero's sex, name and looks, chosen in the character creation dialog (ui/creation.js) and saved in gameState.player.
   // Gameplay stats are identical for both sexes. hairStyles: [id, Czech label]; male beard on / off; hair colours (hex).
   character: {
@@ -157,23 +155,15 @@ export const CONFIG = {
      `rechargeRange` × reach (farther away it pauses, never resets). The wind-up is the recharge: the weapon rises with it.
      A full timer is a HELD swing that stays ready at any distance; the moment the target is within `reach` (units from the
      attacker's centre to the target's edge) the strike happens at once: the hit is decided at its start, then the strike
-     animation plays. Only a swing that happened resets the timer. Weapons are items: their stats (damage, swingTime, reach,
-     knockback, shake, model, weaponClass) live in src/items/items.js. */
+     animation plays. Only a swing that happened resets the timer. Weapons are items: their stats live in data/weapons.csv.
+     The rules (hit chance, skill damage bonus, hit locations, armour, recharge range, stance time, fists, knockback time,
+     separation …) live in data/config.json `combat`; here only the animation and the effects. */
   combat: {
     strikeTime: .17, followTime: .3,           // strike animation after the instant hit decision, then the arm settles back (s)
-    rechargeRange: 2,                          // with a target, the timer recharges only within rechargeRange × weapon reach
-    stanceTime: 3,                             // the weapon stays raised this long after a swing even with no target (s)
-    moveSlow: .85,                             // movement speed factor during the strike
-    baseHit: .9, fullHitSkill: 50,             // hit chance = baseHit, rising linearly with the weapon skill to 100 % at fullHitSkill (every class)
-    damagePerSkill: 1 / 200,                   // damage × (1 + skill × damagePerSkill): up to +50% at skill 100
-    hitLocations: [['chest', .5], ['legs', .3], ['head', .2]], headDamage: 1.25, armorK: 10,   // reduction = AR / (AR + armorK), armour of the hit location only
     blockTime: .38,                            // shield-raise animation after a block (s)
-    // with no weapon equipped
-    unarmed: { id: null, name: 'Pěsti', model: 'none', weaponClass: null, swingTime: 1.0, reach: 1.1, damage: [1, 3], knockback: .1, shake: 0 },
-    freeSwingArc: 1.15,                        // a free swing hits everything within ±arc (rad); a click while recharging is ignored
     raiseSharpness: 9,                         // how fast the visible wind-up follows the charge (shown only within rechargeRange)
     maxTwist: 1.5, twistSharpness: 10,         // upper body turns up to ±1.5 rad toward the target
-    knockbackTime: .15, flashTime: .18, separation: .75,    // knockback duration, hit-flash time (s), min distance between fighters
+    flashTime: .18,                                         // hit-flash time (s)
     quickEquipKeys: ['dagger', 'sword', 'axe'],             // keys 1 / 2 / 3 equip the first weapon of that class from the pack
     fx: { targetColor: '#E8533A', whooshColor: '#FFFFFF', thunkColor: '#E8C898',
           ringOpacity: .85, numberTime: .9, numberRise: 1.1, missTrail: .3,
@@ -199,77 +189,27 @@ export const CONFIG = {
     hitStop: { hit: .045, heavy: .05, block: .035 },    // animation-only hold on impact: hit + heavy × weapon shake, block (s)
     ik: { maxStep: .35, iterations: 24 },          // foot IK: the largest ground height difference a foot follows, CCD iterations
   },
-  // enemy types: health, damage × damageScale, fixed skill values (weapon classes and blocking, 0–100; the same hit and block
-  // formulas as the hero), AI ranges (units), speeds, idle time [min, max] (s), respawnTime (s after death, see `spawners`),
-  // model look (colour keys from `colors`).
-  // loadouts: equipment per spawner member (member i wears loadouts[i % n]; item ids from src/items/items.js).
-  // loot: coins [min, max] and extras [id, chance, count]; worn equipment drops by CONFIG.loot.equipmentChance.
-  enemyTypes: {
-    bandit: { name: 'Bandit', maxHealth: 45, damageScale: .6, radius: .4,
-              skills: { dagger: 20, sword: 20, axe: 20, blocking: 20 },
-              walkSpeed: 2.2, runSpeed: 4.4, sightRange: 9, loseRange: 16, idleTime: [2, 5],
-              regen: 2, regenDelay: 6, repathInterval: .4, respawnTime: 60,
-              loadouts: [
-                { weapon: 'axe', chest: 'gambeson', legs: 'leg_wraps' },
-                { weapon: 'sax', head: 'leather_cap', chest: 'leather_armor', legs: 'leg_wraps' },
-                { weapon: 'sword', head: 'leather_cap', chest: 'gambeson', legs: 'leather_greaves', shield: 'round_shield' },
-                { weapon: 'bearded_axe', head: 'spangenhelm', chest: 'mail_shirt', legs: 'leg_wraps' },
-              ],
-              loot: { coins: [2, 15], extra: [['bread', .35, 1]] },
-              look: { tunic: 'banditTunic', pants: 'banditPants', skin: 'skin', hair: 'banditHair', head: 'hood', hood: 'banditHood', silhouette: 'enemySilhouette' } },
+  // enemy looks (colour keys from `colors`), named by the `look` column of data/enemies.csv; every other enemy value
+  // (health, gear, skills, speeds, ranges, respawn, loot) lives in data/enemies.csv and data/config.json `enemy`
+  enemyLooks: {
+    bandit: { tunic: 'banditTunic', pants: 'banditPants', skin: 'skin', hair: 'banditHair', head: 'hood', hood: 'banditHood', silhouette: 'enemySilhouette' },
   },
-  // spawn points (entities/spawners.js): `near` is relative to the village centre (like the dummies); the spawn point is the
-  // most forest-edge-like free cell within `search` units of it; its `count` members stand on a golden-angle spiral (`spread`
-  // units) and wander within `wander` units of their place. A dead member comes back after its type's respawnTime, but only
-  // while the hero is farther than `spawning.minHeroDistance` from the spawn point and the spawn point is off-screen.
-  spawners: [
-    { id: 'bandit-camp', type: 'bandit', count: 4, near: [28, -26], search: 8, spread: 2.2, wander: 6 },
-  ],
-  spawning: { minHeroDistance: 25, screenMargin: .15 },   // the respawn waits for this distance and to be outside the view (+ NDC margin)
-  // settlements (world/settlements.js): positions in world units relative to the village centre (like the dummies);
-  // type 'village' | 'town'; entering the radius shows the name; after death the hero wakes at the nearest one's respawnPoint.
-  // A new settlement needs only a new entry here.
-  settlements: [
-    { id: 'radim', name: 'Radim', type: 'village', center: [0, 0], radius: 32, respawnPoint: [3, 2] },
-  ],
-  // friendly NPCs (entities/NPC.js): world entities placed after generation (no rand) at `pos` (world units relative to the
-  // village centre, like the dummies; snapped to the nearest free cell, which is then blocked), facing the point `face`;
-  // role 'merchant' sells from merchants[shop]; look as for enemies (colour keys from `colors` or hex). They cannot be targeted
-  // or attacked. Right-click one: the hero walks within npc.talkRange, then its window opens (trade, or the dialogue from
-  // quests/dialogues.js[dialogue]); it closes beyond npc.leaveRange. staff: a walking staff; look.robe: a long tunic.
-  npcs: [
-    { id: 'merchant-borek', name: 'Kupec Bořek', role: 'merchant', shop: 'borek', pos: [.5, 2.7], face: [9, 11],
-      look: { sex: 'male', tunic: '#2F6A86', pants: '#5E4E3C', skin: 'skin', hair: '#3A2A1E', head: 'bare', hairStyle: 'short', beard: true, silhouette: false } },
-    { id: 'elder-vlastimil', name: 'Stařešina Vlastimil', role: 'elder', dialogue: 'elder', staff: true, pos: [4, -4], face: [12, 6],
-      look: { sex: 'male', tunic: '#6B5B3E', pants: '#4E4436', skin: 'skin', hair: '#B8B3A8', head: 'bare', hairStyle: 'tied', beard: 'long', robe: true, silhouette: false } },
-  ],
-  // npc: interaction ranges (units), turning toward the hero (within faceRange, rad/s), and the merchant's floating coin pouch
-  // (height above the feet, bob amplitude (units) and speed (rad/s), spin (rad/s), size)
-  npc: { talkRange: 2.5, leaveRange: 4, faceRange: 5, turnSpeed: 4, pickPx: 34,
+  // spawn points, settlements, NPCs and merchants' goods: data/spawners.json, settlements.json, npcs.json, merchants.csv
+  // npc (entities/NPC.js): turning toward the hero (within faceRange, rad/s), the screen-space pick radius (px) and the
+  // merchant's floating coin pouch (height above the feet, bob amplitude (units) and speed (rad/s), spin (rad/s), size);
+  // talkRange / leaveRange: data/config.json `npc`
+  npc: { faceRange: 5, turnSpeed: 4, pickPx: 34,
          pouch: { height: 2.45, bob: .07, bobSpeed: 1.8, spin: .9, scale: 1.4 },
          // the walking staff: length, held this far out to the side and ahead of the hand, leaning outward (rad)
          staff: { length: 1.75, out: .06, ahead: .05, lean: .06 },
          // the quest giver's "?": colours (available / ready = gold, in progress = grey), height above the feet, size, bob, sway
          // toward the camera (rad), and the pulse when a quest is ready to turn in (scale amplitude, rad/s)
          marker: { gold: '#F2C230', grey: '#9C978D', height: 2.6, scale: 1.25, bob: .06, bobSpeed: 1.6, sway: .35, pulse: .14, pulseSpeed: 4.5 } },
-  // merchants' goods: per shop, items (id from src/items/items.js), price in zlaťáky per piece, stock (null = unlimited);
-  // a new merchant = a new entry here + an NPC with that `shop`
-  merchants: {
-    borek: { stock: [{ id: 'roast_meat', price: 5, stock: null }, { id: 'bread', price: 3, stock: null }, { id: 'zeli', price: 2, stock: null }] },
-  },
-  trade: { buyMany: 5 },   // Shift + double-click buys this many
   // the hero's vertical health bar (bottom left, ui/healthHud.js): height = max health × pxPerHp within [minHeight, maxHeight] px,
   // a tick every `tick` HP; the fill drains at `drain` (1/s, exponential), the white damage trail waits trailDelay s then follows
   // at trailSpeed; a hit flashes for flashTime s; below `low` × max health the frame pulses red
   healthBar: { pxPerHp: 1.68, minHeight: 63, maxHeight: 231, tick: 25, drain: 10, trailDelay: .35, trailSpeed: 3, flashTime: .22, low: .2 },
-  // food effects (items/food.js; each food item carries stats.food { hpBonus, duration (s, game time), regenBonus? }): the icon
-  // above the health bar blinks for the last blinkAt s
-  // categories: one active food per category (a food of the same category replaces it), in display order (the effect icons,
-  // the character window)
-  food: { blinkAt: 30, categories: [{ id: 'maso', name: 'Maso' }, { id: 'ovoce_zelenina', name: 'Ovoce/zelenina' }, { id: 'ostatni', name: 'Ostatní' }] },
-  // death of the hero: the body falls, after fadeDelay s the screen fades to black (fadeTime) with the message, stays black
-  // (holdTime), then the hero wakes at the nearest settlement with `health` × max health and the picture fades back (wakeFade)
-  death: { fadeDelay: 1.0, fadeTime: 1.2, holdTime: 1.6, wakeFade: 1.2, health: .5, message: 'Padl jsi…' },
+  // food effects, death, trade, loot, skills and carrying: data/config.json
   placeName: { time: 3.2 },   // the settlement name on entering its radius (s on screen, fades included)
   /* ---------- maps (map/, ui/minimap.js, ui/fullMap.js) ----------
      The map image is painted once at startup from the world data (pxPerUnit pixels per world unit, world-aligned) and drawn
@@ -291,18 +231,8 @@ export const CONFIG = {
               palisade: '#5A4532', building: '#9A6B3E', buildingEdge: '#4E3522', yard: '#B79E74', bridge: '#7A5636',
               hero: '#C8321E', enemy: '#D9311E', loot: '#E3B23C', label: '#3E2B18' },
   },
-  // loot and bodies: each worn equipment piece of a dead enemy drops with equipmentChance (otherwise it is destroyed); its
-  // body and its loot bag disappear corpseTime s after death, sinking for the last sinkTime s (bags the hero drops stay)
-  loot: { equipmentChance: .1, corpseTime: 120, sinkTime: 1.5, sinkDepth: .7 },
-  /* ---------- skills (use-based, asymptotic): value = 100 × (1 − (1 − r)^n), n = successful uses ----------
-     Weapon skills count landed hits on enemies (on training dummies only while the skill is below dummyCap);
-     Blocking counts successful blocks. A small message shows when a skill reaches a whole number ("Meče 6"). */
-  skills: { weaponRate: .0015, blockingRate: .006, dummyCap: 30, messageTime: 2.6,   // a message only when a skill reaches a whole number
-            names: { dagger: 'Dýky', sword: 'Meče', axe: 'Sekery', blocking: 'Blokování' } },
-  // items, pack and loot: pack grid (one item per cell), carry capacity (kg) with speed factors by load ratio; pickups are
-  // refused above refuseAt × capacity; loot bags open within lootRange; a dropped item joins a bag within bagMerge
-  inventory: { cols: 10, rows: 20, capacity: 50, slowAt: .75, slowFactor: .9, overFactor: .5, refuseAt: 1.3,
-               lootRange: 2.2, bagMerge: 1.2, iconSize: 96 },
+  loot: { sinkDepth: .7 },   // how deep a body sinks before it is removed (corpse and sink times: data/config.json `loot`)
+  inventory: { iconSize: 96 },   // icon render size (px); the pack size, capacity and load factors: data/config.json `inventory`
   audio: { volume: .45 },   // synthesized sound effects (the shield thunk); 0 = silent
   // procedural patterns rendered once into textures at startup (shaders/bake.js): the rock-face grain / cracks / lichen as a
   // tile repeating every `rockPeriod` units (rockSize² texels, mipmapped), the shore noise fields over the whole map at
@@ -323,3 +253,51 @@ export const CONFIG = {
   light: { elevationDeg: 45, azimuthDeg: 200, sunIntensity: 2.3, hemiIntensity: 1.9, shadowSize: 36, shadowMapSize: 2048 },
   fog: { near: 0, far: 130 },   // measured beyond the camera follow distance
 };
+
+/* ---------- the data from /data merged in ----------
+   data/config.json is merged key by key over CODE (keys starting with "_" are comments). The tables become:
+   - CONFIG.enemies { id: enemy definition }, CONFIG.enemyKinds { kind: [ids in file order] } (data/enemies.csv; spawn point
+     member i of a kind uses the i-th row of that kind, repeating)
+   - CONFIG.lootTables { id: [{ id, chance, min, max }] } (data/loot.csv)
+   - CONFIG.merchants { shop: { stock: [{ id, price, stock }] } } (data/merchants.csv; empty price = the item's price, empty stock
+     = unlimited)
+   - CONFIG.spawners, CONFIG.settlements, CONFIG.npcs as in their JSON files. Items: src/items/items.js, quests and dialogues:
+     src/quests/. */
+const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+function merge(target, src) {
+  for (const [k, v] of Object.entries(src)) {
+    if (k.startsWith('_')) continue;
+    if (isObj(v)) merge(isObj(target[k]) ? target[k] : (target[k] = {}), v); else target[k] = v;
+  }
+  return target;
+}
+
+export const CONFIG = merge(CODE, DATA.json.config);
+const T = DATA.tables;
+CONFIG.enemies = {}; CONFIG.enemyKinds = {};
+for (const r of T.enemies) {
+  let look = CONFIG.enemyLooks[r.look];
+  if (!look) { dataError('enemies.csv', `row ${r._line}, column look`, `unknown look "${r.look}" (CONFIG.enemyLooks in src/config.js: ${Object.keys(CONFIG.enemyLooks).join(', ')}) – the first one is used`); look = Object.values(CONFIG.enemyLooks)[0]; }
+  CONFIG.enemies[r.id] = {
+    id: r.id, kind: r.kind, name: r.name, maxHealth: r.health, damageScale: r.damageScale, radius: CONFIG.enemy.radius,
+    skills: { dagger: r.skill, sword: r.skill, axe: r.skill, blocking: r.blocking },
+    walkSpeed: r.walkSpeed, runSpeed: r.runSpeed, sightRange: r.aggroRange, loseRange: r.loseRange, idleTime: CONFIG.enemy.idleTime,
+    regen: r.regen, regenDelay: r.regenDelay, repathInterval: CONFIG.enemy.repathInterval, respawnTime: r.respawnTime, behavior: r.behavior,
+    loadout: { weapon: r.weapon, head: r.head, chest: r.chest, legs: r.legs, shield: r.shield }, lootTable: r.lootTable, look,
+  };
+  (CONFIG.enemyKinds[r.kind] ||= []).push(r.id);
+}
+CONFIG.lootTables = {};
+for (const r of T.loot) (CONFIG.lootTables[r.lootTableId] ||= []).push({ id: r.itemId, chance: r.chance, min: r.minCount, max: r.maxCount });
+const basePrice = id => ['weapons', 'armor', 'foods', 'items'].map(k => T[k].find(o => o.id === id)).find(Boolean)?.price ?? 0;
+CONFIG.merchants = {};
+for (const r of T.merchants) (CONFIG.merchants[r.merchantId] ||= { stock: [] }).stock.push({ id: r.itemId, price: r.price ?? basePrice(r.itemId), stock: r.stock });
+CONFIG.spawners = DATA.json.spawners; CONFIG.settlements = DATA.json.settlements; CONFIG.npcs = DATA.json.npcs;
+
+// The enemy definition of a spawn point member: the member-th row of its kind (repeating); an unknown kind (an old save,
+// a renamed kind) falls back to the first kind; a row id works too.
+export function enemyDef(kind, member = 0) {
+  if (CONFIG.enemies[kind]) return CONFIG.enemies[kind];
+  const ids = CONFIG.enemyKinds[kind] || Object.values(CONFIG.enemyKinds)[0] || [];
+  return CONFIG.enemies[ids[member % ids.length]] || null;
+}

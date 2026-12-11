@@ -1,0 +1,184 @@
+# Game data
+
+All game balance lives in this folder. The game loads every file at startup and checks it
+(`src/data/load.js`, `src/data/schema.js`). Every problem is listed with its file, row and column:
+
+- in the browser console;
+- in the F3 debug panel, at the top centre;
+- in the **Data tables** page. Open it from the Esc menu (`tables.html`). It shows every file as a sortable,
+  filterable table with computed columns, and can download each table as CSV.
+
+When a cell is invalid, the game skips its row. When a reference points to an unknown id, the game clears it,
+or skips the row when the reference is required. If `config.json` is missing or is not valid JSON, the game
+does not start and shows the error on the loading screen.
+
+After editing a file, reload the game (or `tables.html`).
+
+## Editing in Excel
+
+- The CSV files are **UTF-8 with BOM**, separated by `;`, with a **decimal comma**: the Czech Excel opens them
+  with a double-click.
+- Save with *Soubor → Uložit jako → CSV UTF-8 (s oddělovači)*. Excel keeps the BOM and `;`.
+- The game also reads `,` as the separator and the decimal point (`1.5` or `1,5`), so a file from an English
+  Excel or a text editor works too. With `,` as the separator, a decimal comma must be inside quotes
+  (`"1,5"`); Excel does that itself.
+- The first row holds the column names. The order of the columns does not matter. Names are not case-sensitive.
+- A column named **`note`** is for your own comments; the game ignores it. An unknown column gives a warning
+  and is also ignored.
+- Empty rows are skipped. An empty cell takes the column's default (listed below as *default*). Without a
+  default, the cell is required.
+- An **id** uses only `a–z`, `0–9` and `_` (no diacritics, no spaces). Saves and other files refer to items by
+  id, so renaming an id breaks old saves: change the `name` instead.
+- Yes/no columns take `1` / `0` (also `ano` / `ne`, `yes` / `no`, `true` / `false`). A chance may be written as
+  `0,35` or `35 %`.
+
+## The CSV tables
+
+### weapons.csv: one row per weapon
+
+| column | meaning |
+|---|---|
+| id, name | unique id, Czech name |
+| weaponClass | `dagger` / `sword` / `axe`: the skill it trains and uses (keys 1 / 2 / 3 equip the first one of the class) |
+| damageMin, damageMax | raw damage of a hit, uniformly between them (max ≥ min) |
+| swingTime | seconds between swings |
+| reach | units from the attacker's centre to the target's edge |
+| weight | kg |
+| price | base value in zlaťáky (default 0). The game uses it only for a merchant row without a price |
+| knockback | units the target is pushed back (default 0) |
+| shake | camera shake 0–1 when the hero is involved (default 0) |
+| model | generated 3D model / icon: `dagger`, `sword`, `axe`, `beardedAxe` (`src/items/models.js`) |
+
+### armor.csv: armour pieces and shields
+
+| column | meaning |
+|---|---|
+| id, name | unique id, Czech name |
+| slot | `head` / `chest` / `legs` / `shield` |
+| AR | armour rating of its body location; a hit there is reduced by AR / (AR + armorK), and armorK is 10 in config.json. Leave empty for shields |
+| weight, price | kg, base value |
+| baseBlock | shields only: block chance at Blocking 0 (0–1) |
+| skillBonus | shields only: block chance added at Blocking 100 (0–1) |
+| model | `leatherCap`, `spangenhelm`, `gambeson`, `leatherArmor`, `mailShirt`, `legWraps`, `leatherGreaves`, `roundShield` |
+
+### foods.csv: food (always stackable, eaten by double-clicking it in the pack)
+
+| column | meaning |
+|---|---|
+| id, name | unique id, Czech name |
+| category | one of the ids in `config.json` `food.categories`: `maso`, `ovoce_zelenina`, `ostatni`. The hero has one active food per category |
+| hpBonus | max health while the effect lasts |
+| duration | seconds of game time (600 = 10 min) |
+| regenBonus | health / s added to the regeneration (default 0) |
+| weight, price | kg, base value |
+| model | `roastMeat`, `sausage`, `bread`, `cabbage` |
+| gender | Czech gender for messages: `m` / `f` / `n` (default m), e.g. "Klobása nahradil**a** …" |
+| nameAcc | Czech accusative when it differs from the name, e.g. `Klobásu` (… nahradilo Klobásu) |
+
+### items.csv: every other item
+
+| column | meaning |
+|---|---|
+| id, name | unique id, Czech name |
+| type | `misc` (default) |
+| weight | kg |
+| stackable | 1 = pieces share one pack cell (default 0) |
+| price | base value |
+| model | e.g. `coins` |
+| forms | Czech count forms "1 \| 2–4 \| 5+", e.g. `zlaťák\|zlaťáky\|zlaťáků` (optional) |
+
+`zlatak` is the currency: keep that id.
+
+### enemies.csv: one row per enemy variant
+
+Rows with the same **kind** form a group. A spawn point (spawners.json `type`) and a quest kill objective
+(quests.json `enemyType`) name the kind. Member *i* of a spawn point uses the *i*-th row of its kind, in file
+order and repeating, so the 4 bandits of the camp wear 4 different sets of gear.
+
+| column | meaning |
+|---|---|
+| id | unique variant id |
+| kind | the group (e.g. `bandit`) |
+| name | Czech name |
+| health | max health |
+| weapon | weapons.csv id (empty = fists, config.json `combat.unarmed`) |
+| head, chest, legs, shield | armor.csv ids for those slots (empty = none). Each worn piece drops with config.json `loot.equipmentChance` |
+| skill | weapon skill 0–100, for every weapon class: hit chance and damage bonus as for the hero |
+| blocking | Blocking skill 0–100, used with a shield (default 0) |
+| damageScale | its damage × this (default 1) |
+| walkSpeed, runSpeed | units / s on patrol / in a chase (the hero walks at config.json `hero.speed`) |
+| aggroRange | it attacks the hero within this many units |
+| loseRange | it gives up the chase beyond this many units |
+| regen, regenDelay | health / s out of combat, starting this many seconds after a hit (default 0) |
+| respawnTime | seconds of game time after death before it comes back (only while the hero is away and cannot see the spot) |
+| behavior | `aggressive` (attacks the hero on sight; the only behaviour so far) |
+| lootTable | loot.csv table it drops (empty = only worn gear) |
+| look | appearance: `bandit` (`CONFIG.enemyLooks` in `src/config.js`) |
+
+### loot.csv: loot tables, one row per possible drop
+
+| column | meaning |
+|---|---|
+| lootTableId | the table (enemies.csv `lootTable`); a table is all its rows |
+| itemId | any item id |
+| chance | 0–1 or "35 %": each row is rolled on its own (1 = always) |
+| minCount, maxCount | pieces, uniformly between them (0 = nothing) |
+
+### merchants.csv: goods, one row per merchant and item
+
+| column | meaning |
+|---|---|
+| merchantId | shop id, named by `shop` of an NPC in npcs.json |
+| itemId | any item id |
+| price | zlaťáky per piece (empty = the item's price) |
+| stock | pieces for sale per session (empty = unlimited) |
+
+## The JSON files
+
+You can edit them in any text editor. In JSON, text goes in double quotes, there is no comma after the last
+entry, and decimals use a point. Keys starting with `_` are comments.
+
+- **config.json**: general rules. Keys:
+  - `player`: base max health, regeneration, starting equipment, coins and pack items.
+  - `hero.speed`: the hero's walking speed.
+  - `combat`: hit chance, skill damage bonus, hit locations, armorK, fists, recharge range and so on.
+  - `enemy`: shared AI values.
+  - `skills`: rates and names.
+  - `inventory`: pack size, carry capacity and load factors.
+  - `loot`, `food` (categories), `trade`, `death`, `spawning`, `npc` (talk ranges).
+
+  Every key must stay. The game reports missing keys and wrong types.
+- **quests.json**: quests (giver = an NPC id, kill objectives by enemy kind, reward items). The format is
+  described in `src/quests/quests.js`.
+- **dialogues.json**: dialogue trees (entry rules, nodes, choices with actions `acceptQuest` / `turnInQuest` /
+  `close`). The format is described in `src/quests/dialogues.js`.
+- **spawners.json**: enemy spawn points. Each has `type` (the enemy kind), `count` and `near` (units from the
+  village centre).
+- **settlements.json**: villages and towns (type `village` / `town`, centre, radius, respawn point).
+- **npcs.json**: friendly NPCs (role `merchant` / `elder`, `shop`, `dialogue`, position, facing, look).
+
+## How to…
+
+**Add a weapon**
+1. Add a row to `weapons.csv` with a new id and an existing `model`.
+2. To sell it, add a row to `merchants.csv`. To make an enemy carry it, put its id in that enemy's `weapon` cell.
+
+A new look needs a new model in `src/items/models.js`.
+
+**Add an enemy**
+1. Add a row to `enemies.csv`: a new id and kind, its gear, its stats, and an existing `lootTable` and `look`.
+2. To make it appear, add a spawn point to `spawners.json`:
+
+   ```json
+   { "id": "wolf-den", "type": "wolf", "count": 3, "near": [-40, 30], "search": 8, "spread": 2.2, "wander": 6 }
+   ```
+
+To give the kind more gear variants, add more rows with the same kind.
+
+**Add a food**
+1. Add a row to `foods.csv` with a category from `config.json` `food.categories`, its effect and an existing
+   `model`.
+2. To sell it, add a row to `merchants.csv`. To make enemies drop it, add a row to `loot.csv`.
+
+**Add a loot table**: add rows with a new `lootTableId` to `loot.csv` and put that id in the enemy's
+`lootTable` cell.

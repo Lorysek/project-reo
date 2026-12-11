@@ -1,4 +1,5 @@
-// The Esc menu (#menu): Resume, Save, Load, Export save, Import save, New game (asks, then opens the character creation).
+// The Esc menu (#menu): Resume, Save, Load, Export save, Import save, Data tables (tables.html in a new tab), New game (asks,
+// then opens the character creation).
 // The game pauses while it is open.
 export function setupMenu(saves, onNewGame, el = document.getElementById('menu')) {
   const fileInput = el.querySelector('input[type=file]');
@@ -12,6 +13,7 @@ export function setupMenu(saves, onNewGame, el = document.getElementById('menu')
     load: () => { saves.load(); show(false); },
     export: () => saves.exportFile(),
     import: () => fileInput.click(),
+    tables: () => window.open('tables.html', '_blank', 'noopener'),
     new: () => {   // two clicks: the first one asks, the second one (within 4 s) opens the character creation
       if (!armed) { newBtn.textContent = 'Delete the save and start over?'; newBtn.classList.add('armed'); armed = setTimeout(disarm, 4000); return; }
       show(false); onNewGame();

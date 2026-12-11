@@ -1,0 +1,138 @@
+// What the data files in /data must hold: the columns of every CSV table and the shape of data/config.json.
+// Pure data, used by data/load.js (validation), tables.html (column help) and documented in data/README.md.
+//
+// A column: { name, type, req?, def?, min?, max?, values?, ref?, percent?, desc }
+//   type 'id' (letters a–z, digits, _; unique in the table) | 'text' | 'num' | 'int' | 'bool' (1/0, ano/ne, yes/no,
+//   true/false) | 'enum' (one of `values`) | 'ref' (an id from another table, `ref`: 'item' | 'weapon' | 'head' | 'chest' |
+//   'legs' | 'shield' | 'loot' | 'category')
+//   req: an empty cell is an error (req may be a function of the row); def: the value of an empty cell
+//   percent: "35 %" is accepted (= 0.35)
+// A column named "note" is allowed in every table and ignored by the game.
+
+export const WEAPON_CLASSES = ['dagger', 'sword', 'axe'];
+export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'shield'];
+export const BEHAVIORS = ['aggressive'];
+export const GENDERS = ['m', 'f', 'n'];
+export const MISC_TYPES = ['misc'];
+export const SETTLEMENT_TYPES = ['village', 'town'];
+export const NPC_ROLES = ['merchant', 'elder'];
+export const DIALOGUE_ACTIONS = ['acceptQuest', 'turnInQuest', 'close'];
+export const QUEST_STATES = ['available', 'active', 'readyToTurnIn', 'completed'];
+
+const id = { name: 'id', type: 'id', req: true, desc: 'unique id used by the code, saves and other tables (a–z, 0–9, _)' };
+const name = { name: 'name', type: 'text', req: true, desc: 'Czech display name' };
+const weight = { name: 'weight', type: 'num', req: true, min: 0, desc: 'kg per piece' };
+const price = { name: 'price', type: 'int', def: 0, min: 0, desc: 'base value in zlaťáky (a merchant row without a price sells for this)' };
+const model = { name: 'model', type: 'text', req: true, desc: 'generated 3D model / icon key (src/items/models.js)' };
+
+export const TABLES = {
+  weapons: { file: 'weapons.csv', title: 'Weapons', desc: 'Weapons: one row per weapon item.', columns: [
+    id, name,
+    { name: 'weaponClass', type: 'enum', values: WEAPON_CLASSES, req: true, desc: 'the skill it trains and uses' },
+    { name: 'damageMin', type: 'num', req: true, min: 0, desc: 'lowest raw damage of a hit' },
+    { name: 'damageMax', type: 'num', req: true, min: 0, desc: 'highest raw damage of a hit (≥ damageMin)' },
+    { name: 'swingTime', type: 'num', req: true, min: .1, desc: 's between swings (the swing timer)' },
+    { name: 'reach', type: 'num', req: true, min: .1, desc: 'units from the attacker’s centre to the target’s edge' },
+    weight, price,
+    { name: 'knockback', type: 'num', def: 0, min: 0, desc: 'units the target is pushed back by a hit' },
+    { name: 'shake', type: 'num', def: 0, min: 0, max: 1, desc: 'camera shake (trauma) when the hero is involved' },
+    model,
+  ], check: (r, bad) => { if (r.damageMax < r.damageMin) bad('damageMax', 'is smaller than damageMin'); } },
+
+  armor: { file: 'armor.csv', title: 'Armour & shields', desc: 'Armour pieces and shields.', columns: [
+    id, name,
+    { name: 'slot', type: 'enum', values: ARMOR_SLOTS, req: true, desc: 'where it is worn' },
+    { name: 'AR', type: 'num', min: 0, req: r => r.slot !== 'shield', def: r => r.slot === 'shield' ? 0 : undefined,
+      desc: 'armour rating of its body location (empty for shields)' },
+    weight, price,
+    { name: 'baseBlock', type: 'num', min: 0, max: 1, percent: true, req: r => r.slot === 'shield', def: r => r.slot === 'shield' ? undefined : 0,
+      desc: 'shields only: block chance at Blocking 0 (0–1)' },
+    { name: 'skillBonus', type: 'num', min: 0, max: 1, percent: true, req: r => r.slot === 'shield', def: r => r.slot === 'shield' ? undefined : 0,
+      desc: 'shields only: block chance added at Blocking 100 (0–1)' },
+    model,
+  ] },
+
+  foods: { file: 'foods.csv', title: 'Food', desc: 'Food: stackable, eaten with a double-click in the pack.', columns: [
+    id, name,
+    { name: 'category', type: 'ref', ref: 'category', req: true, desc: 'food category (config.json food.categories): one active food per category' },
+    { name: 'hpBonus', type: 'num', req: true, min: 0, desc: 'max health while active' },
+    { name: 'duration', type: 'num', req: true, min: 1, desc: 'effect length in s of game time (600 = 10 min)' },
+    { name: 'regenBonus', type: 'num', def: 0, min: 0, desc: 'health / s added to the regeneration' },
+    weight, price, model,
+    { name: 'gender', type: 'enum', values: GENDERS, def: 'm', desc: 'Czech grammatical gender for messages' },
+    { name: 'nameAcc', type: 'text', def: '', desc: 'Czech accusative of the name, when it differs (Klobásu)' },
+  ] },
+
+  items: { file: 'items.csv', title: 'Other items', desc: 'Every other item.', columns: [
+    id, name,
+    { name: 'type', type: 'enum', values: MISC_TYPES, def: 'misc', desc: 'item type' },
+    weight,
+    { name: 'stackable', type: 'bool', def: false, desc: 'pieces share one pack cell (1 / 0)' },
+    price, model,
+    { name: 'forms', type: 'text', def: '', desc: 'Czech count forms 1 | 2–4 | 5+, e.g. zlaťák|zlaťáky|zlaťáků' },
+  ], check: (r, bad) => { if (r.forms && r.forms.split('|').length !== 3) bad('forms', 'needs three forms separated by |'); } },
+
+  enemies: { file: 'enemies.csv', title: 'Enemies', desc: 'Enemies: one row per variant; rows of one kind form a group.', columns: [
+    id,
+    { name: 'kind', type: 'id', req: true, unique: false, desc: 'group: spawners.json type and quest kill targets name it' },
+    name,
+    { name: 'health', type: 'num', req: true, min: 1, desc: 'max health' },
+    { name: 'weapon', type: 'ref', ref: 'weapon', def: '', desc: 'weapon id (empty = fists)' },
+    { name: 'head', type: 'ref', ref: 'head', def: '', desc: 'head armour id' },
+    { name: 'chest', type: 'ref', ref: 'chest', def: '', desc: 'chest armour id' },
+    { name: 'legs', type: 'ref', ref: 'legs', def: '', desc: 'leg armour id' },
+    { name: 'shield', type: 'ref', ref: 'shield', def: '', desc: 'shield id' },
+    { name: 'skill', type: 'num', req: true, min: 0, max: 100, desc: 'weapon skill 0–100 (every weapon class)' },
+    { name: 'blocking', type: 'num', def: 0, min: 0, max: 100, desc: 'Blocking skill 0–100 (with a shield)' },
+    { name: 'damageScale', type: 'num', def: 1, min: 0, desc: 'its damage × this' },
+    { name: 'walkSpeed', type: 'num', req: true, min: .1, desc: 'units / s on patrol' },
+    { name: 'runSpeed', type: 'num', req: true, min: .1, desc: 'units / s in a chase' },
+    { name: 'aggroRange', type: 'num', req: true, min: 0, desc: 'units: it attacks the hero this close' },
+    { name: 'loseRange', type: 'num', req: true, min: 0, desc: 'units: it gives up a chase beyond this' },
+    { name: 'regen', type: 'num', def: 0, min: 0, desc: 'health / s out of combat' },
+    { name: 'regenDelay', type: 'num', def: 0, min: 0, desc: 's after a hit before it regenerates' },
+    { name: 'respawnTime', type: 'num', req: true, min: 0, desc: 's of game time after death before it comes back' },
+    { name: 'behavior', type: 'enum', values: BEHAVIORS, def: 'aggressive', desc: 'AI: aggressive = attacks the hero on sight' },
+    { name: 'lootTable', type: 'ref', ref: 'loot', def: '', desc: 'loot.csv table it drops (empty = nothing but worn gear)' },
+    { name: 'look', type: 'text', req: true, desc: 'appearance key (CONFIG.enemyLooks in src/config.js)' },
+  ] },
+
+  loot: { file: 'loot.csv', title: 'Loot', desc: 'Loot tables: every row is rolled on its own.', key: 'lootTableId', columns: [
+    { name: 'lootTableId', type: 'id', req: true, unique: false, desc: 'loot table id (enemies.csv lootTable)' },
+    { name: 'itemId', type: 'ref', ref: 'item', req: true, desc: 'item id' },
+    { name: 'chance', type: 'num', req: true, min: 0, max: 1, percent: true, desc: 'drop chance 0–1 (or "35 %")' },
+    { name: 'minCount', type: 'int', req: true, min: 0, desc: 'fewest pieces' },
+    { name: 'maxCount', type: 'int', req: true, min: 0, desc: 'most pieces (≥ minCount)' },
+  ], check: (r, bad) => { if (r.maxCount < r.minCount) bad('maxCount', 'is smaller than minCount'); } },
+
+  merchants: { file: 'merchants.csv', title: 'Merchants', desc: 'Merchant goods, one row per item and merchant.', key: 'merchantId', columns: [
+    { name: 'merchantId', type: 'id', req: true, unique: false, desc: 'shop id (npcs.json shop)' },
+    { name: 'itemId', type: 'ref', ref: 'item', req: true, desc: 'item id' },
+    { name: 'price', type: 'int', def: null, min: 0, desc: 'zlaťáky per piece (empty = the item’s price)' },
+    { name: 'stock', type: 'int', def: null, min: 0, desc: 'pieces for sale per session (empty = unlimited)' },
+  ] },
+};
+export const TABLE_ORDER = ['weapons', 'armor', 'enemies', 'foods', 'items', 'loot', 'merchants'];
+export const JSON_FILES = ['config', 'quests', 'dialogues', 'spawners', 'settlements', 'npcs'];
+
+/* ---------- data/config.json ----------
+   Type strings: 'num' | 'num>0' | 'num>=0' | 'int>0' | 'int>=0' | '0..1' | 'text' | 'bool' | 'item?' (an item id or null)
+   | 'range' ([min, max]) | 'any'; an object is checked key by key, keys starting with "_" are comments. */
+const N = 'num>=0', P = 'num>0';
+export const CONFIG_SHAPE = {
+  player: { maxHealth: P, regen: N, regenDelay: N, startCoins: 'int>=0', inventory: 'startItems',
+            equipment: { head: 'item?', chest: 'item?', legs: 'item?', weapon: 'item?', shield: 'item?' } },
+  hero: { speed: P },
+  combat: { baseHit: '0..1', fullHitSkill: P, damagePerSkill: N, hitLocations: 'hitLocations', headDamage: P, armorK: P,
+            rechargeRange: P, stanceTime: N, moveSlow: '0..1', freeSwingArc: P, knockbackTime: P, separation: N,
+            unarmed: { id: 'any', name: 'text', model: 'text', weaponClass: 'any', swingTime: P, reach: P, damage: 'range', knockback: N, shake: N } },
+  enemy: { radius: P, idleTime: 'range', repathInterval: P },
+  skills: { weaponRate: '0..1', blockingRate: '0..1', dummyCap: N, messageTime: N, names: { dagger: 'text', sword: 'text', axe: 'text', blocking: 'text' } },
+  inventory: { cols: 'int>0', rows: 'int>0', capacity: P, slowAt: N, slowFactor: '0..1', overFactor: '0..1', refuseAt: P, lootRange: P, bagMerge: N },
+  loot: { equipmentChance: '0..1', corpseTime: N, sinkTime: N },
+  food: { blinkAt: N, categories: 'categories' },
+  trade: { buyMany: 'int>0' },
+  death: { fadeDelay: N, fadeTime: N, holdTime: N, wakeFade: N, health: '0..1', message: 'text' },
+  spawning: { minHeroDistance: N, screenMargin: N },
+  npc: { talkRange: P, leaveRange: P },
+};

@@ -1,0 +1,9 @@
+﻿id;name;slot;AR;weight;price;baseBlock;skillBonus;model;note
+leather_cap;Kožená čepice;head;2;0,5;8;;;leatherCap;
+spangenhelm;Špangenhelm;head;6;2;35;;;spangenhelm;
+gambeson;Prošívanice;chest;5;3;15;;;gambeson;
+leather_armor;Kožená zbroj;chest;7;5;25;;;leatherArmor;
+mail_shirt;Kroužková košile;chest;12;10;90;;;mailShirt;
+leg_wraps;Ovinky;legs;2;1;4;;;legWraps;
+leather_greaves;Kožené chrániče;legs;4;3;12;;;leatherGreaves;
+round_shield;Kulatý štít;shield;;4;20;0,1;0,25;roundShield;

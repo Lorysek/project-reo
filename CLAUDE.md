@@ -9,8 +9,11 @@ countryside (9th-10th century).
 - index.html holds only the import map, the HUD/loading markup, CSS and
   `<script type="module" src="src/main.js">`. All code is in `src/`:
   `main.js` (boot + loop), `config.js`, `utils/`, `world/`, `shaders/`,
-  `nav/`, `hero/`, `camera/`, `input/`, `state/`, `entities/`, `items/`, `quests/`, `ui/`, `debug/`
+  `nav/`, `hero/`, `camera/`, `input/`, `state/`, `entities/`, `items/`, `quests/`, `ui/`, `debug/`, `data/`
   (see DESIGN.md §2.1 for the module map, §19 for state / entities / saves).
+- Game data lives in `/data` (DESIGN.md §28, data/README.md): CSV tables for Excel
+  (weapons, armor, enemies, foods, items, loot, merchants) and JSON (config.json rules,
+  quests, dialogues, spawners, settlements, npcs). `tables.html` shows them as tables.
 - Everything is generated in code: no image files, no textures from disk,
   no external models.
 - Run locally with `npx serve` and open the printed localhost URL. Opening
@@ -20,7 +23,13 @@ countryside (9th-10th century).
 - Read DESIGN.md for the full design spec before making changes.
 - After every significant change, update DESIGN.md so it matches the code.
 - Keep all constants (sizes, colors, counts, seed) in the config object
-  (`src/config.js`).
+  (`src/config.js`). Game balance and content do NOT go in the code: new items,
+  weapons, armor, foods, enemies, loot, merchant goods, quests, dialogues, spawn points,
+  settlements and NPCs are added in the files in `/data`, and the general gameplay rules
+  (health, combat formulas, skills, carrying, timers) live in `data/config.json`.
+- Keep the CSV files UTF-8 with BOM, ";" separated, with a decimal comma (Czech Excel).
+  A new column or rule needs its entry in `src/data/schema.js` (validation) and a line
+  in `data/README.md`.
 - Keep the world deterministic (seeded random). All generation draws from the
   single `rand` stream in `src/utils/random.js`, so keep the boot order in
   `src/main.js` and never call `rand()` in module top-level code.

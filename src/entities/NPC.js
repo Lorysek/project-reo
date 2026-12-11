@@ -2,8 +2,8 @@
 // the small idle motions (breathing, shifting the weight, turning the head). Not hittable, so it can never be targeted or
 // attacked. When the hero comes within CONFIG.npc.faceRange it turns toward him (the upper body leads, as an aim twist).
 // role 'merchant': sells from CONFIG.merchants[shop] (ui/tradeWindow.js) and a small leather coin pouch floats above its
-// head, bobbing and turning, with a glint. dialogue: talks with quests/dialogues.js[dialogue] (ui/dialogueWindow.js). An NPC
-// that gives quests (quests/quests.js: giver = its CONFIG.npcs id) shows a "?" marker above its head (syncMarker).
+// head, bobbing and turning, with a glint. dialogue: talks with DIALOGUES[dialogue] (data/dialogues.json) (ui/dialogueWindow.js). An NPC
+// that gives quests (data/quests.json: giver = its CONFIG.npcs id) shows a "?" marker above its head (syncMarker).
 // staff: a walking staff kept upright beside the right hand.
 // World NPCs come from CONFIG.npcs (createNpcs, after world generation: no rand); interact(player) is the hook for
 // dialogue, trading or quests; only the number of conversations is saved (place and facing come from the config).

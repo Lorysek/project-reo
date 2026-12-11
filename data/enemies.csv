@@ -1,0 +1,5 @@
+﻿id;kind;name;health;weapon;head;chest;legs;shield;skill;blocking;damageScale;walkSpeed;runSpeed;aggroRange;loseRange;regen;regenDelay;respawnTime;behavior;lootTable;look;note
+bandit_axe;bandit;Bandit;45;axe;;gambeson;leg_wraps;;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;spawn point member i uses the i-th row of its kind (repeating)
+bandit_sax;bandit;Bandit;45;sax;leather_cap;leather_armor;leg_wraps;;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;
+bandit_sword;bandit;Bandit;45;sword;leather_cap;gambeson;leather_greaves;round_shield;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;
+bandit_bearded;bandit;Bandit;45;bearded_axe;spangenhelm;mail_shirt;leg_wraps;;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;

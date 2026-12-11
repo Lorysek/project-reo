@@ -1,0 +1,14 @@
+[
+  {
+    "id": "bandit-camp",
+    "type": "bandit",
+    "count": 4,
+    "near": [
+      28,
+      -26
+    ],
+    "search": 8,
+    "spread": 2.2,
+    "wander": 6
+  }
+]

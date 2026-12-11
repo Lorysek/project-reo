@@ -1,0 +1,5 @@
+﻿id;name;category;hpBonus;duration;regenBonus;weight;price;model;gender;nameAcc;note
+roast_meat;Pečené maso;maso;25;600;0;0,3;5;roastMeat;n;;
+klobasa;Klobása;maso;30;900;0;0,2;6;sausage;f;Klobásu;
+bread;Chléb;ostatni;15;600;0;0,3;3;bread;m;;
+zeli;Zelí;ovoce_zelenina;10;1200;0;0,5;2;cabbage;n;;

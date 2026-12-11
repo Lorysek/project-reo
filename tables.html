@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bohemian Diorama · Data tables</title>
+<style>
+  html, body { margin: 0; background: #EFE4C8; color: #2E3A24; font: 13px/1.45 system-ui, "Segoe UI", sans-serif; }
+  body { padding: 18px 22px 40px; }
+  h1 { margin: 0; font: 600 22px Georgia, "Times New Roman", serif; color: #5A3B22; }
+  .sub { margin: 2px 0 14px; color: #6B4A2F; opacity: .8; }
+  .win { background: rgba(250, 246, 236, .97); border: 1px solid #C9B58C; border-radius: 12px; box-shadow: 0 8px 26px rgba(70, 55, 30, .18); }
+  #problems { margin-bottom: 14px; padding: 10px 14px; }
+  #problems h2 { margin: 0 0 6px; font: 600 15px Georgia, serif; color: #7A281C; }
+  #problems.ok h2 { color: #4E7A2E; }
+  #problems ul { margin: 0; padding-left: 18px; max-height: 180px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  #problems li.error { color: #9A2E1E; } #problems li.warning { color: #8A6418; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  nav button { font: inherit; padding: 6px 12px; border: 1px solid #C9B58C; border-radius: 8px; background: #F7F1E2; color: #3E2C1E; cursor: pointer; }
+  nav button:hover { background: #EFE3C4; border-color: #8A6440; }
+  nav button.on { background: #6B4A2F; border-color: #6B4A2F; color: #FAF6EC; }
+  nav button .file { opacity: .65; font-size: 11px; margin-left: 4px; }
+  nav button .bad { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 4px; border-radius: 8px; background: #B8402A; color: #FFF; font-size: 11px; text-align: center; }
+  #panel { padding: 12px 14px 14px; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 10px; }
+  .head h2 { margin: 0; font: 600 18px Georgia, serif; color: #5A3B22; }
+  .head .desc { flex: 1 1 260px; color: #6B4A2F; }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+  .tools input[type=search] { font: inherit; width: 240px; padding: 6px 10px; border: 1px solid #C9B58C; border-radius: 8px; background: #FFFCF3; }
+  .tools label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  .tools button { font: inherit; padding: 6px 12px; border: 1px solid #8A6440; border-radius: 8px; background: #F7F1E2; color: #3E2C1E; cursor: pointer; }
+  .tools button:hover { background: #EFE3C4; }
+  .tools .count { opacity: .7; }
+  .scroll { overflow: auto; max-height: calc(100vh - 280px); border: 1px solid #E2D6BA; border-radius: 8px; }
+  table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
+  th, td { padding: 4px 10px; border-bottom: 1px solid #EDE3CC; text-align: left; white-space: nowrap; }
+  th { position: sticky; top: 0; z-index: 1; background: #EFE3C4; color: #5A3B22; font-weight: 600; cursor: pointer; user-select: none; border-bottom: 1px solid #C9B58C; }
+  th:hover { background: #E6D6AE; }
+  th .arrow { opacity: .7; margin-left: 3px; }
+  th.calc { background: #E3DCC0; font-style: italic; }
+  th.calc::before { content: "ƒ "; opacity: .6; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.calc { background: rgba(214, 200, 150, .18); color: #4A4020; }
+  td.note { color: #7A6A50; font-style: italic; white-space: normal; min-width: 160px; }
+  td.long { white-space: normal; min-width: 260px; max-width: 520px; }
+  td.empty { color: #B5A688; }
+  tr:hover td { background: rgba(232, 214, 170, .35); }
+  tr.bad td:first-child { box-shadow: inset 3px 0 #B8402A; }
+  tr.bad td { background: rgba(230, 150, 130, .14); }
+  td.badcell { outline: 1px solid #B8402A; outline-offset: -1px; }
+  .legend { margin-top: 8px; font-size: 12px; opacity: .75; }
+</style>
+</head>
+<body>
+<h1>Game data</h1>
+<div class="sub">The files in <code>/data</code> as the game reads them. Click a column to sort, type to filter. Columns marked ƒ are computed. Edit the files in Excel and reload this page.</div>
+<div id="problems" class="win"><h2>Loading the data…</h2></div>
+<nav id="tabs"></nav>
+<div id="panel" class="win"></div>
+
+<script type="module">
+import { loadGameData } from './src/data/load.js';
+import { TABLES, TABLE_ORDER } from './src/data/schema.js';
+import { parseNumber, toCsv } from './src/data/csv.js';
+
+const BASE = new URL('data/', location.href);
+const L = await loadGameData(BASE);
+// the game's own modules for the computed columns (the same formulas as in play); they fail only when config.json is broken
+let G = null, problems = [...L.errors.map(e => ({ level: 'error', text: e.text })), ...L.warnings.map(w => ({ level: 'warning', text: w.text }))];
+try {
+  const [{ CONFIG }, { ITEMS }, skills, defense, data] = await Promise.all([import('./src/config.js'), import('./src/items/items.js'),
+    import('./src/combat/skills.js'), import('./src/combat/defense.js'), import('./src/data/gameData.js')]);
+  G = { CONFIG, ITEMS, ...skills, ...defense }; problems = data.dataProblems();
+} catch (e) { console.error(e); }
+
+/* ---------- problems ---------- */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const P = document.getElementById('problems');
+const nErr = problems.filter(p => p.level === 'error').length, nWarn = problems.length - nErr;
+P.className = 'win' + (problems.length ? '' : ' ok');
+P.innerHTML = problems.length
+  ? `<h2>${nErr} errors, ${nWarn} warnings</h2><ul>${problems.map(p => `<li class="${p.level}">${esc(p.text)}</li>`).join('')}</ul>`
+  : `<h2>All data files are valid</h2>`;
+const problemsOf = file => problems.filter(p => p.text.startsWith(`data/${file}`));
+const badCells = file => {   // row → set of column names with a problem
+  const m = new Map();
+  for (const p of problemsOf(file)) { const r = /row (\d+)(?:, column (\w+))?/.exec(p.text); if (!r) continue; if (!m.has(+r[1])) m.set(+r[1], new Map()); m.get(+r[1]).set(r[2] || '', p.text); }
+  return m;
+};
+
+/* ---------- computed columns ---------- */
+const SAMPLES = 41;
+function hitDamage(W, scale, skill, arBy) {   // expected damage of one landed hit: raw uniform in [min, max], hit location, armour, rounding
+  if (!G) return NaN;
+  const { CONFIG: C, damageMultiplier, damageAfterArmor } = G; let s = 0;
+  for (let i = 0; i < SAMPLES; i++) {
+    const raw = (W.damage[0] + (W.damage[1] - W.damage[0]) * i / (SAMPLES - 1)) * scale * damageMultiplier(skill);
+    for (const [loc, p] of C.combat.hitLocations) s += p * damageAfterArmor(raw, loc, arBy[loc] || 0);
+  }
+  return s / SAMPLES;
+}
+const avgRaw = (W, scale, skill) => (W.damage[0] + W.damage[1]) / 2 * scale * G.damageMultiplier(skill);
+const dps = (W, skill) => avgRaw(W, 1, skill) * G.hitChanceAt(skill) / W.swingTime;
+const armorOf = loadout => Object.fromEntries(['head', 'chest', 'legs'].map(s => [s, G.ITEMS[loadout?.[s]]?.stats.ar ?? 0]));
+const blockOf = (shieldId, blocking) => { const S = G.ITEMS[shieldId]; return S?.type === 'shield' ? S.stats.baseBlock + blocking / 100 * S.stats.skillBonus : 0; };
+const weaponOf = id => { const it = G.ITEMS[id]; return it?.type === 'weapon' ? it.stats : G.CONFIG.combat.unarmed; };
+const pct = v => Number.isFinite(v) ? Math.round(v * 1000) / 10 : null;
+const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
+
+function computed(key) {
+  if (!G) return [];
+  const C = G.CONFIG, enemies = Object.values(C.enemies);
+  const heroAr = armorOf(C.player.equipment), heroBlock = blockOf(C.player.equipment.shield, 0), heroHp = C.player.maxHealth;
+  switch (key) {
+    case 'weapons': return [
+      { name: 'avgDamage', desc: 'average raw damage of a hit: (damageMin + damageMax) / 2', f: r => r2((r.damageMin + r.damageMax) / 2) },
+      { name: 'DPS', desc: 'expected damage per second at skill 0 against no armour: average × hit chance / swingTime', f: r => r2(dps(weaponOf(r.id), 0)) },
+      { name: 'DPS skill 50', desc: 'as DPS, at skill 50 (damage bonus and hit chance)', f: r => r2(dps(weaponOf(r.id), 50)) },
+      { name: 'DPS skill 100', desc: 'as DPS, at skill 100', f: r => r2(dps(weaponOf(r.id), 100)) },
+      ...enemies.map(E => ({ name: `hits: ${E.id}`, desc: `landed hits (skill 0) to kill ${E.name} (${E.id}, ${E.maxHealth} health), with its armour by hit location, head hits × ${C.combat.headDamage}`,
+        f: r => Math.ceil(E.maxHealth / hitDamage(weaponOf(r.id), 1, 0, armorOf(E.loadout))) })),
+    ];
+    case 'armor': return [
+      { name: 'reduction %', desc: `damage reduction of hits on its location: AR / (AR + ${C.combat.armorK})`, f: r => r.slot === 'shield' ? null : pct(G.armorReduction(r.AR)) },
+      { name: 'block % (0/50/100)', desc: 'shields: block chance at Blocking 0 / 50 / 100', f: r => r.slot !== 'shield' ? null : [0, 50, 100].map(b => nf.format(pct(r.baseBlock + b / 100 * r.skillBonus))).join(' / ') },
+    ];
+    case 'enemies': return [
+      { name: 'DPS vs hero', desc: `expected damage per second against the hero with the starting gear (${Object.values(C.player.equipment).filter(Boolean).join(', ')}; Blocking 0): hit chance × (1 − block) × damage after armour / swingTime`,
+        f: r => { const E = C.enemies[r.id]; if (!E) return null; const W = weaponOf(E.loadout.weapon);
+          return r2(G.hitChanceAt(E.skills.sword) * (1 - heroBlock) * hitDamage(W, E.damageScale, E.skills.sword, heroAr) / W.swingTime); } },
+      { name: 'damage per hit', desc: 'expected damage of one landed hit on the hero (starting gear)', f: r => { const E = C.enemies[r.id]; return E ? r2(hitDamage(weaponOf(E.loadout.weapon), E.damageScale, E.skills.sword, heroAr)) : null; } },
+      { name: `hits hero survives`, desc: `landed hits the hero survives at base health ${heroHp}: ⌈${heroHp} / damage per hit⌉ − 1`,
+        f: r => { const E = C.enemies[r.id]; return E ? Math.ceil(heroHp / hitDamage(weaponOf(E.loadout.weapon), E.damageScale, E.skills.sword, heroAr)) - 1 : null; } },
+      { name: 'time to kill hero (s)', desc: `${heroHp} / DPS vs hero`, f: r => { const E = C.enemies[r.id]; if (!E) return null; const W = weaponOf(E.loadout.weapon);
+          return r2(heroHp / (G.hitChanceAt(E.skills.sword) * (1 - heroBlock) * hitDamage(W, E.damageScale, E.skills.sword, heroAr) / W.swingTime)); } },
+      { name: 'armour (H/C/L)', desc: 'its AR on head / chest / legs', f: r => { const E = C.enemies[r.id]; if (!E) return null; const a = armorOf(E.loadout); return `${a.head} / ${a.chest} / ${a.legs}`; } },
+    ];
+    case 'foods': {
+      const cost = id => { const p = Object.values(C.merchants).flatMap(m => m.stock).filter(o => o.id === id).map(o => o.price); return p.length ? Math.min(...p) : G.ITEMS[id]?.price; };
+      return [
+        { name: 'cost', desc: 'zlaťáky: the lowest merchant price (merchants.csv), else its own price', f: r => cost(r.id) ?? null },
+        { name: 'HP per zlaťák', desc: 'hpBonus / cost', f: r => cost(r.id) > 0 ? r2(r.hpBonus / cost(r.id)) : null },
+        { name: 'HP-min per zlaťák', desc: 'hpBonus × duration in minutes / cost', f: r => cost(r.id) > 0 ? r2(r.hpBonus * r.duration / 60 / cost(r.id)) : null },
+        { name: 'minutes', desc: 'duration / 60', f: r => r2(r.duration / 60) },
+      ];
+    }
+  }
+  return [];
+}
+
+/* ---------- views: every file as { columns, rows } ---------- */
+const flat = (o, pre = '', out = {}) => {
+  for (const [k, v] of Object.entries(o || {})) {
+    if (k.startsWith('_')) continue;
+    if (v && typeof v === 'object' && !Array.isArray(v)) flat(v, pre + k + '.', out); else out[pre + k] = Array.isArray(v) ? JSON.stringify(v) : v;
+  }
+  return out;
+};
+function objectTable(list) {
+  const rows = list.map(o => flat(o)), cols = [...new Set(rows.flatMap(r => Object.keys(r)))];
+  return { columns: cols.map(name => ({ name, long: /description|text/.test(name) })), rows: rows.map(r => ({ cells: r })) };
+}
+function csvView(key) {
+  const S = TABLES[key], raw = L.raw[key];
+  if (!raw) return { columns: [], rows: [], missing: true };
+  const at = {}; for (const h of raw.header) at[h.name.toLowerCase()] = h.col;
+  const cols = S.columns.filter(c => c.name.toLowerCase() in at || c.def !== undefined).map(c => ({ name: c.name, desc: `${c.desc}${c.values ? ` (${c.values.join(' / ')})` : ''}`, data: true }));
+  const hasNote = 'note' in at; if (hasNote) cols.push({ name: 'note', desc: 'your note (ignored by the game)', data: true, note: true });
+  const valid = new Map(L.tables[key].map(o => [o._line, o])), bad = badCells(S.file), calc = computed(key);
+  const rows = raw.rows.map(r => {
+    const o = valid.get(r.line), cells = {};
+    for (const c of cols) {
+      const i = at[c.name.toLowerCase()], s = i != null ? r.cells[i] ?? '' : '';
+      cells[c.name] = o && !c.note ? o[c.name] : (s === '' ? null : (Number.isFinite(parseNumber(s)) ? parseNumber(s) : s));
+    }
+    for (const k of calc) { let v = null; try { v = o ? k.f(o) : null; } catch { } cells[k.name] = Number.isFinite(v) || typeof v === 'string' ? v : null; }
+    return { cells, line: r.line, bad: bad.get(r.line) };
+  });
+  return { columns: [...cols, ...calc.map(k => ({ ...k, calc: true }))], rows };
+}
+const J = L.json;
+const VIEWS = [
+  ...TABLE_ORDER.map(k => ({ key: k, title: TABLES[k].title, file: TABLES[k].file, desc: TABLES[k].desc, build: () => csvView(k) })),
+  { key: 'config', title: 'Rules', file: 'config.json', desc: 'General constants (health, combat formulas, skills, carrying, timers): one row per key.', build: () => ({
+      columns: [{ name: 'key' }, { name: 'value' }], rows: Object.entries(flat(J.config)).map(([k, v]) => ({ cells: { key: k, value: v } })) }) },
+  { key: 'quests', title: 'Quests', file: 'quests.json', desc: 'Quests, one row per quest.', build: () => ({
+      columns: ['id', 'title', 'giver', 'location', 'objectives', 'reward', 'requires', 'description'].map(name => ({ name, long: name === 'description' })),
+      rows: Object.entries(J.quests || {}).map(([id, Q]) => ({ cells: { id, title: Q.title, giver: Q.giver, location: Q.location,
+        objectives: (Q.objectives || []).map(o => `${o.type} ${o.count} × ${o.enemyType}`).join(', '), reward: (Q.reward?.items || []).map(([i, n]) => `${n} × ${i}`).join(', '),
+        requires: (Q.requires || []).join(', ') || null, description: Q.description } })) }) },
+  { key: 'dialogues', title: 'Dialogues', file: 'dialogues.json', desc: 'Dialogue nodes, one row per node; "opens when" lists the entry rules that pick it.', build: () => ({
+      columns: ['dialogue', 'node', 'opens when', 'text', 'choices'].map(name => ({ name, long: name === 'text' || name === 'choices' })),
+      rows: Object.entries(J.dialogues || {}).flatMap(([d, D]) => Object.entries(D.nodes || {}).map(([n, N]) => ({ cells: { dialogue: d, node: n,
+        'opens when': (D.entry || []).filter(e => e.node === n).map(e => e.quest ? `${e.quest} ${e.state}` : 'always').join(' · ') || null, text: N.text,
+        choices: (N.choices || []).map(c => `${c.label}${(c.actions || []).map(a => ` [${a.type}${a.quest ? ' ' + a.quest : ''}]`).join('')}${c.next ? ` → ${c.next}` : ''}`).join(' · ') } }))) }) },
+  { key: 'spawners', title: 'Spawn points', file: 'spawners.json', desc: 'Enemy spawn points (near = units from the village centre).', build: () => objectTable(J.spawners || []) },
+  { key: 'settlements', title: 'Settlements', file: 'settlements.json', desc: 'Villages and towns.', build: () => objectTable(J.settlements || []) },
+  { key: 'npcs', title: 'NPCs', file: 'npcs.json', desc: 'Friendly NPCs.', build: () => objectTable(J.npcs || []) },
+];
+
+/* ---------- rendering ---------- */
+const nf = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 4, useGrouping: false });
+const show = v => v == null || v === '' ? '' : typeof v === 'number' ? nf.format(v) : typeof v === 'boolean' ? (v ? '1' : '0') : String(v);
+const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const state = { view: VIEWS[0].key, sort: null, dir: 1, filter: '', onlyBad: false, withCalc: false };
+const tabs = document.getElementById('tabs'), panel = document.getElementById('panel');
+
+tabs.innerHTML = VIEWS.map(v => { const n = problemsOf(v.file).length;
+  return `<button data-k="${v.key}">${esc(v.title)}<span class="file">${v.file}</span>${n ? `<span class="bad">${n}</span>` : ''}</button>`; }).join('');
+tabs.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; Object.assign(state, { view: b.dataset.k, sort: null, dir: 1, filter: '', onlyBad: false }); location.hash = b.dataset.k; render(); });
+if (VIEWS.some(v => v.key === location.hash.slice(1))) state.view = location.hash.slice(1);
+window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k !== state.view && VIEWS.some(v => v.key === k)) { Object.assign(state, { view: k, sort: null, dir: 1, filter: '', onlyBad: false }); render(); } });
+
+let current = null;
+function render() {
+  const V = VIEWS.find(v => v.key === state.view); current = { V, ...V.build() };
+  for (const b of tabs.children) b.classList.toggle('on', b.dataset.k === V.key);
+  const isCsv = !!TABLES[V.key];
+  panel.innerHTML = `<div class="head"><h2>${esc(V.title)}</h2><code>data/${V.file}</code><span class="desc">${esc(V.desc)}</span></div>
+    <div class="tools"><input type="search" placeholder="Filter…" value="${esc(state.filter)}">
+      ${isCsv ? `<label><input type="checkbox" data-o="onlyBad" ${state.onlyBad ? 'checked' : ''}> only rows with problems</label>` : ''}
+      <button data-act="csv">Download CSV</button>
+      ${current.columns.some(c => c.calc) ? `<label><input type="checkbox" data-o="withCalc" ${state.withCalc ? 'checked' : ''}> with computed columns</label>` : ''}
+      <span class="count"></span></div>
+    ${current.missing ? '<p>The file could not be loaded.</p>' : '<div class="scroll"><table><thead></thead><tbody></tbody></table></div>'}
+    ${isCsv ? `<div class="legend">Hover a column name for its meaning. Rows marked red have a problem (hover the cell); the game skips or clears them.</div>` : ''}`;
+  const input = panel.querySelector('input[type=search]');
+  input.addEventListener('input', () => { state.filter = input.value; drawBody(); });
+  panel.querySelectorAll('input[data-o]').forEach(c => c.addEventListener('change', () => { state[c.dataset.o] = c.checked; drawBody(); }));
+  panel.querySelector('[data-act=csv]').addEventListener('click', download);
+  if (!current.missing) { drawHead(); drawBody(); }
+}
+function drawHead() {
+  panel.querySelector('thead').innerHTML = '<tr>' + current.columns.map((c, i) => `<th data-i="${i}" class="${c.calc ? 'calc' : ''}" title="${esc(c.desc || '')}">${esc(c.name)}${state.sort === i ? `<span class="arrow">${state.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('') + '</tr>';
+  panel.querySelector('thead').onclick = e => { const th = e.target.closest('th'); if (!th) return; const i = +th.dataset.i;
+    if (state.sort !== i) { state.sort = i; state.dir = 1; } else if (state.dir > 0) state.dir = -1; else state.sort = null;
+    drawHead(); drawBody(); };
+}
+function visibleRows() {
+  const terms = norm(state.filter).split(/\s+/).filter(Boolean), cols = current.columns;
+  let rows = current.rows.filter(r => (!state.onlyBad || r.bad) && terms.every(t => cols.some(c => norm(show(r.cells[c.name])).includes(t))));
+  if (state.sort != null) {
+    const c = cols[state.sort].name, key = v => v == null || v === '' ? null : v;
+    rows = [...rows].sort((a, b) => { const x = key(a.cells[c]), y = key(b.cells[c]);
+      if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;
+      return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'cs')) * state.dir; });
+  }
+  return rows;
+}
+function drawBody() {
+  const rows = visibleRows(), cols = current.columns;
+  panel.querySelector('.count').textContent = `${rows.length} of ${current.rows.length} rows`;
+  const tb = panel.querySelector('tbody'); if (!tb) return;
+  tb.innerHTML = rows.map(r => `<tr class="${r.bad ? 'bad' : ''}"${r.line ? ` title="row ${r.line}"` : ''}>` + cols.map(c => {
+    const v = r.cells[c.name], prob = r.bad && (r.bad.get(c.name) || (cols[0] === c && r.bad.get('')));
+    const cls = [typeof v === 'number' ? 'num' : '', c.calc ? 'calc' : '', c.note ? 'note' : '', c.long ? 'long' : '', v == null || v === '' ? 'empty' : '', prob ? 'badcell' : ''].filter(Boolean).join(' ');
+    return `<td class="${cls}"${prob ? ` title="${esc(prob)}"` : ''}>${v == null || v === '' ? (c.calc ? '—' : '') : esc(show(v))}</td>`;
+  }).join('') + '</tr>').join('');
+}
+// CSV in the Czech Excel form (BOM, ";", decimal comma): the data columns in file order (computed ones when ticked)
+function download() {
+  const cols = current.columns.filter(c => !c.calc || state.withCalc);
+  const text = toCsv(cols.map(c => c.name), current.rows.map(r => cols.map(c => r.cells[c.name])));
+  const name = current.V.file.endsWith('.csv') ? current.V.file : current.V.file.replace(/\.json$/, '.csv');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+render();
+</script>
+</body>
+</html>

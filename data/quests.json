@@ -1,0 +1,29 @@
+{
+  "bandits_radim": {
+    "title": "Bandité u Radimi",
+    "giver": "elder-vlastimil",
+    "location": "Radim",
+    "description": "Stařešina Vlastimil prosí o pomoc: ves sužují bandité, kteří se usadili na okraji lesa východně od Radimi. Za zabití čtyř z nich slíbil deset klobás.",
+    "objectives": [
+      {
+        "type": "kill",
+        "enemyType": "bandit",
+        "count": 4,
+        "label": "Zabití bandité"
+      }
+    ],
+    "reward": {
+      "items": [
+        [
+          "klobasa",
+          10
+        ]
+      ]
+    },
+    "steps": {
+      "active": "Zabij 4 bandity v lese u Radimi",
+      "readyToTurnIn": "Vrať se za Stařešinou Vlastimilem"
+    },
+    "readyMessage": "Úkol splněn – vrať se za Stařešinou Vlastimilem"
+  }
+}

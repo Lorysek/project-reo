@@ -46,6 +46,10 @@
   #debug { position: fixed; right: 14px; top: 224px; padding: 8px 12px; background: rgba(20, 24, 18, .78); color: #DDE8C8; border-radius: 8px;
            font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre; pointer-events: none; user-select: none; }
   #debug[hidden] { display: none; }
+  #debugdata { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); max-width: min(900px, 70vw); max-height: 40vh; overflow: auto; padding: 8px 12px;
+               background: rgba(36, 18, 14, .88); color: #F4DCCF; border-radius: 8px; font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; z-index: 5; }
+  #debugdata[hidden] { display: none; }
+  #debugdata .error { color: #FF9C86; } #debugdata .warning { color: #F2C66A; }
   /* minimap (top right) and the full map (M): parchment frames like the windows */
   #minimap { position: fixed; right: 14px; top: 14px; border-radius: 14px; overflow: hidden; cursor: pointer; user-select: none;
              border: 3px solid #C9B58C; box-shadow: 0 0 0 1px #7A6440, 0 4px 14px rgba(40, 30, 16, .35), inset 0 0 18px rgba(90, 64, 30, .35); background: #EFE4C8; }
@@ -354,6 +358,8 @@
     <button data-action="export">Export save</button>
     <button data-action="import">Import save</button>
     <input type="file" accept=".json,application/json" hidden>
+    <hr>
+    <button data-action="tables" title="Every data file as a table (opens in a new tab)">Data tables ↗</button>
     <hr>
     <button data-action="new">New game</button>
     <div class="keys">F5 save · F9 load · F3 debug · Esc close</div>

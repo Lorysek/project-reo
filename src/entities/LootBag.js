@@ -7,7 +7,7 @@ import { CONFIG } from '../config.js';
 import { Entity } from './Entity.js';
 import { groundY } from '../nav/ground.js';
 import { ITEM_MODELS, makePartFn } from '../items/models.js';
-import { CURRENCY, getItem, makeItem } from '../items/items.js';
+import { getItem, makeItem } from '../items/items.js';
 import { gameState } from '../state/gameState.js';
 
 const bagParts = makePartFn();   // one shared material set for every bag
@@ -54,13 +54,16 @@ export function dropIntoBag(scene, entities, x, z, items, { expiresAt = null } =
 }
 
 // What a dead enemy leaves behind (runtime randomness): each worn equipment piece (armour, weapon, shield) only with
-// CONFIG.loot.equipmentChance, otherwise it is destroyed; zlaťáky (coins [min, max]) and the type's extras as before.
+// CONFIG.loot.equipmentChance, otherwise it is destroyed; then every row of its loot table (data/loot.csv) on its own: it drops
+// with `chance` (a chance of 1 is not rolled) and min … max pieces (rolled only when they differ); 0 pieces = nothing.
 export function rollEnemyLoot(enemy) {
-  const L = enemy.def?.loot; if (!L) return [];
-  const out = [];
+  const L = CONFIG.lootTables[enemy.def?.lootTable], out = [];
+  if (!enemy.def) return out;
   for (const inst of Object.values(enemy.equipment || {})) if (inst && Math.random() < CONFIG.loot.equipmentChance) out.push({ ...inst });
-  const [c0, c1] = L.coins || [0, 0], coins = c0 + Math.floor(Math.random() * (c1 - c0 + 1));
-  if (coins > 0) out.push(makeItem(CURRENCY, coins));
-  for (const [id, chance, n] of L.extra || []) if (Math.random() < chance) out.push(makeItem(id, n));
-  return out;
+  for (const r of L || []) {
+    if (r.chance < 1 && !(Math.random() < r.chance)) continue;
+    const n = r.max > r.min ? r.min + Math.floor(Math.random() * (r.max - r.min + 1)) : r.min;
+    if (n > 0) out.push(makeItem(r.id, n));
+  }
+  return out.filter(Boolean);
 }

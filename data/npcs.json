@@ -1,0 +1,54 @@
+[
+  {
+    "id": "merchant-borek",
+    "name": "Kupec Bořek",
+    "role": "merchant",
+    "shop": "borek",
+    "pos": [
+      0.5,
+      2.7
+    ],
+    "face": [
+      9,
+      11
+    ],
+    "look": {
+      "sex": "male",
+      "tunic": "#2F6A86",
+      "pants": "#5E4E3C",
+      "skin": "skin",
+      "hair": "#3A2A1E",
+      "head": "bare",
+      "hairStyle": "short",
+      "beard": true,
+      "silhouette": false
+    }
+  },
+  {
+    "id": "elder-vlastimil",
+    "name": "Stařešina Vlastimil",
+    "role": "elder",
+    "dialogue": "elder",
+    "staff": true,
+    "pos": [
+      4,
+      -4
+    ],
+    "face": [
+      12,
+      6
+    ],
+    "look": {
+      "sex": "male",
+      "tunic": "#6B5B3E",
+      "pants": "#4E4436",
+      "skin": "skin",
+      "hair": "#B8B3A8",
+      "head": "bare",
+      "hairStyle": "tied",
+      "beard": "long",
+      "robe": true,
+      "silhouette": false
+    }
+  }
+]

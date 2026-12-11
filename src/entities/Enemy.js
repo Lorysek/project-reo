@@ -1,10 +1,11 @@
-// Enemy: a fighter driven by an enemy type from CONFIG.enemyTypes (stats, skills, loadouts, speeds, AI ranges, look).
+// Enemy: a fighter driven by an enemy definition (CONFIG.enemies, from data/enemies.csv: stats, skills, gear, speeds, AI
+// ranges, loot table, look). state.enemyType is its kind (enemies.csv kind); member i of a spawn point uses the i-th row of the kind.
 // It follows the same swing-timer rules as the hero: it recharges only within rechargeRange × reach of its target, its
 // held swing strikes the moment the target is in reach, and it strikes while moving. It fights until it dies or loses the target by distance (no fleeing).
 // State machine: idle / patrol / chase / attack / dead. Enemies are spawned by spawn points (entities/spawners.js) as dynamic
-// entities. Saved: position, health, AI state, home, wander radius, spawner and slot, equipment, time of death (diedAt,
+// entities. Saved: position, health, AI state, home, wander radius, spawner, slot and member, equipment, time of death (diedAt,
 // game time). A body sinks into the ground and is removed CONFIG.loot.corpseTime s after death.
-import { CONFIG } from '../config.js';
+import { CONFIG, enemyDef } from '../config.js';
 import { gameState } from '../state/gameState.js';
 import { Fighter } from './Fighter.js';
 import { groundY } from '../nav/ground.js';
@@ -19,11 +20,11 @@ export const ENEMY_STATES = ['idle', 'patrol', 'chase', 'attack', 'dead'];
 const rnd = (a, b) => a + Math.random() * (b - a);   // AI choices are runtime randomness, never the world stream
 
 export class Enemy extends Fighter {
-  // member: index in its spawner, picks the loadout (loadouts[member % n]); wander: patrol radius round home (from the spawner)
-  constructor(scene, id, { x = 0, z = 0, rot = 0, enemyType = 'bandit', member = 0, wander = 6, spawner = null, slot = 0 } = {}) {
-    const T = CONFIG.enemyTypes[enemyType] || Object.values(CONFIG.enemyTypes)[0];
-    const loadout = T.loadouts?.length ? T.loadouts[member % T.loadouts.length] : {};
-    super(scene, 'enemy', id, { x, y: groundY(x, z), z, rot, enemyType, ai: 'idle', homeX: x, homeZ: z, wander, spawner, slot, diedAt: null, equipment: makeEquipment(loadout) }, { ...T, team: 'enemies' });
+  // member: index in its spawner, picks the row of its kind (rows[member % n]); wander: patrol radius round home (from the spawner)
+  constructor(scene, id, { x = 0, z = 0, rot = 0, enemyType = 'bandit', member, wander = 6, spawner = null, slot = 0 } = {}) {
+    member ??= slot;   // saves before member was stored: the spawner slot is the member index
+    const T = enemyDef(enemyType, member);
+    super(scene, 'enemy', id, { x, y: groundY(x, z), z, rot, enemyType, member, ai: 'idle', homeX: x, homeZ: z, wander, spawner, slot, diedAt: null, equipment: makeEquipment(T.loadout) }, { ...T, team: 'enemies' });
     this.def = T;
     this.resetAI();
   }

@@ -1,5 +1,5 @@
 // Dialogue window (parchment, like the other windows): the NPC's name at the top, the text, and the choice buttons at the
-// bottom. Any NPC with `dialogue` in CONFIG.npcs talks through it; the dialogue itself is data (quests/dialogues.js): the
+// bottom. Any NPC with `dialogue` in CONFIG.npcs talks through it; the dialogue itself is data (data/dialogues.json): the
 // first matching `entry` rule picks the opening node, a choice runs its actions (accept / turn in a quest, close) and then
 // shows its `next` node or closes the window. It closes beyond CONFIG.npc.leaveRange, on death and with Esc; enemy AI pauses
 // while it is open.

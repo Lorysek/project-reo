@@ -1,0 +1,3 @@
+﻿lootTableId;itemId;chance;minCount;maxCount;note
+bandit;zlatak;1;2;15;
+bandit;bread;0,35;1;1;

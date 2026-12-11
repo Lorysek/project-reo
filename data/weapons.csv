@@ -1,0 +1,5 @@
+﻿id;name;weaponClass;damageMin;damageMax;swingTime;reach;weight;price;knockback;shake;model;note
+sax;Sax;dagger;3;6;1,2;1,4;0,8;15;0,2;0;dagger;
+sword;Meč;sword;6;11;1,8;1,8;1,5;40;0,35;0,15;sword;
+axe;Sekera;axe;10;18;2,6;2;1,8;25;0,6;0,45;axe;
+bearded_axe;Bradatice;axe;13;22;3;2,1;2,5;45;0,75;0,55;beardedAxe;

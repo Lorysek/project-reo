@@ -1,8 +1,11 @@
 // Debug mode (F3): panel with frame timing, renderer counters and CPU / GPU time per system (debug/profiler.js),
 // hero position, entity count; walk-grid overlay; the hero's current path; H renders at half resolution (bottleneck test).
 // Shift + right mouse teleports the hero while it is on (handled in input/input.js through `debug.enabled`).
+// Problems found in the data files (/data, data/load.js) are listed in a second panel (#debugdata, top centre) with the file, row
+// and column, errors in red, warnings in amber.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
+import { dataProblems } from '../data/gameData.js';
 import { WL } from '../world/constants.js';
 import { GN, GC, blocked, cellCenter, cellOf } from '../nav/grid.js';
 import { groundY } from '../nav/ground.js';
@@ -33,7 +36,22 @@ export function createDebug({ scene, renderer, entities }, { profiler, resolutio
   const pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: CONFIG.debug.pathColor, depthTest: false, transparent: true }));
   pathLine.renderOrder = 4; pathLine.frustumCulled = false; pathLine.visible = false;
 
+  let dataEl = null;
+  function showDataProblems(v) {   // the list does not change while the game runs: built once
+    const list = dataProblems();
+    if (!list.length) return;
+    if (!dataEl) {
+      dataEl = document.createElement('div'); dataEl.id = 'debugdata';
+      const n = l => list.filter(p => p.level === l).length;
+      dataEl.innerHTML = `<b>Data: ${n('error')} errors, ${n('warning')} warnings</b> (also in the console)` +
+        list.map(p => `<div class="${p.level}"></div>`).join('');
+      [...dataEl.querySelectorAll('div')].forEach((d, k) => { d.textContent = list[k].text; });
+      document.body.appendChild(dataEl);
+    }
+    dataEl.hidden = !v;
+  }
   function setEnabled(v) {
+    showDataProblems(v);
     enabled = v; el.hidden = !v;
     if (v && !overlay) { overlay = buildGridOverlay(); overlay.userData.sys = pathLine.userData.sys = 'debug'; scene.add(overlay, pathLine); }   // built on first use
     if (overlay) { overlay.visible = v; pathLine.visible = v; }

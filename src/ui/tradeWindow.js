@@ -1,5 +1,5 @@
 // Trade window (a merchant NPC, right-click): styled like the character window. Left the merchant's goods
-// (CONFIG.merchants[shop].stock: item, price in zlaťáky, stock null = unlimited) as an item grid with the price under each
+// (CONFIG.merchants[shop].stock from data/merchants.csv: item, price in zlaťáky, stock null = unlimited) as an item grid with the price under each
 // item; right the hero's pack with the money (zlaťáky) and the carried weight. Buying: double-click a ware (Shift +
 // double-click: CONFIG.trade.buyMany pieces) or drag it into the pack (into the cell it is dropped on, if free). The money,
 // the carry limit and the room in the pack are checked (items/inventory.js buy): a short message and nothing happens if one
