@@ -2,7 +2,9 @@
 // the small idle motions (breathing, shifting the weight, turning the head). Not hittable, so it can never be targeted or
 // attacked. When the hero comes within CONFIG.npc.faceRange it turns toward him (the upper body leads, as an aim twist).
 // role 'merchant': sells from CONFIG.merchants[shop] (ui/tradeWindow.js) and a small leather coin pouch floats above its
-// head, bobbing and turning, with a glint.
+// head, bobbing and turning, with a glint. dialogue: talks with quests/dialogues.js[dialogue] (ui/dialogueWindow.js). An NPC
+// that gives quests (quests/quests.js: giver = its CONFIG.npcs id) shows a "?" marker above its head (syncMarker).
+// staff: a walking staff kept upright beside the right hand.
 // World NPCs come from CONFIG.npcs (createNpcs, after world generation: no rand); interact(player) is the hook for
 // dialogue, trading or quests; only the number of conversations is saved (place and facing come from the config).
 import * as THREE from 'three';
@@ -16,8 +18,33 @@ import { makeEquipment } from '../items/items.js';
 import { makePartFn } from '../items/models.js';
 import { angDiff } from '../utils/math.js';
 import { VX, VZ } from '../world/constants.js';
+import { ISO_DIR } from '../camera/camera.js';
+import { giverMarker } from '../quests/questSystem.js';
 
-const pouchParts = makePartFn();   // one shared material set for every pouch
+const pouchParts = makePartFn();   // one shared material set for every pouch and staff
+
+// A walking staff: a knotted pole, thicker at the top, with a carved knob. Kept upright beside the NPC's right hand.
+function buildStaff() {
+  const { p } = pouchParts, g = new THREE.Group(), L = CONFIG.npc.staff.length;
+  p(g, new THREE.CylinderGeometry(.026, .02, L, 6), 'wood', 0, L / 2, 0);
+  p(g, new THREE.IcosahedronGeometry(.045, 0), '#6B4A2F', 0, L + .01, 0, 0, .3, 0, 1, 1.25, 1);
+  for (const y of [.55, 1.05, 1.4]) p(g, new THREE.IcosahedronGeometry(.032, 0), '#6B4A2F', .004, y * L / 1.75, 0, 0, y, 0, 1, .7, 1);   // knots
+  return g;
+}
+
+// The quest marker: a stylized "?" (a thick hook, a stem and a dot), golden or grey (CONFIG.npc.marker), facing the camera.
+const markerMats = {};
+const markerMat = c => markerMats[c] ||= new THREE.MeshLambertMaterial({ color: c, emissive: new THREE.Color(c).multiplyScalar(.45), flatShading: true });
+function buildMarker() {
+  const g = new THREE.Group(), r = .13, tube = .045;
+  const hook = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 5, 14, Math.PI * 1.62), markerMat(CONFIG.npc.marker.gold)); hook.rotation.z = -Math.PI / 2;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(tube, tube, .1, 6), hook.material); stem.position.y = -r - .04;
+  const dot = new THREE.Mesh(new THREE.IcosahedronGeometry(tube * 1.25, 0), hook.material); dot.position.y = -r - .2;
+  const knee = new THREE.Mesh(new THREE.IcosahedronGeometry(tube, 0), hook.material); knee.position.y = -r;
+  g.add(hook, stem, knee, dot); g.userData.parts = [hook, stem, knee, dot];
+  g.traverse(o => { o.castShadow = false; });
+  return g;
+}
 
 // A low-poly leather coin pouch: a sagging bag with a worn bottom, a gathered, ruffled neck cinched by a
 // drawstring with two knotted ends, gold coins peeking out, and a glint (a small unlit star) that sparkles now and then.
@@ -43,9 +70,11 @@ function buildPouch() {
   return g;
 }
 
+const _v = new THREE.Vector3(), CAM_YAW = Math.atan2(ISO_DIR.x, ISO_DIR.z);   // the marker faces the camera
+
 export class NPC extends Entity {
   // rec = { x, z, rot, name, role, shop, look, equipment }
-  constructor(scene, id, { x = 0, z = 0, rot = 0, name = 'Vesničan', role = null, shop = null, dialogue = null, look = null, equipment = {} } = {}) {
+  constructor(scene, id, { key = null, x = 0, z = 0, rot = 0, name = 'Vesničan', role = null, shop = null, dialogue = null, look = null, staff = false, equipment = {} } = {}) {
     super('npc', id, { x, y: groundY(x, z), z, rot, health: 1, maxHealth: 1, name, role, shop, dialogue, talks: 0 });
     this.radius = .4; this.hittable = false;
     this.onInteract = null;   // optional (npc, player) => result; set by quest / dialogue code later
@@ -56,11 +85,15 @@ export class NPC extends Entity {
     Object.assign(this, { combat: createCombat(null), speed: 0, phase: 0, guard: 0, raise: 0, aimYaw: 0, deadT: 0, snapAnim: true, targetRot: rot });
     this.pouch = role === 'merchant' ? buildPouch() : null;
     if (this.pouch) { this.pouch.scale.setScalar(CONFIG.npc.pouch.scale); this.pouch.userData.entity = this; scene.add(this.pouch); }
+    this.key = key ?? id;   // its CONFIG.npcs id: quests name their giver by it
+    this.staff = staff ? buildStaff() : null; if (this.staff) scene.add(this.staff);
+    this.marker = buildMarker(); this.marker.visible = false; this.marker.userData.entity = this; scene.add(this.marker);
     this.t = 0;
   }
 
   get name() { return this.state.name; }
   get isMerchant() { return this.state.role === 'merchant'; }
+  get dialogue() { return this.state.dialogue; }
 
   // the hero nearby: turn to face him (the body slowly, the chest a little ahead of it); afterwards back to his own facing
   update(dt, t) {
@@ -75,12 +108,32 @@ export class NPC extends Entity {
 
   syncMesh() {
     super.syncMesh();
+    if (this.staff) {   // upright in the right hand, its foot on the ground, leaning a little outward
+      this.mesh.updateMatrixWorld(true); const h = this.parts.bones.handR.getWorldPosition(_v), S = CONFIG.npc.staff;
+      const c = Math.cos(this.rot), s = Math.sin(this.rot);
+      this.staff.position.set(h.x - c * S.out + s * S.ahead, this.y, h.z + s * S.out + c * S.ahead);
+      this.staff.rotation.set(0, this.rot, -S.lean);
+    }
+    this.syncMarker();
     if (!this.pouch) return;
     const P = CONFIG.npc.pouch, t = this.t;
     this.pouch.position.set(this.x, this.y + P.height + Math.sin(t * P.bobSpeed) * P.bob, this.z);
     this.pouch.rotation.set(Math.sin(t * P.bobSpeed * .5) * .12, t * P.spin, 0);
     const gl = this.pouch.userData.glint, k = Math.max(0, Math.sin(t * 2.3)) ** 6;   // a short sparkle now and then
     gl.scale.setScalar(.3 + k * 1.2); gl.rotation.z = t * 1.5; gl.children.forEach(m => { m.material.opacity = .25 + k * .75; });
+  }
+
+  // the quest marker from the quest state of this NPC's quests: golden (available), grey (in progress), golden and pulsing
+  // (ready to turn in), none (nothing more to offer)
+  syncMarker() {
+    const m = giverMarker(this.key), M = CONFIG.npc.marker, g = this.marker, t = this.t;
+    g.visible = !!m && this.alive; if (!g.visible) return;
+    const col = m === 'active' ? M.grey : M.gold, mat = markerMat(col);
+    for (const o of g.userData.parts) o.material = mat;
+    const pulse = m === 'ready' ? 1 + Math.sin(t * M.pulseSpeed) * M.pulse : 1;
+    g.scale.setScalar(M.scale * pulse);
+    g.position.set(this.x, this.y + M.height + Math.sin(t * M.bobSpeed) * M.bob, this.z);
+    g.rotation.set(0, CAM_YAW + Math.sin(t * .8) * M.sway, 0);
   }
 
   interact(player) {
@@ -95,7 +148,7 @@ export class NPC extends Entity {
   isChanged() { return this.state.talks !== this.spawn.talks; }
   onStateLoaded() { const { x, y, z, rot, name, role, shop, dialogue } = this.spawn; Object.assign(this.state, { x, y, z, rot, name, role, shop, dialogue }); this.snapAnim = true; }
 
-  dispose() { super.dispose(); if (this.pouch?.parent) this.pouch.parent.remove(this.pouch); }
+  dispose() { super.dispose(); for (const o of [this.pouch, this.staff, this.marker]) if (o?.parent) o.parent.remove(o); }
 }
 
 // The world's NPCs from CONFIG.npcs: each on the free cell nearest its place (relative to the village centre), facing its
@@ -104,7 +157,7 @@ export function createNpcs(scene, entities) {
   return CONFIG.npcs.map(D => {
     const c = nearestFree(cellOf(VX + D.pos[0]), cellOf(VZ + D.pos[1]), 8) || [cellOf(VX + D.pos[0]), cellOf(VZ + D.pos[1])];
     const x = cellCenter(c[0]), z = cellCenter(c[1]), f = D.face || [0, 0];
-    const npc = new NPC(scene, 'npc-' + D.id, { ...D, x, z, rot: Math.atan2(VX + f[0] - x, VZ + f[1] - z) });
+    const npc = new NPC(scene, 'npc-' + D.id, { ...D, key: D.id, x, z, rot: Math.atan2(VX + f[0] - x, VZ + f[1] - z) });
     markBlocked(x, z, .3);
     npc.setSpawn(); entities.add(npc);
     return npc;

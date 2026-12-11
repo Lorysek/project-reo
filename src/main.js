@@ -47,6 +47,9 @@ import { createPlaceName } from './ui/placeName.js';
 import { createDeathScreen } from './ui/deathScreen.js';
 import { createCharWindow } from './ui/charWindow.js';
 import { createTradeWindow } from './ui/tradeWindow.js';
+import { createDialogueWindow } from './ui/dialogueWindow.js';
+import { createJournal } from './ui/journal.js';
+import { createQuestSystem } from './quests/questSystem.js';
 import { createHealthHud } from './ui/healthHud.js';
 import { createNpcs } from './entities/NPC.js';
 import { updateFood } from './items/food.js';
@@ -110,18 +113,23 @@ const dropToGround = inst => { const a = player.rot + Math.PI; dropIntoBag(scene
 const inventory = createInventory({ entities, notify, dropToGround });
 const itemArt = createItemRenderer();   // item icons (rendered once now); its renderer then draws the hero portrait
 const portraitModel = createPortraitModel(createHeroTextures()), portrait = createPortraitView(itemArt, portraitModel);   // high-detail hero: character window + creation
-const charWin = createCharWindow({ player, inventory, icons: itemArt.icons, preview: portrait, onToggle: () => updateAiPause() });   // enemy AI pauses while it is open
+const charWin = createCharWindow({ player, inventory, icons: itemArt.icons, preview: portrait, onToggle: open => { if (open) closeWindows(charWin); updateAiPause(); } });   // enemy AI pauses while it is open (the Postava button opens it too)
 const fullMap = createFullMap(mapRenderer, { player, entities, onToggle: () => updateAiPause() });   // M: the full map (the AI pauses too)
 const tradeWin = createTradeWindow({ player, inventory, icons: itemArt.icons, onToggle: () => updateAiPause() });   // a merchant's goods (the AI pauses too)
+const quests = createQuestSystem({ player, inventory, notify });   // quest states and progress (gameState.quests), kills, rewards
+const dialogueWin = createDialogueWindow({ player, quests, onToggle: () => updateAiPause() });   // NPC dialogues from quests/dialogues.js (the AI pauses too)
+const journal = createJournal({ quests, icons: itemArt.icons, onToggle: () => updateAiPause() });   // Q: the quest journal (the AI pauses too)
+// every game window but the one asked for (only one of them is open at a time; the loot panel belongs to the character window)
+const closeWindows = keep => { for (const w of [charWin, fullMap, tradeWin, dialogueWin, journal]) if (w !== keep) w.close(); };
 const healthHud = createHealthHud({ player, icons: itemArt.icons });   // bottom left: the vertical health bar and the food effects above it
 const minimap = createMinimap(mapRenderer, { player, entities, onClick: () => toggleMap() });
-function updateAiPause() { entities.aiPaused = charWin.isOpen || fullMap.isOpen || tradeWin.isOpen; }
+function updateAiPause() { entities.aiPaused = charWin.isOpen || fullMap.isOpen || tradeWin.isOpen || dialogueWin.isOpen || journal.isOpen; }
 let creation = null;   // the character creation dialog (below); nothing is saved while it is open
-const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creation?.isOpen, beforeSave: () => syncExploration(0, true), onStateApplied: () => { loadExploration(); revealAround(player.x, player.z); spawners.sync(); entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = pendingTalk = null; tradeWin.close(); healthHud.reset(); deathScreen.reset(); inventory.events.emit('changed'); } });
+const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creation?.isOpen, beforeSave: () => syncExploration(0, true), onStateApplied: () => { loadExploration(); revealAround(player.x, player.z); spawners.sync(); entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = pendingTalk = null; tradeWin.close(); dialogueWin.close(); journal.close(); healthHud.reset(); deathScreen.reset(); inventory.events.emit('changed'); } });
 const profiler = createProfiler(renderer, scene);   // debug mode: CPU / GPU time per system (measures only)
 const resolution = createDynamicResolution(renderer, profiler);   // ~85% resolution only while frames run over budget
 creation = createCreation({ view: portrait, onStart: hero => saves.newGame(hero) });   // new game: choose sex, name and looks first
-const menu = setupMenu(saves, () => { charWin.close(); fullMap.close(); tradeWin.close(); creation.open({ cancellable: true }); }), debug = createDebug(ctx, { profiler, resolution }), fx = tagSystem(scene, 'combat', () => createCombatFx(ctx));
+const menu = setupMenu(saves, () => { closeWindows(); creation.open({ cancellable: true }); }), debug = createDebug(ctx, { profiler, resolution }), fx = tagSystem(scene, 'combat', () => createCombatFx(ctx));
 const paused = () => menu.isOpen || creation.isOpen;
 // loot bags: a left click opens one within reach, or walks to it and opens it on arrival
 let pendingLoot = null;
@@ -133,7 +141,8 @@ function talkTo(n) {
   pendingLoot = null;
   if (!inTalkRange(n)) { pendingTalk = updateInput.walkTo(n, true) ? n : null; return; }
   pendingTalk = null; player.path.length = 0; player.rot = Math.atan2(n.x - player.x, n.z - player.z);
-  if (n.isMerchant) { charWin.close(); fullMap.close(); tradeWin.open(n); }
+  if (n.isMerchant) { closeWindows(tradeWin); tradeWin.open(n); }
+  else if (n.dialogue) { closeWindows(dialogueWin); dialogueWin.open(n); }   // quests/dialogues.js
   else n.interact(player);
 }
 const updateInput = setupInput(ctx, pickTargets, { isPaused: paused, canTeleport: () => debug.enabled, onTeleport: (x, z) => { player.teleport(x, z); entities.syncMeshes(); snapCamera(); },
@@ -150,12 +159,14 @@ const clearanceCheck = async () => {   // debug: the shield clearance check (deb
   notify(`Shield clearance: ${r.ok ? 'OK' : 'FAIL'} · min gap ${r.minGap.toFixed(3)} · portrait grip ${r.gripOk ? 'OK' : 'FAIL'} (${r.rows.length + r.grips.length} checks, see console)`, r.ok ? 'ok' : 'error');
   return r;
 };
-const toggleChar = () => { if (!menu.isOpen && !creation.isOpen) { fullMap.close(); tradeWin.close(); charWin.toggle(); } };
-function toggleMap() { if (!menu.isOpen && !creation.isOpen) { charWin.close(); tradeWin.close(); fullMap.toggle(); } }
+const toggleChar = () => { if (!menu.isOpen && !creation.isOpen) { closeWindows(charWin); charWin.toggle(); } };
+function toggleMap() { if (!menu.isOpen && !creation.isOpen) { closeWindows(fullMap); fullMap.toggle(); } }
+function toggleJournal() { if (!menu.isOpen && !creation.isOpen) { closeWindows(journal); journal.toggle(); } }
+document.getElementById('questbtn').addEventListener('click', e => { toggleJournal(); e.currentTarget.blur(); });
 const debugReveal = () => { if (debug.enabled) { revealAll(); notify('Debug: the whole map revealed'); } };
 setupHotkeys({ F5: () => { if (!creation.isOpen) saves.save(); }, F9: () => { if (!creation.isOpen) saves.load(); }, F3: () => debug.toggle(),
-  Escape: () => { if (creation.isOpen) { if (creation.cancellable) creation.close(); } else if (fullMap.isOpen) fullMap.close(); else if (tradeWin.isOpen) tradeWin.close(); else if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
-  c: toggleChar, C: toggleChar, i: toggleChar, I: toggleChar, m: toggleMap, M: toggleMap,
+  Escape: () => { if (creation.isOpen) { if (creation.cancellable) creation.close(); } else if (fullMap.isOpen) fullMap.close(); else if (dialogueWin.isOpen) dialogueWin.close(); else if (journal.isOpen) journal.close(); else if (tradeWin.isOpen) tradeWin.close(); else if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
+  c: toggleChar, C: toggleChar, i: toggleChar, I: toggleChar, m: toggleMap, M: toggleMap, q: toggleJournal, Q: toggleJournal,
   g: () => { if (debug.enabled) giveAll(); }, G: () => { if (debug.enabled) giveAll(); },
   h: () => debug.toggleHalfRes(), H: () => debug.toggleHalfRes(),   // debug mode: half resolution (CPU / GPU test)
   k: () => { if (debug.enabled) clearanceCheck(); }, K: () => { if (debug.enabled) clearanceCheck(); },   // debug mode: shield clearance check
@@ -163,7 +174,7 @@ setupHotkeys({ F5: () => { if (!creation.isOpen) saves.save(); }, F9: () => { if
   ...Object.fromEntries(CONFIG.combat.quickEquipKeys.map((cls, i) => [String(i + 1), () => quickEquip(cls)])) });   // 1 / 2 / 3: equip a dagger / sword / axe from the pack
 combatEvents.on('death', ({ entity, killer }) => {
   if (entity === player) {   // the death screen fades in (ui/deathScreen.js); every enemy forgets the hero
-    charWin.close(); fullMap.close(); tradeWin.close(); pendingLoot = pendingTalk = null;
+    closeWindows(); pendingLoot = pendingTalk = null;
     for (const e of entities.byType('enemy')) if (e.combat.target === player) e.loseTarget();
   } else if (entity.type === 'enemy') {
     if (killer === player) gameState.stats.kills++;
@@ -177,7 +188,7 @@ entities.syncMeshes(); snapCamera();
 loadExploration(); resetSkillMessages(); if (!saves.loadOnStart()) creation.open();   // no save: create the hero before the world shows
 loading.remove();
 Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
-  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, tradeWin, healthHud, creation, portrait, portraitModel, profiler, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer } });   // console debugging & smoke checks
+  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, tradeWin, dialogueWin, journal, quests, healthHud, creation, portrait, portraitModel, profiler, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);
 const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
@@ -206,7 +217,7 @@ renderer.setAnimationLoop(() => {
   if (pendingTalk && (!pendingTalk.manager || !player.alive || paused())) pendingTalk = null;
   if (pendingTalk && inTalkRange(pendingTalk)) talkTo(pendingTalk);
   else if (pendingTalk && !player.path.length) pendingTalk = null;
-  tradeWin.update(); healthHud.update(dt);
+  tradeWin.update(); dialogueWin.update(); healthHud.update(dt);
   revealAround(player.x, player.z); syncExploration(dt);   // fog of war on the maps (only re-checked after moving)
   minimap.update(dt); fullMap.update(dt);
   saves.update(dt);

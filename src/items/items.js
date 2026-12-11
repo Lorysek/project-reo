@@ -40,6 +40,7 @@ export const ITEMS = {
   leather_greaves: { name: 'Kožené chrániče', type: 'armor', slot: 'legs', weight: 3, model: 'leatherGreaves', stats: { ar: 4 } },
   // ---------- food (stackable) ----------
   roast_meat: { name: 'Pečené maso', type: 'food', slot: null, weight: .3, stackable: true, model: 'roastMeat', stats: { food: { hpBonus: 25, duration: 600, regenBonus: 0 } } },
+  klobasa: { name: 'Klobása', type: 'food', slot: null, weight: .2, stackable: true, model: 'sausage', stats: { food: { hpBonus: 30, duration: 900, regenBonus: 0 } } },
   // ---------- misc (stackable) ----------
   zlatak: { name: 'Zlaťák', forms: ['zlaťák', 'zlaťáky', 'zlaťáků'], type: 'misc', slot: null, weight: .01, stackable: true, model: 'coins', stats: {} },   // the currency
   bread: { name: 'Chléb', type: 'misc', slot: null, weight: .3, stackable: true, model: 'bread', stats: {} },

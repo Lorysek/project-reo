@@ -88,6 +88,14 @@ export const ITEM_MODELS = {
     for (let i = 0; i < 4; i++) coin((i % 2) * .012, .014 + i * .03, 0);
     for (let i = 0; i < 2; i++) coin(.17, .014 + i * .03, .06);
     coin(-.12, .06, .12, .9, .3); } },
+  sausage: { kind: 'free', build(p, g) {   // klobása: a curved, plump sausage in segments, twine-tied ends
+    const n = 7, R = .2;
+    for (let i = 0; i < n; i++) { const a = -.95 + 1.9 * i / (n - 1), x = Math.sin(a) * R, z = (1 - Math.cos(a)) * R - .08;
+      p(g, Cyl(.058, .058, .085, 8), 'sausage', x, .06, z, 0, -a, -Math.PI / 2); }   // along the arc
+    for (const a of [-1.05, 1.05]) { const x = Math.sin(a) * R, z = (1 - Math.cos(a)) * R - .08;
+      p(g, Ico(.052), 'sausageDark', x, .06, z, 0, 0, 0, 1, .9, 1);
+      p(g, Cyl(.014, .014, .05, 4), 'sackTie', x + Math.sign(a) * .05, .065, z + .01, 0, 0, Math.PI / 2); }
+    p(g, Ico(.02), 'sausageFat', -.05, .115, .02); p(g, Ico(.016), 'sausageFat', .07, .113, .015); } },
   roastMeat: { kind: 'free', build(p, g) {   // pečené maso: a roasted haunch on the bone, browned crust, a cut showing the fat
     p(g, Ico(.17, 1), 'meatCrust', 0, .15, 0, 0, 0, 0, 1.35, .85, 1);
     p(g, Ico(.15, 1), 'meat', .03, .17, .02, 0, .4, 0, 1.25, .8, .95);

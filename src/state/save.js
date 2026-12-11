@@ -6,13 +6,13 @@ import { defaultHero, gameState, starterInventory } from './gameState.js';
 import { CURRENCY, makeEquipment, makeItem } from '../items/items.js';
 
 /* =====================================================================
-   SAVE FORMAT (version 7)
-   { format: 'bohemian-diorama-save', version: 7, savedAt: ISO time,
+   SAVE FORMAT (version 8)
+   { format: 'bohemian-diorama-save', version: 8, savedAt: ISO time,
      state: { seed, time, player: { x, y, z, rot, health, maxHealth, equipment: { head, chest, legs, weapon, shield },
                                     food: [{ id, left }] (active food effects, s of game time left),
                                     sex: 'male' | 'female', name, appearance: { hairColor, hairStyle, beard } },
               inventory: [cols × rows cells: { id, n } | null], skills: { dagger, sword, axe, blocking } (use counters),
-              quests: {}, entities: { id: record } (changed world entities and every dynamic one: enemies, loot bags),
+              quests: { [quest id]: { state, progress: [count per objective] } } (quests/questSystem.js), entities: { id: record } (changed world entities and every dynamic one: enemies, loot bags),
               spawners: { id: { slots: [{ enemy, respawnAt }] } }, stats: { dummyHits, kills },
               map: { cell, size, explored: base64 bitset of the explored map cells } } }
    Version history: 1 = first format; 2 = the player's equipped weapon, enemy records with enemyType, stats.kills;
@@ -22,12 +22,14 @@ import { CURRENCY, makeEquipment, makeItem } from '../items/items.js';
        bags with expiresAt (older saves: the old bandit records are dropped and every spawn point fills again);
    6 = the explored part of the maps, gameState.map (older saves: nothing explored; the hero's surroundings reveal at once);
    7 = base max health 50 and food effects (older saves: max health 50, health clamped to it, no food); the money item
-       'coins' (Stříbrné mince) became 'zlatak' (Zlaťák): every stack in the pack and in loot bags keeps its count.
+       'coins' (Stříbrné mince) became 'zlatak' (Zlaťák): every stack in the pack and in loot bags keeps its count;
+   8 = quests: gameState.quests holds quest records { state, progress } (older saves: the old, unused quest flags are
+       dropped, so every quest starts available).
    Older versions are upgraded step by step through MIGRATIONS[v] (v → v + 1); a newer version,
    a different seed or a broken file is rejected with a reason and the running game is left untouched.
    ===================================================================== */
 export const SAVE_FORMAT = 'bohemian-diorama-save';
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 const OLD_WEAPONS = { dagger: 'sax', sword: 'sword', axe: 'axe' };   // version 2 weapon ids → item ids
 const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 1
   1: save => {
@@ -77,6 +79,10 @@ const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 
     (s.inventory || []).forEach(coin);
     for (const r of Object.values(s.entities || {})) if (r && Array.isArray(r.items)) r.items.forEach(coin);
     save.version = 7; return save;
+  },
+  7: save => {   // quest records replace the old (always empty) quest flags
+    if (save.state) save.state.quests = {};
+    save.version = 8; return save;
   },
 };
 

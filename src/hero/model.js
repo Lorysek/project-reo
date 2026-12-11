@@ -18,6 +18,7 @@ export const SHIELD_OFFSET = [.08, -.16, 0];   // the shield's centre in the lef
 function lowPolyHair(part, head, L, F) {
   const st = L.hairStyle || (F ? 'braid' : 'short'), hc = L.hair, Ico = r => new THREE.IcosahedronGeometry(r, 0);
   if (!F && L.beard !== false) part(head, new THREE.DodecahedronGeometry(.1, 0), hc, 0, .04, .08, 0, 0, 0, 1, .9, .8);   // beard
+  if (!F && L.beard === 'long') part(head, new THREE.ConeGeometry(.085, .22, 6), hc, 0, -.07, .1, Math.PI - .25, 0, 0);   // a long beard down to the chest (an elder)
   if (st === 'covered') {   // a linen head covering: a cap over the hair and a cloth falling onto the back
     part(head, new THREE.SphereGeometry(.158, 8, 4, 0, Math.PI * 2, 0, Math.PI * .62), 'linen', 0, .14, -.01, 0, 0, 0, 1, 1.08, 1.04);
     part(head, new THREE.CylinderGeometry(.13, .2, .26, 7, 1, true), 'linen', 0, -.02, -.06, -.22, 0, 0); return;
@@ -37,7 +38,7 @@ const equipKey = eq => ['head', 'chest', 'legs', 'weapon', 'shield'].map(s => eq
    weapon at the fist, the shield on the forearm), then baked with their skin weights. Cached: equal characters share it. */
 const geoCache = new Map();
 function characterGeometry(look, eq) {
-  const key = JSON.stringify([look.sex, look.tunic, look.pants, look.skin, look.hair, look.head, look.hood, look.hairStyle, look.beard]) + equipKey(eq);
+  const key = JSON.stringify([look.sex, look.tunic, look.pants, look.skin, look.hair, look.head, look.hood, look.hairStyle, look.beard, look.robe]) + equipKey(eq);
   if (geoCache.has(key)) return geoCache.get(key);
   const { p: part, mats } = makePartFn(), L = look, F = L.sex === 'female', P = bonePositions(L.sex);
   const B = F ? { shoulder: .19, waist: .26, hem: .35, armR: .062, head: .95 } : { shoulder: .21, waist: .27, hem: .34, armR: .07, head: 1 };
@@ -50,7 +51,9 @@ function characterGeometry(look, eq) {
     part(g, Cyl(.078, .07, .39, 6), L.pants, 0, -.6, 0); part(g, new THREE.BoxGeometry(.14, .12, .26), 'boots', 0, -.84, .04); return g; });
   // torso (frame at the waist): tunic, skirt, belt; skinned from the pelvis over the spine to the chest
   const torso = frame([0, .9, 0], torsoSkin);
-  part(torso, Cyl(B.shoulder, B.waist, .66, 8), L.tunic, 0, .33, 0); part(torso, Cyl(B.waist, B.hem, .32, 8), L.tunic, 0, -.04, 0);
+  part(torso, Cyl(B.shoulder, B.waist, .66, 8), L.tunic, 0, .33, 0);
+  if (L.robe) part(torso, Cyl(B.waist, B.hem + .1, .74, 8), L.tunic, 0, -.25, 0);   // a long tunic down to the shins (an elder)
+  else part(torso, Cyl(B.waist, B.hem, .32, 8), L.tunic, 0, -.04, 0);
   part(torso, Cyl(B.waist - .005, B.waist - .005, .07, 8), '#3A2616', 0, .1, 0); part(torso, new THREE.BoxGeometry(.08, .07, .04), 'metal', 0, .1, B.waist);
   // arms (frame at the shoulder; elbow at −0.3, wrist at −0.56): upper arm, elbow, forearm, hand
   const arms = {}; for (const s of ['R', 'L']) { const g = arms[s] = frame(P['arm' + s], limb('arm' + s, 'fore' + s, 'hand' + s, -.3, -.565), 'arm' + s);
@@ -80,7 +83,8 @@ function characterGeometry(look, eq) {
 // look = { tunic, pants, skin, hair, head: 'bare' | 'hood', hood, silhouette, sex?, hairStyle?, beard? } (colour keys from
 // CONFIG.colors or hex; head = what shows with no head gear; silhouette = false, or the colour key of the x-ray silhouette
 // shown where scenery hides the character; sex 'female' = narrower shoulders, slightly wider hips, a smaller head and no
-// beard; hairStyle: 'short' | 'tied' | 'braid' | 'braids' | 'covered'; beard defaults to true for men)
+// beard; hairStyle: 'short' | 'tied' | 'braid' | 'braids' | 'covered'; beard defaults to true for men, 'long' = a long beard; robe: a long tunic
+// down to the shins)
 // → parts { root, body, silMesh, bones, skeleton, anim, mats, sil, gear: { shield }, look }
 export function buildCharacterModel(scene, look) {
   const rig = createRig(look.sex), mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });   // own material: the hit flash

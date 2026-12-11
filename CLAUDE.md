@@ -9,7 +9,7 @@ countryside (9th-10th century).
 - index.html holds only the import map, the HUD/loading markup, CSS and
   `<script type="module" src="src/main.js">`. All code is in `src/`:
   `main.js` (boot + loop), `config.js`, `utils/`, `world/`, `shaders/`,
-  `nav/`, `hero/`, `camera/`, `input/`, `state/`, `entities/`, `ui/`, `debug/`
+  `nav/`, `hero/`, `camera/`, `input/`, `state/`, `entities/`, `items/`, `quests/`, `ui/`, `debug/`
   (see DESIGN.md §2.1 for the module map, §19 for state / entities / saves).
 - Everything is generated in code: no image files, no textures from disk,
   no external models.

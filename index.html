@@ -75,6 +75,9 @@
   #charbtn { position: fixed; right: 16px; bottom: 16px; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 12px; border: 1px solid #C9B58C; border-radius: 9px;
              background: rgba(247, 241, 226, .92); color: #6B4A2F; cursor: pointer; box-shadow: 0 3px 10px rgba(40, 70, 30, .2); }
   #charbtn:hover { background: #EFE3C4; border-color: #8A6440; }
+  #questbtn { position: fixed; right: 100px; bottom: 16px; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 12px; border: 1px solid #C9B58C; border-radius: 9px;
+              background: rgba(247, 241, 226, .92); color: #6B4A2F; cursor: pointer; box-shadow: 0 3px 10px rgba(40, 70, 30, .2); }
+  #questbtn:hover { background: #EFE3C4; border-color: #8A6440; }
   #overweight { position: fixed; left: 64px; bottom: 16px; width: 34px; height: 34px; border-radius: 9px; background: rgba(122, 40, 28, .85); display: grid; place-items: center;
                 box-shadow: 0 3px 10px rgba(0, 0, 0, .25); pointer-events: auto; }
   #overweight[hidden] { display: none; }
@@ -118,6 +121,46 @@
   #tradewin .hint { margin-top: 12px; font-size: 11px; color: #8A7A62; line-height: 1.45; }
   #tradewin .purse { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-weight: 700; font-size: 13px; color: #6B4A2F; font-variant-numeric: tabular-nums; }
   #tradewin .purse img { width: 24px; height: 24px; }
+  /* dialogue window (parchment): the NPC's name, the text, the choices */
+  #dialog { position: fixed; left: 0; right: 0; bottom: 70px; display: flex; justify-content: center; pointer-events: none; }
+  #dialog[hidden] { display: none; }
+  #dialogwin { width: min(560px, calc(100vw - 32px)); background: radial-gradient(ellipse at 50% 20%, #FFFBEF, #EFE3C6 90%); }
+  #dialogwin .say { padding: 16px 22px 10px; font-size: 15px; line-height: 1.55; color: #3E2C1E; font-family: Georgia, "Times New Roman", serif; }
+  #dialogwin .choices { display: flex; justify-content: center; gap: 10px; padding: 8px 16px 16px; flex-wrap: wrap; }
+  #dialogwin .choices button { font: inherit; font-size: 13px; font-weight: 700; min-width: 96px; padding: 7px 16px; border: 1px solid #A9875C; border-radius: 9px;
+                               background: linear-gradient(#FBF3DE, #EAD9B2); color: #5A3B22; cursor: pointer; box-shadow: 0 2px 6px rgba(80, 50, 20, .18); letter-spacing: .02em; }
+  #dialogwin .choices button:hover { background: linear-gradient(#FFF8E8, #F1E2BF); border-color: #7A5530; }
+  /* quest journal (Q) */
+  #journal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  #journal[hidden] { display: none; }
+  #journalwin { width: min(720px, calc(100vw - 32px)); background: radial-gradient(ellipse at 50% 20%, #FFFBEF, #EFE3C6 90%); }
+  #journalwin .tabs { display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid #E2D6BA; }
+  #journalwin .tabs button { font: inherit; font-size: 12.5px; font-weight: 700; padding: 6px 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0;
+                             background: transparent; color: #8A7A62; cursor: pointer; margin-bottom: -1px; }
+  #journalwin .tabs button.on { background: #FFFBEF; border-color: #E2D6BA; color: #5A3B22; }
+  #journalwin .body { display: flex; min-height: 300px; max-height: min(520px, calc(100vh - 160px)); }
+  #journalwin .qlist { width: 210px; padding: 10px 8px; border-right: 1px solid #E2D6BA; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  #journalwin .qlist button { font: inherit; font-size: 13px; text-align: left; padding: 7px 10px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #5A3B22; cursor: pointer;
+                              display: flex; justify-content: space-between; align-items: center; }
+  #journalwin .qlist button:hover { background: rgba(201, 181, 140, .2); }
+  #journalwin .qlist button.on { background: #F4E8C8; border-color: #D9C49A; font-weight: 700; }
+  #journalwin .qlist button i { font-style: normal; color: #4E7A2E; font-weight: 800; }
+  #journalwin .empty { padding: 8px 6px; font-size: 12.5px; color: #8A7A62; }
+  #journalwin .qdetail { flex: 1; padding: 14px 18px 16px; overflow-y: auto; color: #3E2C1E; font-size: 13px; line-height: 1.5; }
+  #journalwin .qdetail h4 { margin: 0; font-size: 17px; color: #5A3B22; font-family: Georgia, "Times New Roman", serif; }
+  #journalwin .qdetail .giver { font-size: 12px; color: #8A7A62; margin-bottom: 8px; }
+  #journalwin .qdetail p { margin: 0 0 10px; font-family: Georgia, "Times New Roman", serif; font-size: 13.5px; }
+  #journalwin .qdetail .sub { font-size: 11px; font-weight: 700; color: #7A6A58; text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 5px; }
+  #journalwin .obj { list-style: none; margin: 0; padding: 0; }
+  #journalwin .obj li { display: flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; }
+  #journalwin .obj .chk { width: 15px; height: 15px; border: 1px solid #B9A27A; border-radius: 4px; display: grid; place-items: center; font-size: 11px; font-weight: 800; color: #FFFFFF; background: #FFFBEF; }
+  #journalwin .obj li.done .chk { background: #5E8A36; border-color: #4E7A2E; }
+  #journalwin .obj li.done { color: #4E6A30; }
+  #journalwin .rewards { display: flex; gap: 10px; flex-wrap: wrap; }
+  #journalwin .rw { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border: 1px solid #E2D6BA; border-radius: 9px; background: rgba(255, 252, 242, .8); font-weight: 600; }
+  #journalwin .rw img { width: 34px; height: 34px; }
+  #journalwin .step { font-weight: 600; color: #5A3B22; }
+  #journalwin .step.ready { color: #4E7A2E; }
   /* character / pack / loot windows */
   #windows { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; pointer-events: none; --cell: 34px; }
   #windows[hidden] { display: none; }
@@ -203,7 +246,7 @@
   <div><b>Left mouse</b> pick a target (ground: clear it / free swing)</div>
   <div><b>Wheel</b> zoom</div>
   <div><b>Esc</b> clear target / menu · <b>F5</b> / <b>F9</b> save / load · <b>F3</b> debug</div>
-  <div><b>Right mouse</b> on a villager: talk / trade</div>
+  <div><b>Right mouse</b> on a villager: talk / trade · <b>Q</b> quest journal</div>
   <div><b>C</b> / <b>I</b> character &amp; pack · <b>M</b> map · <b>1</b> / <b>2</b> / <b>3</b> equip a dagger / sword / axe from the pack</div>
   <div id="stats"></div>
   <div id="perf"></div>
@@ -220,6 +263,7 @@
 </div>
 <div id="skilllog" aria-live="polite"></div>
 <button id="charbtn" title="Postava a batoh (C / I)">Postava</button>
+<button id="questbtn" title="Deník úkolů (Q)">Úkoly</button>
 <div id="overweight" hidden title="Přetížení: rychlost −50 %">
   <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M8 6.5a3 3 0 1 1 6 0" fill="none" stroke="#F4EEDC" stroke-width="2"/><path d="M5 8h12l2.5 11h-17z" fill="#F4EEDC"/><path d="M11 10.5v4.5m0 2v.5" stroke="#7A281C" stroke-width="2" stroke-linecap="round"/></svg>
 </div>
@@ -237,6 +281,20 @@
       <div class="mine"><div class="sub">Batoh</div><div class="purse"><img alt=""><span></span></div>
         <div class="weight"><span class="wtext"></span><div class="wbar"><i></i></div></div><div class="grid"></div></div>
     </div>
+  </div>
+</div>
+<div id="dialog" hidden>
+  <div id="dialogwin" class="win" role="dialog" aria-label="Rozhovor">
+    <div class="winhead"><h3></h3><button class="close" title="Zavřít (Esc)">×</button></div>
+    <div class="say"></div>
+    <div class="choices"></div>
+  </div>
+</div>
+<div id="journal" hidden>
+  <div id="journalwin" class="win" role="dialog" aria-label="Deník úkolů">
+    <div class="winhead"><h3>Deník úkolů</h3><button class="close" title="Zavřít (Q / Esc)">×</button></div>
+    <div class="tabs"><button data-tab="active">Aktivní</button><button data-tab="completed">Dokončené</button></div>
+    <div class="body"><div class="qlist"></div><div class="qdetail"></div></div>
   </div>
 </div>
 <div id="windows" hidden>

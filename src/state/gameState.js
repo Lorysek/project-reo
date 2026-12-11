@@ -11,7 +11,8 @@ import { CURRENCY, makeEquipment, makeItem } from '../items/items.js';
    - inventory: the pack, cols × rows cells (CONFIG.inventory), each an item instance { id, n } or null (money = the
                 zlaťák item, CURRENCY)
    - skills:    the hero's skill counters n (successful uses) by key: dagger, sword, axe, blocking
-   - quests:    quest flags, keyed by quest id (empty for now)
+   - quests:    quest records by quest id: { state: 'active' | 'readyToTurnIn' | 'completed', progress: [count per
+                objective] }; no record = available (quests/questSystem.js)
    - entities:  records of the world / spawned entities, keyed by entity id (dummies, enemies, loot bags);
                 a dead enemy keeps its record with `dead: true` and `diedAt` until its body disappears
    - spawners:  spawn point state by spawner id: { slots: [{ enemy: entity id | null, respawnAt: game time | null }] }

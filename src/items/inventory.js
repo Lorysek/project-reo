@@ -121,6 +121,7 @@ export function createInventory({ entities, notify, dropToGround }) {
   function eat(i) {
     const a = inv()[i], F = foodOf(a?.id), hero = entities.player; if (!F || !hero?.alive) return false;
     const r = eatFood(hero, a.id); if (!r) return false;
+    if (r.refused) return fail('Už nemůžeš sníst nic dalšího');   // every food slot taken (CONFIG.food.maxActive)
     if (--a.n <= 0) inv()[i] = null;
     notify(r.refreshed ? `${getItem(a.id).name}: účinek obnoven na ${Math.round(F.duration / 60)} min` : `${getItem(a.id).name}: +${F.hpBonus} max. zdraví na ${Math.round(F.duration / 60)} min`);
     changed(); return true;
@@ -150,6 +151,13 @@ export function createInventory({ entities, notify, dropToGround }) {
     changed(); return true;
   }
 
+  // A gift (quest reward): into the pack whatever the weight (the overweight rules then apply); with no room, in a bag at
+  // the hero's feet.
+  function give(inst) {
+    if (!addToPack(inst)) dropToGround?.(inst);
+    changed(); return true;
+  }
+
   // Keys 1 / 2 / 3: equip the first weapon of a class from the pack.
   function quickEquip(weaponClass) {
     const i = inv().findIndex(c => c && getItem(c.id)?.stats.weaponClass === weaponClass);
@@ -157,5 +165,5 @@ export function createInventory({ entities, notify, dropToGround }) {
     return equipFromPack(i);
   }
 
-  return { events, get, move, equipFromPack, useFromPack, eat, count, buy, unequip, takeAll, quickEquip, addToPack: inst => { const ok = addToPack(inst); if (ok) changed(); return ok; }, stow };
+  return { events, get, move, equipFromPack, useFromPack, eat, count, buy, give, unequip, takeAll, quickEquip, addToPack: inst => { const ok = addToPack(inst); if (ok) changed(); return ok; }, stow };
 }
