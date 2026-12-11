@@ -9,7 +9,7 @@ import { carriedWeight } from '../items/inventory.js';
 import { SKILL_KEYS, damageMultiplier, heroSkill, hitChanceAt, skillName } from '../combat/skills.js';
 import { armorAt, armorReduction, blockChance } from '../combat/defense.js';
 import { clamp } from '../utils/math.js';
-import { baseMaxHealth, foodHpBonus } from '../items/food.js';
+import { baseMaxHealth, foodHpBonus, foodSlots, formatLeft } from '../items/food.js';
 import { esc, itemStatLines, itemTypeName } from './itemText.js';
 
 const fmt = (v, d = 1) => v.toFixed(d);
@@ -62,6 +62,7 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
     const hit = hitChanceAt(sk);   // the same for every target: only shields and armour defend
     statsEl.innerHTML = `
       <div class="row"><span>Zdraví</span><b>${Math.ceil(player.health)} / ${player.maxHealth} <i>(základ ${baseMaxHealth()} + jídlo ${foodHpBonus(player)})</i></b></div>
+      <div class="foods">${foodSlots(player).map(({ category, effect: f }) => `<div class="${f ? '' : 'none'}"><span>${category.name}</span><b>${f ? `${esc(getItem(f.id).name)} <i>+${getItem(f.id).stats.food.hpBonus} · ${formatLeft(f.left)}</i>` : '—'}</b></div>`).join('')}</div>
       <div class="row"><span>Zbroj (AR)</span><b>Hlava ${ar('head')} · Hruď ${ar('chest')} · Nohy ${ar('legs')}</b></div>
       <div class="row"><span>Zbraň</span><b>${esc(W.name)} ${W.damage[0]}–${W.damage[1]} ×${fmt(damageMultiplier(sk), 2)} · švih ${W.swingTime} s</b></div>
       <div class="row"><span>Šance zásahu</span><b>${pct(hit)}</b><span>Šance bloku</span><b>${bc ? `${fmt(bc * 100)} %` : '—'}</b></div>

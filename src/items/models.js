@@ -88,6 +88,15 @@ export const ITEM_MODELS = {
     for (let i = 0; i < 4; i++) coin((i % 2) * .012, .014 + i * .03, 0);
     for (let i = 0; i < 2; i++) coin(.17, .014 + i * .03, .06);
     coin(-.12, .06, .12, .9, .3); } },
+  cabbage: { kind: 'free', build(p, g) {   // zelí: a round head of cabbage, a pale tight core wrapped in loose outer leaves
+    p(g, Ico(.15, 1), 'cabbageLight', 0, .17, 0, 0, 0, 0, 1, .95, 1);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + .3;   // outer leaves wrapping the sides, overlapping, flaring out
+      p(g, new THREE.SphereGeometry(.185, 5, 3, -Math.PI * .32, Math.PI * .64, Math.PI * .26, Math.PI * .52), i % 2 ? 'cabbage' : 'cabbageDark',
+        0, .16, 0, 0, a, i % 2 ? .12 : -.08, 1, 1, 1); }
+    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2;        // loose outer leaves splaying out on the ground
+      const l = p(g, new THREE.SphereGeometry(.14, 6, 3, 0, Math.PI * 2, 0, Math.PI * .5), i % 2 ? 'cabbage' : 'cabbageDark', Math.sin(a) * .17, .03, Math.cos(a) * .17, 0, a, 0, .8, .3, 1);
+      l.rotation.x = .45; l.rotation.order = 'YXZ'; }
+    p(g, Cyl(.03, .04, .04, 6), 'cabbageDark', 0, .015, 0); } },
   sausage: { kind: 'free', build(p, g) {   // klobása: a curved, plump sausage in segments, twine-tied ends
     const n = 7, R = .2;
     for (let i = 0; i < n; i++) { const a = -.95 + 1.9 * i / (n - 1), x = Math.sin(a) * R, z = (1 - Math.cos(a)) * R - .08;

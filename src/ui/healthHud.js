@@ -3,7 +3,7 @@
 // large white number in the middle. Its height follows the max health (pxPerHp, clamped), so food makes it grow. The fill
 // drains smoothly; a white "damage taken" trail waits a moment and then follows it down; a hit flashes the bar; below
 // `low` × max health the frame pulses red.
-// Food: one small icon per active effect (the item's generated icon) with the time left under it ("10m" … "45s"), blinking
+// Food: one small icon per active effect, in category order (maso, ovoce/zelenina, ostatní; the item's generated icon) with the time left under it ("10m" … "45s"), blinking
 // for the last CONFIG.food.blinkAt s; hovering it shows the food, its bonus and the time left.
 import { CONFIG } from '../config.js';
 import { getItem, foodOf } from '../items/items.js';
@@ -44,6 +44,9 @@ export function createHealthHud({ player, icons }, root = document.getElementByI
       n.time.textContent = formatLeft(f.left);
       n.el.classList.toggle('ending', f.left <= CONFIG.food.blinkAt);
     }
+    // always in category order (maso, ovoce/zelenina, ostatní; the state list is kept in that order), empty slots not shown
+    const order = list.map(f => foodNodes.get(f.id).el);
+    if (order.some((el, k) => foodEl.children[k] !== el)) order.forEach(el => foodEl.appendChild(el));
     for (const [id, n] of foodNodes) if (!seen.has(id)) { n.el.remove(); foodNodes.delete(id); if (tipFor === id) { tipFor = null; tip.hidden = true; } }
     if (tipFor) showTip();
   }

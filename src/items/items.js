@@ -10,7 +10,8 @@
      knockback (units), shake (camera trauma when the hero is involved)
    - shield stats: baseBlock (chance), skillBonus (chance added at Blocking 100); a shield has no AR
    - armour stats: ar (armour rating of its location)
-   - food stats: food { hpBonus (max health while active), duration (s of game time), regenBonus? (health / s) }; eaten with a
+   - food stats: food { category (CONFIG.food.categories: one active food per category), hpBonus (max health while active),
+     duration (s of game time), regenBonus? (health / s) }; gender 'm' | 'f' | 'n' and nameAcc (the accusative, when it differs) for Czech messages; eaten with a
      double-click in the pack (items/food.js)
    An item in the pack or worn is an instance { id, n } (n = count, 1 for non-stackables).
    ===================================================================== */
@@ -39,11 +40,12 @@ export const ITEMS = {
   leg_wraps: { name: 'Ovinky', type: 'armor', slot: 'legs', weight: 1, model: 'legWraps', stats: { ar: 2 } },
   leather_greaves: { name: 'Kožené chrániče', type: 'armor', slot: 'legs', weight: 3, model: 'leatherGreaves', stats: { ar: 4 } },
   // ---------- food (stackable) ----------
-  roast_meat: { name: 'Pečené maso', type: 'food', slot: null, weight: .3, stackable: true, model: 'roastMeat', stats: { food: { hpBonus: 25, duration: 600, regenBonus: 0 } } },
-  klobasa: { name: 'Klobása', type: 'food', slot: null, weight: .2, stackable: true, model: 'sausage', stats: { food: { hpBonus: 30, duration: 900, regenBonus: 0 } } },
+  roast_meat: { name: 'Pečené maso', type: 'food', slot: null, weight: .3, stackable: true, model: 'roastMeat', gender: 'n', stats: { food: { category: 'maso', hpBonus: 25, duration: 600, regenBonus: 0 } } },
+  klobasa: { name: 'Klobása', type: 'food', slot: null, weight: .2, stackable: true, model: 'sausage', gender: 'f', nameAcc: 'Klobásu', stats: { food: { category: 'maso', hpBonus: 30, duration: 900, regenBonus: 0 } } },
+  bread: { name: 'Chléb', type: 'food', slot: null, weight: .3, stackable: true, model: 'bread', gender: 'm', stats: { food: { category: 'ostatni', hpBonus: 15, duration: 600, regenBonus: 0 } } },
+  zeli: { name: 'Zelí', type: 'food', slot: null, weight: .5, stackable: true, model: 'cabbage', gender: 'n', stats: { food: { category: 'ovoce_zelenina', hpBonus: 10, duration: 1200, regenBonus: 0 } } },
   // ---------- misc (stackable) ----------
   zlatak: { name: 'Zlaťák', forms: ['zlaťák', 'zlaťáky', 'zlaťáků'], type: 'misc', slot: null, weight: .01, stackable: true, model: 'coins', stats: {} },   // the currency
-  bread: { name: 'Chléb', type: 'misc', slot: null, weight: .3, stackable: true, model: 'bread', stats: {} },
 };
 for (const [id, it] of Object.entries(ITEMS)) { it.id = id; it.stackable = !!it.stackable; }
 

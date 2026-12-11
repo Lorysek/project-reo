@@ -78,7 +78,7 @@
   #questbtn { position: fixed; right: 100px; bottom: 16px; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 12px; border: 1px solid #C9B58C; border-radius: 9px;
               background: rgba(247, 241, 226, .92); color: #6B4A2F; cursor: pointer; box-shadow: 0 3px 10px rgba(40, 70, 30, .2); }
   #questbtn:hover { background: #EFE3C4; border-color: #8A6440; }
-  #overweight { position: fixed; left: 64px; bottom: 16px; width: 34px; height: 34px; border-radius: 9px; background: rgba(122, 40, 28, .85); display: grid; place-items: center;
+  #overweight { position: fixed; left: 60px; bottom: 16px; width: 34px; height: 34px; border-radius: 9px; background: rgba(122, 40, 28, .85); display: grid; place-items: center;
                 box-shadow: 0 3px 10px rgba(0, 0, 0, .25); pointer-events: auto; }
   #overweight[hidden] { display: none; }
   /* the hero's vitals (bottom left): food effects above a vertical health bar */
@@ -90,15 +90,15 @@
                      text-shadow: 0 1px 0 #2A1A10, 1px 0 0 #2A1A10, -1px 0 0 #2A1A10, 0 -1px 0 #2A1A10; }
   #vitals .fx.ending { animation: foodblink 1s ease-in-out infinite; }
   @keyframes foodblink { 50% { opacity: .35; } }
-  #vitals .hpbar { position: relative; width: 34px; height: 120px; transition: height .4s ease; }
-  #vitals .well { position: absolute; inset: 0; border-radius: 7px; overflow: hidden; background: rgba(22, 14, 10, .58);
+  #vitals .hpbar { position: relative; width: 24px; height: 84px; transition: height .4s ease; }
+  #vitals .well { position: absolute; inset: 0; border-radius: 5px; overflow: hidden; background: rgba(22, 14, 10, .58);
                   box-shadow: 0 0 0 1px rgba(255, 236, 200, .38), 0 0 0 3px rgba(22, 14, 10, .35), 0 4px 12px rgba(0, 0, 0, .35); }
   #vitals .fill, #vitals .trail { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; }
   #vitals .trail { background: rgba(255, 250, 240, .82); }
   #vitals .fill { background: linear-gradient(to top, #B3262B, #E0453F); box-shadow: inset 0 1px 0 rgba(255, 200, 190, .5), inset 3px 0 6px rgba(255, 255, 255, .12); }
   #vitals .ticks i { position: absolute; left: 0; right: 0; height: 1px; background: rgba(20, 8, 6, .55); box-shadow: 0 1px 0 rgba(255, 230, 220, .18); }
   #vitals .flash { position: absolute; inset: 0; background: #FFFFFF; opacity: 0; }
-  #vitals .num { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 800 20px/1 system-ui, "Segoe UI", sans-serif; color: #FFFFFF;
+  #vitals .num { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 800 14px/1 system-ui, "Segoe UI", sans-serif; color: #FFFFFF;
                  font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #1E0D08, 1px 1px 0 #1E0D08, -1px -1px 0 #1E0D08, 1px -1px 0 #1E0D08, -1px 1px 0 #1E0D08, 0 2px 4px rgba(0, 0, 0, .45); }
   #vitals .hpbar.low .well { animation: lowpulse 1s ease-in-out infinite; }
   @keyframes lowpulse { 50% { box-shadow: 0 0 0 2px #FF3B30, 0 0 14px 4px rgba(255, 40, 30, .65), 0 4px 12px rgba(0, 0, 0, .35); } }
@@ -190,6 +190,10 @@
   .stats .row span { color: #7A6A58; } .stats .row b { font-weight: 600; margin-right: 10px; } .stats i { color: #8A7A62; font-style: normal; font-weight: 400; }
   .stats .skills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 4px; }
   .stats .skills div { display: flex; flex-direction: column; align-items: center; padding: 3px 0; border-radius: 6px; background: rgba(233, 223, 198, .6); }
+  .stats .foods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 1px 0 2px; }
+  .stats .foods div { display: flex; flex-direction: column; align-items: center; padding: 2px 0; border-radius: 6px; background: rgba(233, 223, 198, .6); }
+  .stats .foods div.none { opacity: .55; }
+  .stats .foods span { font-size: 11px; color: #7A6A58; } .stats .foods b { font-size: 12px; font-weight: 600; white-space: nowrap; }
   .stats .skills span { font-size: 11px; color: #7A6A58; } .stats .skills b { font-size: 13px; font-variant-numeric: tabular-nums; }
   .weight { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
   .weight .wtext { min-width: 92px; font-weight: 600; }

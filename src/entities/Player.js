@@ -15,7 +15,7 @@ import { makeEquipment } from '../items/items.js';
 import { defaultHero } from '../state/gameState.js';
 import { heroSkill } from '../combat/skills.js';
 import { nearestSettlement } from '../world/settlements.js';
-import { applyMaxHealth, clearFood, foodRegenBonus } from '../items/food.js';
+import { applyMaxHealth, clearFood, foodRegenBonus, normalizeFood } from '../items/food.js';
 
 const wakeAfter = () => { const D = CONFIG.death; return D.fadeDelay + D.fadeTime + D.holdTime; };
 
@@ -78,5 +78,5 @@ export class Player extends Fighter {
     this.lookKey = key; this.rebuildModel(look); this.syncMesh(); return true;
   }
 
-  onStateLoaded() { super.onStateLoaded(); this.state.food ||= []; applyMaxHealth(this); this.applyAppearance(); this.resetTransient(); }
+  onStateLoaded() { super.onStateLoaded(); this.state.food ||= []; normalizeFood(this); applyMaxHealth(this); this.applyAppearance(); this.resetTransient(); }
 }

@@ -121,9 +121,8 @@ export function createInventory({ entities, notify, dropToGround }) {
   function eat(i) {
     const a = inv()[i], F = foodOf(a?.id), hero = entities.player; if (!F || !hero?.alive) return false;
     const r = eatFood(hero, a.id); if (!r) return false;
-    if (r.refused) return fail('Už nemůžeš sníst nic dalšího');   // every food slot taken (CONFIG.food.maxActive)
     if (--a.n <= 0) inv()[i] = null;
-    notify(r.refreshed ? `${getItem(a.id).name}: účinek obnoven na ${Math.round(F.duration / 60)} min` : `${getItem(a.id).name}: +${F.hpBonus} max. zdraví na ${Math.round(F.duration / 60)} min`);
+    notify(r.replaced ? `${getItem(a.id).name} nahradil${getItem(a.id).gender === 'f' ? 'a' : getItem(a.id).gender === 'n' ? 'o' : ''} ${getItem(r.replaced)?.nameAcc ?? getItem(r.replaced)?.name ?? r.replaced}` : r.refreshed ? `${getItem(a.id).name}: účinek obnoven na ${Math.round(F.duration / 60)} min` : `${getItem(a.id).name}: +${F.hpBonus} max. zdraví na ${Math.round(F.duration / 60)} min`);
     changed(); return true;
   }
 
