@@ -134,9 +134,18 @@ export const CONFIG = {
   portrait: { pixelRatio: 2.5, maxPixels: 1.6e6, fov: 22, yaw: -.62, spin: .45, zoomSpeed: .0015, shadowSize: 1024,
               full: { y: .9, dist: 6.1 }, upper: { y: 1.42, dist: 2.6 },   // camera target height and distance: full body … upper body
               // the guard (chest frame: x = the body's left, y up, z forward): right upper arm / forearm rotations, the weapon's
-              // direction from the fist, and the shield's offset from the left fist (x, y) and forward along its face (z);
-              // chosen so the right arm and the weapon keep ≥ debug.minShieldGap from the shield (K in debug mode checks it)
-              guard: { armR: [-.22, 0, -.32], foreR: [-1.3, 0, .12], weaponDir: [-.46, 1, .3], shield: [.24, .02, .15] },
+              // direction from the fist; the shield arm, solved by IK (hero/portrait.js shieldArmIK): `grip` = where the left fist
+              // (the shield's handgrip) goes, from the left shoulder (scaled by the arm length), `face` = the shield's facing,
+              // `pole` = where the elbow points, `wrist` = how far the hand follows the forearm (0) or the shield's facing (1),
+              // `breathe` = the shoulder's breathing swing (rad); chosen so the right arm and the weapon keep ≥ debug.minShieldGap
+              // from the shield (K in debug mode checks it)
+              guard: { armR: [-.22, 0, -.32], foreR: [-1.3, 0, .12], weaponDir: [-.46, 1, .3],
+                       shieldArm: { grip: [.165, -.3, .48], face: [0, .06, 1], pole: [.8, -1, -.1], wrist: .5, breathe: .008 } },
+              // the round shield (hero/portraitGear.js; shield frame: y = out of the face, x = along the handgrip): board radius,
+              // face profile [radius, height], board thickness, the central hole, the iron boss (base height, outer / inner radius)
+              // and the wooden handgrip across the hole on the back (axis height, radius, half length)
+              shield: { radius: .38, profile: [[.06, .028], [.16, .022], [.27, .012], [.36, .003], [.38, 0]], thick: .012, hole: .06,
+                        bossY: .026, bossR: .068, bossIn: .064, gripY: .004, gripR: .011, gripHalf: .125 },
               colors: { tunic: '#A8442E', trousers: '#5A4A3A', linen: '#E9E0CB', wraps: '#CDB88E', gambeson: '#CDBB8C', boots: '#3E2C1E', belt: '#4A3020',
                         leather: '#7A5233', leatherDark: '#553823', strap: '#4A3020', metal: '#C9CED4', iron: '#8E959C', brass: '#B8924A', mail: '#A9B0B8',
                         wood: '#8A6440', woodDark: '#5A3E28', skin: '#E8B58E', lips: '#B9706A', eyeWhite: '#E2D8C8', iris: '#5F7480', hair: '#6A4428' },
@@ -272,6 +281,7 @@ export const CONFIG = {
   save: { storageKey: 'bohemian-diorama.save', autosaveInterval: 60, messageTime: 2.2, exportName: 'bohemian-diorama-save' },
   // debug mode (F3): walk-grid overlay colours and opacity, hero path line colour, panel refresh (s)
   debug: { minShieldGap: .1,   // K in debug mode: the shield clearance check passes when nothing comes closer to the shield than this
+           knuckleGap: [.02, .05],   // … and when the portrait's left fist keeps this clearance (min, max) to the inside of the boss
            blockedColor: '#E0463A', freeColor: '#5BD16A', overlayOpacity: .32, overlayLift: .07, pathColor: '#FFE14D', refresh: .25,
            halfResScale: .5 },   // H in debug mode: render at this fraction of the resolution (CPU / GPU bottleneck test)
   light: { elevationDeg: 45, azimuthDeg: 200, sunIntensity: 2.3, hemiIntensity: 1.9, shadowSize: 36, shadowMapSize: 2048 },

@@ -6,7 +6,8 @@
 // model (hero/portraitGear.js), so both always show the same items. Skeleton: the joints are named THREE.Bones (hips, spine,
 // chest, neck, head, armR/foreR/handR, thighR/shinR/footR … as in the world rig, hero/rig.js) with the smooth parts and the
 // gear attached rigidly to them; an AnimationMixer plays code-generated clips on them: a relaxed contrapposto with idle
-// breathing, and per arm a relaxed or a guard pose (weapon upright, shield in front), cross-faded when the equipment changes.
+// breathing, and per arm a relaxed or a guard pose (weapon upright; the shield held in front by its central handgrip, the
+// arm solved by IK), cross-faded when the equipment changes.
 // Materials: MeshStandard / MeshPhysical with the canvas textures of hero/textures.js. No rand: clumps use a local seed.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -15,6 +16,9 @@ import { adiff, bump, ringBody, seeded, spindle, taper, tube } from './portraitG
 import { buildGear } from './portraitGear.js';
 import { getItem } from '../items/items.js';
 import { sampleClip } from './clips.js';
+
+// the fist's grip centre in the hand (wrist) frame; y is scaled by the body's limb scale
+const GRIP_AT = [0, -.078, .004];
 
 /* ---------- body dimensions (metres, feet at y 0, facing +z) ---------- */
 // torso rings: pelvis part (hips to the waist, in the pelvis frame) and chest part (waist to the neck, in the chest frame)
@@ -203,11 +207,15 @@ export function createPortraitModel(textures) {
     }
     // fist: the back of the hand from the wrist, then the curled fingers wrapped round the grip
     mesh(h, ringBody([{ y: .005, rx: .02 * s, rz: .03 * s }, { y: -.035, rx: .021 * s, rz: .042 * s }, { y: -.06, rx: .024 * s, rz: .045 * s, cz: -.004 }], { seg: 20, capStart: true }), M.skin);
-    const grip = arm.grip = group(h, [0, -.078 * s, .004], mode === 'shield' ? [0, 0, Math.PI / 2] : [-.06, 0, arm.side * -.05]);
+    // the shield's handgrip runs across the hand (along its width, z: the grip's y), the weapon's grip is turned by the pose
+    const shield = mode === 'shield', [gx, gy, gz] = GRIP_AT, grip = arm.grip = group(h, [gx, gy * s, gz], shield ? [Math.PI / 2, 0, 0] : [-.06, 0, arm.side * -.05]);
     const fist = new THREE.TorusGeometry(.021 * s, .0155 * s, 12, 24); fist.rotateX(Math.PI / 2); fist.scale(1, 2.3, 1.08);
-    const fm = mesh(grip, fist, M.skin); fm.position.set(arm.side * -.004, 0, 0);
-    mesh(grip, new THREE.CylinderGeometry(.021 * s, .021 * s, .066 * s, 16), M.skin, [arm.side * -.004, 0, 0]);   // the closed fingers' core
-    thumb([[arm.side * -.004, .045 * s, .03 * s], [arm.side * -.012, .03 * s, .04 * s], [arm.side * -.006, .012 * s, .045 * s], [arm.side * .012, .006 * s, .04 * s]]);
+    const fm = mesh(grip, fist, M.skin); fm.position.set(shield ? 0 : arm.side * -.004, 0, 0);
+    mesh(grip, new THREE.CylinderGeometry(.021 * s, .021 * s, .066 * s, 16), M.skin, [shield ? 0 : arm.side * -.004, 0, 0]);   // the closed fingers' core
+    if (shield) {   // the thumb wraps the bar from the palm side, crossing the curled fingers near the inner end of the fist
+      const c = gy * s, r = .041 * s, p = (ang, z) => [arm.side * -r * Math.cos(ang), c + r * Math.sin(ang), gz + z * s];
+      thumb([p(1.05, .036), p(.45, .034), p(-.15, .03), p(-.7, .022)]);
+    } else thumb([[arm.side * -.004, .045 * s, .03 * s], [arm.side * -.012, .03 * s, .04 * s], [arm.side * -.006, .012 * s, .045 * s], [arm.side * .012, .006 * s, .04 * s]]);
   }
 
   /* ---------- head: skull and face, eyes, ears, lips, brows; hair group ---------- */
@@ -446,12 +454,15 @@ export function createPortraitModel(textures) {
       thighR: [.01, 0, .035], shinR: [.02, 0, 0], footR: [-.03, 0, -.035], thighL: [-.15, -.12, .045], shinL: [.27, 0, 0], footL: [-.12, 0, -.01] }; },
       { hips: [0, R.B.hipY, 0], scale: ['chest'] });
     // weapon arm: relaxed, or the guard (forearm forward, fist at waist-to-chest height; the grip turns the weapon upright)
-    // shield arm: relaxed, or the forearm across the front of the body with the shield facing forward over the left side
+    // shield arm: relaxed, or reaching forward and a little left, the elbow slightly bent, the fist on the shield's handgrip
+    // (solved once per body by shieldArmIK; the shield hangs on the fist's grip group, R.shieldMount)
+    const SA = CONFIG.portrait.guard.shieldArm, ik = shieldArmIK(R.B), _qb = new THREE.Quaternion(), _x = new THREE.Vector3(1, 0, 0);
+    R.shieldMount = ik.mount;
     R.arm = {
       R: { relaxed: act('portrait:armR:relaxed', ['armR', 'foreR', 'handR'], t => { const b = br(t); return { armR: [.05 + b * .01, 0, -.07 - b * .006], foreR: [-.14, 0, 0], handR: [0, .2, 0] }; }),
            guard: act('portrait:armR:guard', ['armR', 'foreR', 'handR'], t => { const g = CONFIG.portrait.guard; return { armR: [g.armR[0] + br(t) * .008, g.armR[1], g.armR[2]], foreR: g.foreR }; }), w: 0 },
       L: { relaxed: act('portrait:armL:relaxed', ['armL', 'foreL', 'handL'], t => { const b = br(t); return { armL: [.03 + b * .01, 0, .1 + b * .006], foreL: [-.16, 0, 0], handL: [0, -.2, 0] }; }),
-           guard: act('portrait:armL:guard', ['armL', 'foreL', 'handL'], t => ({ armL: [-.12 + br(t) * .008, 0, .32], foreL: [-1.45, 0, -.62] })), w: 0 },
+           guard: act('portrait:armL:guard', ['armL', 'foreL', 'handL'], t => ({ armL: ik.armL.clone().multiply(_qb.setFromAxisAngle(_x, br(t) * SA.breathe)), foreL: ik.foreL, handL: ik.handL })), w: 0 },
     };
   }
   // advance the mixer; the arm poses cross-fade toward what is worn (snap: jump there at once)
@@ -461,18 +472,12 @@ export function createPortraitModel(textures) {
       A.guard.setEffectiveWeight(A.w); A.relaxed.setEffectiveWeight(1 - A.w);
     }
     R.mixer.update(dt);
-    const arm = R.arms[0], sh = R.arms[1];
+    const arm = R.arms[0];
     if (worn.weapon && arm.grip) {   // the grip, oriented in the chest frame: the weapon upright, a little forward and outward
       const d = _v1.set(...CONFIG.portrait.guard.weaponDir).normalize(), y = _v2.copy(d).negate(), z = _v3.set(0, 0, -1).addScaledVector(y, y.z).normalize();
       orientIn(arm.grip, R.chest, _v4.crossVectors(y, z), y, z);
     }
-    if (worn.shield && R.shieldFace?.parent) {   // face forward (tilted a touch up), the boss over the fist, the forearm behind it
-      const y = _v1.set(0, .06, 1).normalize(), z = _v2.set(0, 1, 0).addScaledVector(y, -y.y).normalize();
-      R.chest.updateWorldMatrix(true, false); (sh.grip || sh.hand).updateWorldMatrix(true, false);
-      const S = CONFIG.portrait.guard.shield;   // from the fist: toward the left edge of the body and forward, clear of the weapon arm
-      const mid = R.chest.worldToLocal((sh.grip || sh.hand).localToWorld(_v5.set(0, 0, 0))).addScaledVector(y, S[2]).add(_v3.set(S[0], S[1], 0));
-      orientIn(R.shieldFace, R.chest, _v4.crossVectors(y, z), y, z, mid);
-    }
+    // the shield needs nothing here: it hangs on the left fist's grip group (its handgrip in the fist)
   }
   // Set o's orientation (and position) so that its local axes are x, y, z (and its origin is pos) in the frame of `ref`.
   const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3();
@@ -512,9 +517,39 @@ export function createPortraitModel(textures) {
     setEquipment(eq) { if (rig) { dress(eq, false); pose(rig, 0, false); } },
     // debug (shield clearance check): the pose at loop time t with the arm poses snapped; the parts to compare
     debugPose(t) { if (!rig) return null; rig.mixer.setTime(t); pose(rig, 0, true); rig.body.updateMatrixWorld(true);
-      return { frame: worn.shield ? rig.shieldFace : null, shield: rig.shieldFace, arm: rig.arms[0].shoulder }; },
+      return { frame: worn.shield ? rig.shieldFace : null, shield: rig.shieldFace, arm: rig.arms[0].shoulder, armL: rig.arms[1].shoulder, handL: rig.arms[1].hand, gripL: rig.arms[1].grip }; },
     animate(t) { if (!rig) return; const dt = lastT === null ? 0 : Math.min(.1, Math.max(0, t - lastT)); lastT = t; pose(rig, dt, false); },
   };
+}
+
+// The shield arm's guard, in the chest frame (the arm bones have no rest rotation): the fist's grip centre goes to
+// `grip` (from the shoulder, scaled by the arm length); the hand turns palm down so the grip axis (the hand's width) lies
+// along the shield's handgrip, horizontal across the shield face; the wrist bends the hand partway from the forearm's line
+// toward the shield's facing; the elbow is a hinge (local x) whose bend plane holds the shoulder, the wrist and the pole.
+// → { armL, foreL, handL: bone quaternions, mount: the shield's rotation in the fist's grip frame (its handgrip on the grip axis) }
+function shieldArmIK(B) {
+  const V = THREE.Vector3, Q = THREE.Quaternion, m = new THREE.Matrix4(), A = CONFIG.portrait.guard.shieldArm;
+  const L1 = B.upperL, L2 = B.foreL, S = new V(B.shoulder[0], B.shoulder[1] - B.waistY, B.shoulder[2]);
+  const target = S.clone().addScaledVector(new V(...A.grip), (L1 + L2) / .545);
+  const n = new V(...A.face).normalize(), u = new V(0, 1, 0).addScaledVector(n, -n.y).normalize(), bar = new V().crossVectors(n, u);   // shield frame: x = bar, y = n, z = u
+  const off = new V(GRIP_AT[0], GRIP_AT[1] * B.limbS, GRIP_AT[2]), pole = new V(...A.pole).normalize();
+  const basis = (x, y, z) => new Q().setFromRotationMatrix(m.makeBasis(x, y, z));
+  let dh = n.clone(), qh, W, E;
+  for (let i = 0; i < 12; i++) {   // the wrist depends on the hand's direction, which follows the forearm: iterate to a fixed point
+    const yh = dh.clone().negate(); qh = basis(new V().crossVectors(yh, bar), yh, bar);
+    W = target.clone().sub(off.clone().applyQuaternion(qh));
+    const d = W.clone().sub(S), dir = d.clone().normalize(), L = Math.min(d.length(), L1 + L2 - 1e-4);
+    const a = (L1 * L1 - L2 * L2 + L * L) / (2 * L), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
+    E = S.clone().addScaledVector(dir, a).addScaledVector(pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize(), h);
+    W = E.clone().add(S.clone().addScaledVector(dir, L).sub(E).normalize().multiplyScalar(L2));   // the wrist actually reached
+    const f = W.clone().sub(E).normalize(); f.addScaledVector(bar, -f.dot(bar)).normalize();
+    dh = f.lerp(n, A.wrist).normalize();
+  }
+  const du = E.clone().sub(S).normalize(), df = W.clone().sub(E).normalize();
+  const z1 = df.clone().addScaledVector(du, -df.dot(du)).normalize(), y1 = du.clone().negate(), x1 = new V().crossVectors(y1, z1);
+  const q1 = basis(x1, y1, z1), y2 = df.clone().negate(), q2 = basis(x1, y2, new V().crossVectors(x1, y2));
+  const qg = qh.clone().multiply(new Q().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)));   // the grip group, as buildHand turns it
+  return { armL: q1, foreL: q1.clone().invert().multiply(q2), handL: q2.clone().invert().multiply(qh), mount: qg.invert().multiply(basis(bar, n, u)) };
 }
 
 // interpolate a ring of a ring list at height y

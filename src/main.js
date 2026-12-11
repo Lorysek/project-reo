@@ -128,7 +128,8 @@ const giveAll = () => { for (const id of Object.keys(ITEMS)) inventory.addToPack
 const clearanceCheck = async () => {   // debug: the shield clearance check (debug/clearance.js), report in the console
   const { runClearanceCheck } = await import('./debug/clearance.js');
   const r = runClearanceCheck({ portraitModel, hero: player.hero, equipment: gameState.player.equipment });
-  console.table(r.rows); notify(`Shield clearance: ${r.ok ? 'OK' : 'FAIL'} · min gap ${r.minGap.toFixed(3)} (${r.rows.length} checks, see console)`, r.ok ? 'ok' : 'error');
+  console.table(r.rows); console.table(r.grips);
+  notify(`Shield clearance: ${r.ok ? 'OK' : 'FAIL'} · min gap ${r.minGap.toFixed(3)} · portrait grip ${r.gripOk ? 'OK' : 'FAIL'} (${r.rows.length + r.grips.length} checks, see console)`, r.ok ? 'ok' : 'error');
   return r;
 };
 const toggleChar = () => { if (!menu.isOpen && !creation.isOpen) { fullMap.close(); charWin.toggle(); } };

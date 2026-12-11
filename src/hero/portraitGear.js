@@ -1,9 +1,10 @@
 // High-detail equipment for the hero portrait, keyed by the item's `model` (the same ids as items/models.js, so the
 // portrait and the in-world model always show the same gear). Armour shells are built from the body's own torso rings
 // (offset outward), so every piece fits both the male and the female body without separate data.
-// Frames: weapons in the fist's grip frame (local −y from the grip to the tip or axe head, −z the edge), the shield on the left
-// forearm (oriented by the pose), head gear in the head frame, chest armour on the chest / pelvis / arm frames, leg armour on the shins.
+// Frames: weapons in the fist's grip frame (local −y from the grip to the tip or axe head, −z the edge), the shield in the left
+// fist's grip frame (its handgrip on the grip axis, turned by R.shieldMount), head gear in the head frame, chest armour on the chest / pelvis / arm frames, leg armour on the shins.
 import * as THREE from 'three';
+import { CONFIG } from '../config.js';
 import { adiff, bump, planarUV, ringBody, spindle, tube } from './portraitGeo.js';
 import { ringAt, ringsOf, skirtRings } from './portrait.js';
 
@@ -12,13 +13,13 @@ function clear(g) { for (const c of [...g.children]) { g.remove(c); c.traverse(o
 function holders(R, slot) {
   R.slotG ??= {};
   if (slot === 'weapon') return R.arms[0].grip ? [R.arms[0].grip] : [];
+  if (slot === 'shield') return R.arms[1].grip ? [R.arms[1].grip] : [];   // held by its handgrip in the left fist
   if (!R.slotG[slot]) {
     const g = p => R.group(p);
     R.slotG[slot] = {
       head: () => [g(R.head.head)],
       chest: () => [g(R.chest), g(R.pelvis), g(R.arms[0].shoulder), g(R.arms[1].shoulder), g(R.arms[0].elbow), g(R.arms[1].elbow)],
       legs: () => R.legs.map(l => g(l.knee)),
-      shield: () => [g(R.arms[1].elbow)],
       belt: () => [g(R.pelvis)],
     }[slot]();
   }
@@ -27,7 +28,7 @@ function holders(R, slot) {
 
 export function buildGear(R, slot, model, worn) {
   const H = holders(R, slot);
-  if (slot !== 'weapon') H.forEach(clear);
+  if (slot !== 'weapon' && slot !== 'shield') H.forEach(clear);   // the fists' grip groups are rebuilt with the hand
   if (slot === 'chest') R.outer = 0;
   if (slot === 'belt') return belt(R, H[0]);
   const fn = model && GEAR[model];
@@ -183,21 +184,41 @@ const GEAR = {
     mesh(h, nasal, M.iron, [0, 0, .112 * k], [-.2, 0, 0]);
   },
 
-  /* shield: strapped to the left forearm; the pose (hero/portrait.js) turns its face forward in front of the left side */
+  /* shield: held by a central handgrip, as early medieval round shields were. A dished plank board with a hole in the
+     middle, the hollow iron boss over the hole, and a wooden handgrip bar across the hole on the back, nailed to the board
+     at its ends. Built in the left fist's grip frame (grip y = the bar's axis): R.shieldMount (hero/portrait.js) turns the
+     shield so the bar lies in the fist, the face forward; the fist sits in the hollow behind the boss. */
   roundShield(R, [g]) {
-    const { M, mesh } = R, Rr = .38, sh = R.shieldFace = R.group(g, [.064, -.15, .0], [0, 0, -Math.PI / 2]);
-    const prof = [[0, .03], [.06, .028], [.16, .022], [.27, .012], [.36, .003], [Rr, 0]].map(([r, h]) => new THREE.Vector2(r + .0001, h));
+    const { M, mesh } = R, S = CONFIG.portrait.shield, Rr = S.radius;
+    const sh = R.shieldFace = R.group(g);
+    sh.quaternion.copy(R.shieldMount); sh.position.set(0, -S.gripY, 0).applyQuaternion(R.shieldMount);   // the bar's axis on the grip's
+    const prof = S.profile.map(([r, h]) => new THREE.Vector2(r, h));
     const face = planarUV(new THREE.LatheGeometry(prof, 64), Rr, ['x', 'z']);
     const faceMat = M.shieldFace.clone(); faceMat.side = THREE.DoubleSide;
     mesh(sh, face, faceMat);
-    const back = planarUV(new THREE.LatheGeometry(prof.map(v => new THREE.Vector2(v.x, v.y - .012)), 64), Rr, ['x', 'z']);
+    const back = planarUV(new THREE.LatheGeometry(prof.map(v => new THREE.Vector2(v.x, v.y - S.thick)), 64), Rr, ['x', 'z']);
     const backMat = M.woodDark.clone(); backMat.side = THREE.DoubleSide; mesh(sh, back, backMat);
+    const [h0, f0] = S.profile[0];   // the hole's wall through the board
+    mesh(sh, new THREE.CylinderGeometry(h0, h0, S.thick, 48, 1, true), backMat, [0, f0 - S.thick / 2, 0]);
     const rim = new THREE.TorusGeometry(Rr, .0095, 8, 72); rim.rotateX(Math.PI / 2); mesh(sh, rim, M.leather, [0, -.005, 0]);
-    mesh(sh, new THREE.SphereGeometry(.068, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.iron, [0, .026, 0]);
-    const fl = new THREE.TorusGeometry(.072, .007, 8, 32); fl.rotateX(Math.PI / 2); fl.scale(1, .35, 1); mesh(sh, fl, M.iron, [0, .028, 0]);
-    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; mesh(sh, new THREE.SphereGeometry(.005, 8, 6), M.iron, [Math.sin(a) * .08, .029, Math.cos(a) * .08]); }
-    mesh(sh, new THREE.BoxGeometry(.2, .014, .03), M.woodDark, [0, -.02, 0]);   // the grip bar behind the boss
-    for (const y of [-.06, -.19]) mesh(g, tube(loop({ y, rx: .057, rz: .055 }, 0, 24), .006, { segs: 48, radial: 5, closed: true }), M.strap);
+    // the boss: an iron dome over the hole, hollow (its inside shows from the back), with a flange and six nails
+    mesh(sh, new THREE.SphereGeometry(S.bossR, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), M.iron, [0, S.bossY, 0]);
+    const bossIn = M.iron.clone(); bossIn.side = THREE.BackSide;
+    mesh(sh, new THREE.SphereGeometry(S.bossIn, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), bossIn, [0, S.bossY, 0]);
+    const fl = new THREE.TorusGeometry(S.bossR + .004, .007, 8, 32); fl.rotateX(Math.PI / 2); fl.scale(1, .35, 1); mesh(sh, fl, M.iron, [0, S.bossY + .002, 0]);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; mesh(sh, new THREE.SphereGeometry(.005, 8, 6), M.iron, [Math.sin(a) * (S.bossR + .012), S.bossY + .003, Math.cos(a) * (S.bossR + .012)]); }
+    // the handgrip: a rounded bar where the fist closes round it, flattened ends against the back of the board, nailed through
+    const backAt = r => { const p = S.profile; for (let i = 0; i < p.length - 1; i++) if (r <= p[i + 1][0]) return p[i][1] + (p[i + 1][1] - p[i][1]) * (r - p[i][0]) / (p[i + 1][0] - p[i][0]) - S.thick; return -S.thick; };
+    const bar = new THREE.CylinderGeometry(S.gripR, S.gripR, 2 * (h0 + .012), 16); bar.rotateZ(Math.PI / 2);
+    mesh(sh, bar, M.wood, [0, S.gripY, 0]);
+    for (const sd of [-1, 1]) {
+      const x0 = sd * (h0 + .012), x1 = sd * S.gripHalf, xm = (x0 + x1) / 2, top = backAt(Math.abs(xm)), th = top - (S.gripY - S.gripR);
+      mesh(sh, new THREE.BoxGeometry(Math.abs(x1 - x0) + .008, th, .028), M.wood, [xm, top - th / 2, 0]);
+      for (const x of [x0 + sd * .012, x1 - sd * .014]) {
+        mesh(sh, new THREE.CylinderGeometry(.0045, .0045, .003, 8), M.iron, [x, top - th - .0012, 0]);                 // clenched nail on the bar
+        mesh(sh, new THREE.SphereGeometry(.005, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), M.iron, [x, backAt(Math.abs(x)) + S.thick - .001, 0]);   // its head on the face
+      }
+    }
   },
 
   /* weapons, in the fist's grip frame: grip at 0, the blade toward −y */
