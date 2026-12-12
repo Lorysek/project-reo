@@ -1,5 +1,6 @@
 // Trade window (a merchant NPC, right-click): styled like the character window. Left the merchant's goods
-// (CONFIG.merchants[shop].stock from data/merchants.csv: item, price in zlaťáky, stock null = unlimited) as an item grid with the price under each
+// (items/shops.js getShop: CONFIG.merchants[shop].stock from data/merchants.csv: item, price in zlaťáky, stock null = unlimited;
+// or the generated test shop, split into sections with a header each) as an item grid with the price under each
 // item; right the hero's pack with the money (zlaťáky) and the carried weight. Buying: double-click a ware (Shift +
 // double-click: CONFIG.trade.buyMany pieces) or drag it into the pack (into the cell it is dropped on, if free). The money,
 // the carry limit and the room in the pack are checked (items/inventory.js buy): a short message and nothing happens if one
@@ -10,6 +11,7 @@ import { CONFIG } from '../config.js';
 import { gameState } from '../state/gameState.js';
 import { CURRENCY, countName, getItem } from '../items/items.js';
 import { carriedWeight } from '../items/inventory.js';
+import { getShop } from '../items/shops.js';
 import { clamp } from '../utils/math.js';
 import { esc, itemStatLines, itemTypeName, kg } from './itemText.js';
 
@@ -20,16 +22,19 @@ export function createTradeWindow({ player, inventory, icons, onToggle }, root =
   const purse = win.querySelector('.purse span'), wText = win.querySelector('.wtext'), wBar = win.querySelector('.wbar i');
   const tip = document.getElementById('tooltip'), ghost = document.getElementById('dragghost');
   win.querySelector('.purse img').src = icons[CURRENCY] || '';
-  let npc = null, offers = [];
+  let npc = null, offers = [], sections = null;
 
   grid.style.gridTemplateColumns = `repeat(${I.cols}, var(--cell))`;
   const cells = Array.from({ length: N }, (_, i) => { const c = document.createElement('div'); c.className = 'cell'; c.dataset.kind = 'inv'; c.dataset.i = i; grid.appendChild(c); return c; });
   const fill = (el, inst) => { el.innerHTML = inst ? `<img src="${icons[inst.id] || ''}" alt="" draggable="false">${inst.n > 1 ? `<b>${inst.n}</b>` : ''}` : ''; el.classList.toggle('full', !!inst); };
 
   /* ---------- rendering ---------- */
+  // a sectioned shop (the test shop): a small header before the first ware of each section, which starts a new row
   function renderWares() {
     const money = inventory.count(CURRENCY);
-    wares.innerHTML = offers.map((o, k) => `<div class="ware"><div class="cell full" data-kind="ware" data-k="${k}"><img src="${icons[o.id] || ''}" alt="" draggable="false">${o.stock != null ? `<b>${o.stock}</b>` : ''}</div>` +
+    wares.classList.toggle('grouped', !!sections);
+    wares.innerHTML = offers.map((o, k) => (sections && o.section !== offers[k - 1]?.section ? `<div class="wsec">${esc(sections[o.section]?.title ?? '')}</div>` : '') +
+      `<div class="ware"><div class="cell full" data-kind="ware" data-k="${k}"><img src="${icons[o.id] || ''}" alt="" draggable="false">${o.stock != null ? `<b>${o.stock}</b>` : ''}</div>` +
       `<div class="price${o.price > money ? ' short' : ''}">${o.price}<img src="${icons[CURRENCY] || ''}" alt=""></div></div>`).join('');
   }
   function renderPack() {
@@ -44,8 +49,8 @@ export function createTradeWindow({ player, inventory, icons, onToggle }, root =
 
   /* ---------- open / close ---------- */
   function open(n) {
-    const shop = CONFIG.merchants[n?.state.shop]; if (!shop) return false;
-    if (npc !== n) offers = shop.stock.filter(o => getItem(o.id)).map(o => ({ ...o }));
+    const shop = getShop(n?.state.shop); if (!shop) return false;
+    if (npc !== n) { offers = shop.stock.filter(o => getItem(o.id)).map(o => ({ ...o })); sections = shop.sections || null; wares.scrollTop = 0; }
     npc = n; n.interact(player);
     title.textContent = `Obchod – ${n.name}`; root.hidden = false; renderPack(); onToggle?.(true);
     return true;

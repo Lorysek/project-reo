@@ -18,6 +18,10 @@ export const SETTLEMENT_TYPES = ['village', 'town'];
 export const NPC_ROLES = ['merchant', 'elder'];
 export const DIALOGUE_ACTIONS = ['acceptQuest', 'turnInQuest', 'close'];
 export const QUEST_STATES = ['available', 'active', 'readyToTurnIn', 'completed'];
+// the test merchant's shop sections (data/config.json testShop.sections): item types and slots a section can match, sort keys
+export const ITEM_TYPES = ['weapon', 'shield', 'armor', 'food', ...MISC_TYPES];
+export const ITEM_SLOTS = ['weapon', 'shield', 'head', 'chest', 'legs'];
+export const SHOP_SORTS = ['weaponClass', 'damage', 'ar', 'block', 'foodCategory', 'hpBonus', 'price', 'weight', 'name'];
 
 const id = { name: 'id', type: 'id', req: true, desc: 'unique id used by the code, saves and other tables (a–z, 0–9, _)' };
 const name = { name: 'name', type: 'text', req: true, desc: 'Czech display name' };
@@ -135,4 +139,6 @@ export const CONFIG_SHAPE = {
   death: { fadeDelay: N, fadeTime: N, holdTime: N, wakeFade: N, health: '0..1', message: 'text' },
   spawning: { minHeroDistance: N, screenMargin: N },
   npc: { talkRange: P, leaveRange: P },
+  testMerchant: 'bool',
+  testShop: { id: 'text', price: 'int>=0', sections: 'shopSections' },
 };

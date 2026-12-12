@@ -128,5 +128,66 @@
   "npc": {
     "talkRange": 2.5,
     "leaveRange": 4
+  },
+  "testMerchant": true,
+  "testShop": {
+    "_": "The dev test merchant (npcs.json flag testMerchant): sells every item except the currency for price zlaťáky, unlimited, grouped into sections in this order. A section takes the items whose type (and slot, when given) match; a section with neither takes everything no other section took (Ostatní). sort: keys in order (weaponClass, damage, ar, block, foodCategory, hpBonus, price, weight, name; a leading - sorts high to low); ties by name.",
+    "id": "test",
+    "price": 1,
+    "sections": [
+      {
+        "title": "Zbraně",
+        "type": "weapon",
+        "sort": [
+          "weaponClass",
+          "damage"
+        ]
+      },
+      {
+        "title": "Štíty",
+        "type": "shield",
+        "sort": [
+          "block"
+        ]
+      },
+      {
+        "title": "Zbroj – hlava",
+        "type": "armor",
+        "slot": "head",
+        "sort": [
+          "ar"
+        ]
+      },
+      {
+        "title": "Zbroj – hruď",
+        "type": "armor",
+        "slot": "chest",
+        "sort": [
+          "ar"
+        ]
+      },
+      {
+        "title": "Zbroj – nohy",
+        "type": "armor",
+        "slot": "legs",
+        "sort": [
+          "ar"
+        ]
+      },
+      {
+        "title": "Jídlo",
+        "type": "food",
+        "sort": [
+          "foodCategory",
+          "hpBonus"
+        ]
+      },
+      {
+        "title": "Ostatní",
+        "sort": [
+          "name"
+        ]
+      }
+    ]
   }
 }

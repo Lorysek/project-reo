@@ -1,12 +1,14 @@
 // Friendly NPC (type 'npc'): a villager with the shared character model (hero/model.js) standing idle; the idle clips give
 // the small idle motions (breathing, shifting the weight, turning the head). Not hittable, so it can never be targeted or
 // attacked. When the hero comes within CONFIG.npc.faceRange it turns toward him (the upper body leads, as an aim twist).
-// role 'merchant': sells from CONFIG.merchants[shop] (ui/tradeWindow.js) and a small leather coin pouch floats above its
-// head, bobbing and turning, with a glint. dialogue: talks with DIALOGUES[dialogue] (data/dialogues.json) (ui/dialogueWindow.js). An NPC
+// role 'merchant': sells from its shop (items/shops.js getShop, ui/tradeWindow.js) and a small leather coin pouch floats above
+// its head, bobbing and turning, with a glint (look.pouch: another colour for it, as the purple one of the test merchant). dialogue: talks with DIALOGUES[dialogue] (data/dialogues.json) (ui/dialogueWindow.js). An NPC
 // that gives quests (data/quests.json: giver = its CONFIG.npcs id) shows a "?" marker above its head (syncMarker).
 // staff: a walking staff kept upright beside the right hand.
 // World NPCs come from CONFIG.npcs (createNpcs, after world generation: no rand); interact(player) is the hook for
 // dialogue, trading or quests; only the number of conversations is saved (place and facing come from the config).
+// flag: the name of a true / false key of data/config.json (testMerchant): the NPC is only in the world while it is true,
+// and is never saved (so switching it off leaves nothing behind in a save).
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { Entity } from './Entity.js';
@@ -48,8 +50,9 @@ function buildMarker() {
 
 // A low-poly leather coin pouch: a sagging bag with a worn bottom, a gathered, ruffled neck cinched by a
 // drawstring with two knotted ends, gold coins peeking out, and a glint (a small unlit star) that sparkles now and then.
-function buildPouch() {
-  const { p } = pouchParts, g = new THREE.Group(), Ico = (r, d = 0) => new THREE.IcosahedronGeometry(r, d);
+function buildPouch(color = null) {
+  const { p: part } = pouchParts, tint = { pouch: color, pouchDark: color && '#' + new THREE.Color(color).multiplyScalar(.62).getHexString() };
+  const p = (g, geo, c, ...r) => part(g, geo, tint[c] || c, ...r), g = new THREE.Group(), Ico = (r, d = 0) => new THREE.IcosahedronGeometry(r, d);
   p(g, Ico(.15, 1), 'pouch', 0, 0, 0, 0, 0, 0, 1.08, .86, 1.08);                     // the bag, sagging, wider than tall
   p(g, Ico(.1, 0), 'pouchDark', 0, -.07, 0, 0, .4, 0, 1.2, .5, 1.2);                 // its darker, worn bottom
   p(g, new THREE.CylinderGeometry(.05, .085, .07, 7), 'pouch', 0, .135, 0);            // the gathered neck
@@ -74,16 +77,17 @@ const _v = new THREE.Vector3(), CAM_YAW = Math.atan2(ISO_DIR.x, ISO_DIR.z);   //
 
 export class NPC extends Entity {
   // rec = { x, z, rot, name, role, shop, look, equipment }
-  constructor(scene, id, { key = null, x = 0, z = 0, rot = 0, name = 'Vesničan', role = null, shop = null, dialogue = null, look = null, staff = false, equipment = {} } = {}) {
+  constructor(scene, id, { key = null, x = 0, z = 0, rot = 0, name = 'Vesničan', role = null, shop = null, dialogue = null, look = null, staff = false, flag = null, equipment = {} } = {}) {
     super('npc', id, { x, y: groundY(x, z), z, rot, health: 1, maxHealth: 1, name, role, shop, dialogue, talks: 0 });
     this.radius = .4; this.hittable = false;
+    if (flag) this.persistent = false;   // a dev NPC behind a config flag (the test merchant) is never saved
     this.onInteract = null;   // optional (npc, player) => result; set by quest / dialogue code later
     this.look = { tunic: 'tunic', pants: 'pants', skin: 'skin', hair: 'hair', head: 'bare', silhouette: false, ...look };
     this.parts = buildCharacterModel(scene, this.look); this.mesh = this.parts.root; this.mesh.userData.entity = this;
     setEquipmentModel(this.parts, makeEquipment(equipment));
     // what the animator reads (hero/animator.js): no weapon, never in a fight stance
     Object.assign(this, { combat: createCombat(null), speed: 0, phase: 0, guard: 0, raise: 0, aimYaw: 0, deadT: 0, snapAnim: true, targetRot: rot });
-    this.pouch = role === 'merchant' ? buildPouch() : null;
+    this.pouch = role === 'merchant' ? buildPouch(look?.pouch) : null;
     if (this.pouch) { this.pouch.scale.setScalar(CONFIG.npc.pouch.scale); this.pouch.userData.entity = this; scene.add(this.pouch); }
     this.key = key ?? id;   // its CONFIG.npcs id: quests name their giver by it
     this.staff = staff ? buildStaff() : null; if (this.staff) scene.add(this.staff);
@@ -152,9 +156,9 @@ export class NPC extends Entity {
 }
 
 // The world's NPCs from CONFIG.npcs: each on the free cell nearest its place (relative to the village centre), facing its
-// `face` point; its cell is blocked so the hero walks round it. Called once after the world is generated (no rand).
+// `face` point; its cell is blocked so the hero walks round it. An NPC whose `flag` is false in data/config.json is left out. Called once after the world is generated (no rand).
 export function createNpcs(scene, entities) {
-  return CONFIG.npcs.map(D => {
+  return CONFIG.npcs.filter(D => !D.flag || CONFIG[D.flag] !== false).map(D => {
     const c = nearestFree(cellOf(VX + D.pos[0]), cellOf(VZ + D.pos[1]), 8) || [cellOf(VX + D.pos[0]), cellOf(VZ + D.pos[1])];
     const x = cellCenter(c[0]), z = cellCenter(c[1]), f = D.face || [0, 0];
     const npc = new NPC(scene, 'npc-' + D.id, { ...D, key: D.id, x, z, rot: Math.atan2(VX + f[0] - x, VZ + f[1] - z) });

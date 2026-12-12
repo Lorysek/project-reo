@@ -7,7 +7,7 @@
 // row when the reference is required). Every problem is { file, where, msg, text } with the row and column (letter too).
 // fatal: data/config.json is missing or not valid JSON, so the game cannot start.
 import { parseCsv, parseNumber, columnLetter } from './csv.js';
-import { TABLES, TABLE_ORDER, JSON_FILES, CONFIG_SHAPE, SETTLEMENT_TYPES, NPC_ROLES, DIALOGUE_ACTIONS, QUEST_STATES } from './schema.js';
+import { TABLES, TABLE_ORDER, JSON_FILES, CONFIG_SHAPE, SETTLEMENT_TYPES, NPC_ROLES, DIALOGUE_ACTIONS, QUEST_STATES, ITEM_TYPES, ITEM_SLOTS, SHOP_SORTS } from './schema.js';
 
 export const DATA_FILES = [...TABLE_ORDER.map(k => TABLES[k].file), ...JSON_FILES.map(k => `${k}.json`)];
 
@@ -132,7 +132,9 @@ export function readGameData(texts, failed = {}) {
     npcIds.add(n.id);
     if (typeof n.name !== 'string' || !n.name) J('npcs.json', `${p}.name`, 'needs a name');
     if (!NPC_ROLES.includes(n.role)) J('npcs.json', `${p}.role`, `"${n.role}" is not one of ${NPC_ROLES.join(', ')}`);
-    if (n.role === 'merchant' && !shops.has(n.shop)) J('npcs.json', `${p}.shop`, `no goods for shop "${n.shop}" in merchants.csv`);
+    const testShop = typeof cfg.testShop?.id === 'string' ? cfg.testShop.id : null;   // generated from every item (src/items/shops.js)
+    if (n.role === 'merchant' && !shops.has(n.shop) && n.shop !== testShop) J('npcs.json', `${p}.shop`, `no goods for shop "${n.shop}" in merchants.csv${testShop ? ` (nor is it the test shop "${testShop}" of config.json)` : ''}`);
+    if (n.flag != null && typeof cfg[n.flag] !== 'boolean') J('npcs.json', `${p}.flag`, `"${n.flag}" is not a true / false key of config.json – the NPC always appears`);
     if (n.dialogue != null && !json.dialogues?.[n.dialogue]) J('npcs.json', `${p}.dialogue`, `unknown dialogue "${n.dialogue}"`);
     if (!isPair(n.pos)) J('npcs.json', `${p}.pos`, 'must be [x, z]');
     if (!isPair(n.face)) J('npcs.json', `${p}.face`, 'must be [x, z]');
@@ -243,7 +245,7 @@ function checkShape(obj, shape, path, err, warn) {
     const p = path ? `${path}.${k}` : k, v = obj[k];
     if (v === undefined) { err(p, 'is missing'); continue; }
     if (typeof t === 'object') { checkShape(v, t, p, err, warn); continue; }
-    const m = checkType(t, v); if (m) err(p, `${JSON.stringify(v)} ${m}`);
+    const m = checkType(t, v); if (m) err(p, t === 'shopSections' ? m.replace(/^– /, '') : `${JSON.stringify(v)} ${m}`);   // a long list: not repeated
   }
   for (const k of Object.keys(obj)) if (!(k in shape) && !k.startsWith('_')) warn(path ? `${path}.${k}` : k, 'unknown key (not used by the game)');
 }
@@ -264,6 +266,18 @@ function checkType(t, v) {
     case 'hitLocations': {
       if (!Array.isArray(v) || !v.every(e => Array.isArray(e) && ['head', 'chest', 'legs'].includes(e[0]) && Number.isFinite(e[1]))) return 'must be a list of [location, share] (head / chest / legs)';
       const s = v.reduce((a, e) => a + e[1], 0); return Math.abs(s - 1) < 1e-6 ? null : `– the shares add up to ${+s.toFixed(4)}, not 1`;
+    }
+    case 'shopSections': {
+      if (!Array.isArray(v) || !v.length) return 'must be a list of { "title", "type"?, "slot"?, "sort"? }';
+      for (const [k, S] of v.entries()) {
+        const at = `– section ${k + 1}${typeof S?.title === 'string' ? ` (${S.title})` : ''}`;
+        if (!S || typeof S.title !== 'string' || !S.title) return `${at} needs a "title"`;
+        if (S.type != null && !ITEM_TYPES.includes(S.type)) return `${at}: type "${S.type}" is not one of ${ITEM_TYPES.join(', ')}`;
+        if (S.slot != null && !ITEM_SLOTS.includes(S.slot)) return `${at}: slot "${S.slot}" is not one of ${ITEM_SLOTS.join(', ')}`;
+        if (S.sort != null && !(Array.isArray(S.sort) && S.sort.every(o => typeof o === 'string' && SHOP_SORTS.includes(o.replace(/^-/, '')))))
+          return `${at}: sort must be a list of ${SHOP_SORTS.join(', ')} (a leading - sorts high to low)`;
+      }
+      return null;
     }
     case 'categories': return Array.isArray(v) && v.length && v.every(c => c && ID_RE.test(c.id) && typeof c.name === 'string') ? null : 'must be a list of { "id", "name" }';
   }

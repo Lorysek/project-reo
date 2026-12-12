@@ -122,6 +122,10 @@
   #tradewin .price { display: flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 700; color: #6B4A2F; font-variant-numeric: tabular-nums; }
   #tradewin .price img { width: 15px; height: 15px; }
   #tradewin .price.short { color: #A8442E; }
+  /* a sectioned shop (the test merchant): scrolls, a small header starts each section on a new row */
+  #tradewin .wares.grouped { max-height: min(56vh, 520px); overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; margin-right: -10px; padding-right: 2px; row-gap: 8px; }
+  #tradewin .wsec { grid-column: 1 / -1; margin-top: 4px; padding-bottom: 2px; border-bottom: 1px solid #D4C4A0; font-size: 11px; font-weight: 700; color: #7A6A58; text-transform: uppercase; letter-spacing: .04em; }
+  #tradewin .wsec:first-child { margin-top: 0; }
   #tradewin .hint { margin-top: 12px; font-size: 11px; color: #8A7A62; line-height: 1.45; }
   #tradewin .purse { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-weight: 700; font-size: 13px; color: #6B4A2F; font-variant-numeric: tabular-nums; }
   #tradewin .purse img { width: 24px; height: 24px; }

@@ -25,6 +25,33 @@
     }
   },
   {
+    "id": "merchant-test",
+    "name": "Zkušební kupec",
+    "role": "merchant",
+    "shop": "test",
+    "flag": "testMerchant",
+    "pos": [
+      2.5,
+      -0.3
+    ],
+    "face": [
+      9,
+      11
+    ],
+    "look": {
+      "sex": "male",
+      "tunic": "#6E3A9A",
+      "pants": "#3E2F52",
+      "skin": "skin",
+      "hair": "#2A2030",
+      "head": "bare",
+      "hairStyle": "short",
+      "beard": false,
+      "silhouette": false,
+      "pouch": "#8A4FC2"
+    }
+  },
+  {
     "id": "elder-vlastimil",
     "name": "Stařešina Vlastimil",
     "role": "elder",

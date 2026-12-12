@@ -146,6 +146,16 @@ entry, and decimals use a point. Keys starting with `_` are comments.
   - `skills`: rates and names.
   - `inventory`: pack size, carry capacity and load factors.
   - `loot`, `food` (categories), `trade`, `death`, `spawning`, `npc` (talk ranges).
+  - `testMerchant`: `true` / `false`, the development test merchant "Zkušební kupec" in Radim. With `false` he
+    is not in the world at all.
+  - `testShop`: his shop. `id` (the `shop` of his entry in npcs.json), `price` (zlaťáky per item) and `sections`.
+    He sells **every item of every table except the currency**, unlimited, so a new item appears there by itself.
+    `sections` is the list of groups in the shop window, in order: `{ "title": "Zbroj – hlava", "type": "armor",
+    "slot": "head", "sort": ["ar"] }`. `type` is weapon / shield / armor / food / misc and `slot` head / chest /
+    legs / weapon / shield (both optional; the first matching section wins). A section with neither takes
+    everything no other section took ("Ostatní"); if there is none, such items get an "Ostatní" section at the end.
+    `sort` keys: weaponClass, damage, ar, block, foodCategory, hpBonus, price, weight, name, with `-` in front
+    for high to low (e.g. `"-damage"`); ties go by name. To add a section, add an entry where it should appear.
 
   Every key must stay. The game reports missing keys and wrong types.
 - **quests.json**: quests (giver = an NPC id, kill objectives by enemy kind, reward items). The format is
@@ -155,13 +165,15 @@ entry, and decimals use a point. Keys starting with `_` are comments.
 - **spawners.json**: enemy spawn points. Each has `type` (the enemy kind), `count` and `near` (units from the
   village centre).
 - **settlements.json**: villages and towns (type `village` / `town`, centre, radius, respawn point).
-- **npcs.json**: friendly NPCs (role `merchant` / `elder`, `shop`, `dialogue`, position, facing, look).
+- **npcs.json**: friendly NPCs (role `merchant` / `elder`, `shop`, `dialogue`, position, facing, look; `look.pouch`
+  colours a merchant's coin pouch). `"flag": "testMerchant"` shows the NPC only while that config.json key is `true`.
 
 ## How to…
 
 **Add a weapon**
 1. Add a row to `weapons.csv` with a new id and an existing `model`.
 2. To sell it, add a row to `merchants.csv`. To make an enemy carry it, put its id in that enemy's `weapon` cell.
+   The test merchant sells every new item by itself, for 1 zlaťák.
 
 A new look needs a new model in `src/items/models.js`.
 
