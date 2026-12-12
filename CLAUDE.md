@@ -14,11 +14,12 @@ countryside (9th-10th century).
 - Game data lives in `/data` (DESIGN.md §28, data/README.md): CSV tables for Excel
   (weapons, armor, enemies, foods, items, loot, merchants) and JSON (config.json rules,
   quests, dialogues, spawners, settlements, npcs). `tables.html` shows them as tables
-  and edits the CSV files (saves them back into /data in Chrome / Edge).
+  and edits the CSV files (saved into /data by the local dev server `tools/devserver.js`).
 - Everything is generated in code: no image files, no textures from disk,
   no external models.
-- Run locally with `npx serve` and open the printed localhost URL. Opening
-  index.html from disk (file://) does not work with ES modules.
+- Run locally with `spustit.bat` / `tabulky.bat` (they start `node tools/devserver.js`
+  on http://localhost:3000; `npx serve` also runs the game, but cannot save data).
+  Opening index.html from disk (file://) does not work with ES modules.
 
 ## Rules
 - Read DESIGN.md for the full design spec before making changes.

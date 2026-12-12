@@ -1,19 +1,35 @@
 @echo off
-rem Starts a local web server for the game (npx serve, port 3000) and opens it in the default browser.
-rem ES modules need a server: opening index.html straight from disk (file://) does not work.
+rem Opens the game in the default browser.
+rem If a server already listens on port 3000 (started by spustit.bat or tabulky.bat), only the browser is opened;
+rem otherwise the local dev server (node tools\devserver.js, port 3000) is started in this window first.
+rem The dev server also saves the edited data tables (tables.html). ES modules need a server: opening the .html files
+rem straight from disk (file://) does not work.
 setlocal
 cd /d "%~dp0"
+set "URL=http://localhost:3000/"
 
-where npx >nul 2>nul
+call :listening
+if not errorlevel 1 (
+  echo A server is already running on port 3000: opening %URL%
+  start "" "%URL%"
+  exit /b 0
+)
+
+where node >nul 2>nul
 if errorlevel 1 (
-  echo npx was not found. Install Node.js ^(https://nodejs.org^), then run this file again.
+  echo Node.js was not found. Install it ^(https://nodejs.org^), then run this file again.
   pause
   exit /b 1
 )
 
-rem open the browser a few seconds later, once the server is listening
-start "" /min cmd /c "timeout /t 4 /nobreak >nul & start "" http://localhost:3000"
+rem open the browser as soon as the server listens (up to 30 s)
+start "" /min cmd /c "for /l %%i in (1,1,30) do (netstat -an | findstr LISTENING | findstr /c:":3000 " >nul && (start "" "%URL%" & exit) || timeout /t 1 /nobreak >nul)"
 
-echo Serving %CD% on http://localhost:3000  (close this window or press Ctrl+C to stop)
-call npx --yes serve -l 3000 .
+node tools\devserver.js 3000
 pause
+exit /b
+
+rem errorlevel 0 when something listens on TCP port 3000
+:listening
+netstat -an | findstr LISTENING | findstr /c:":3000 " >nul
+exit /b

@@ -56,6 +56,7 @@
   #save:hover:not(:disabled) { background: #4E7028; }
   #save:disabled { background: #D8CDB0; border-color: #C9B58C; color: #7A6A50; cursor: default; }
   #folder { color: #6B4A2F; opacity: .85; }
+  #folder.off { opacity: 1; padding: 4px 10px; border-radius: 8px; background: #F6E3C0; color: #7A4A12; font-weight: 600; }
   #status { padding: 4px 10px; border-radius: 8px; background: #E1EDCC; color: #34521A; }
   nav button .dot { color: #C07A12; margin-right: 4px; }
   nav button.on .dot { color: #FFD27A; }
@@ -78,11 +79,21 @@
   .legend .sw { display: inline-block; width: 12px; height: 12px; margin: 0 3px 0 10px; border-radius: 3px; vertical-align: -2px; border: 1px solid rgba(0, 0, 0, .15); }
   .legend .sw.changed { background: #FCEBA8; } .legend .sw.new { background: #DCEFC4; }
   .legend .sw.del { background: rgba(160, 140, 110, .3); } .legend .sw.badc { background: #FFF; outline: 1px solid #B8402A; outline-offset: -1px; }
+  dialog.ask { max-width: 460px; padding: 18px 20px 16px; border: 1px solid #C9B58C; border-radius: 12px; color: #4A3220; }
+  dialog.ask::backdrop { background: rgba(40, 30, 20, .35); }
+  dialog.ask h2 { margin: 0 0 8px; font-size: 17px; }
+  dialog.ask p { margin: 0 0 14px; line-height: 1.5; font-size: 14px; }
+  dialog.ask small { opacity: .75; }
+  dialog.ask .btns { display: flex; justify-content: flex-end; gap: 8px; }
+  dialog.ask button { font: 600 13px system-ui, "Segoe UI", sans-serif; padding: 7px 14px; border: 1px solid #C9B58C; border-radius: 8px; background: #FBF7EC; color: #5A3B22; cursor: pointer; }
+  dialog.ask button:hover { background: #EFE3C4; }
+  dialog.ask button.primary { background: #5E8232; border-color: #4E6B2A; color: #FFF; }
+  dialog.ask button.primary:hover { background: #4E7028; }
 </style>
 </head>
 <body>
 <h1>Game data</h1>
-<div class="sub">The files in <code>/data</code> as the game reads them. The CSV tables can be edited here: click a cell, add or delete rows, then Save (Chrome / Edge). Click a column to sort, type to filter; columns marked ƒ are computed.</div>
+<div class="sub">The files in <code>/data</code> as the game reads them. The CSV tables can be edited here when the page is started through spustit.bat / tabulky.bat: click a cell, add or delete rows, then Save. Click a column to sort, type to filter; columns marked ƒ are computed.</div>
 <div id="bar"><button id="save" disabled>Saved</button><span id="folder"></span><span id="status" hidden></span></div>
 <div id="problems" class="win"><h2>Loading the data…</h2></div>
 <nav id="tabs"></nav>
@@ -93,7 +104,7 @@
   // opened by a double-click (file://): browsers do not run ES modules from disk, so say how to start the page
   if (location.protocol === 'file:') document.querySelector('#problems h2').innerHTML =
     '<div style="text-align: center; line-height: 1.7">This page has to be opened through a local server, not by a double-click.<br>' +
-    'In the game folder run <code>npx serve</code> and open the printed address (e.g. http://localhost:3000/' + location.pathname.split('/').pop() + ').</div>';
+    'Start <code>spustit.bat</code> (the game) or <code>tabulky.bat</code> (the data tables) in the game folder, or run <code>node tools/devserver.js</code> there and open http://localhost:3000/' + location.pathname.split('/').pop() + '.</div>';
 </script>
 </body>
 </html>

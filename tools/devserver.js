@@ -1,0 +1,148 @@
+// Local development server for the game and the data tables editor (DESIGN.md §28.4, data/README.md).
+// Built-in Node modules only, no npm packages. Started by spustit.bat / tabulky.bat, or by hand:
+//   node tools/devserver.js            (port 3000; another port: node tools/devserver.js 3001, or PORT=3001)
+// - Serves the project folder as static files (like `npx serve`), with the right MIME types and no caching.
+//   Each response carries X-File-Mtime: the file's modification time in ms (the editor's "changed meanwhile" check).
+// - GET  /api/ping              → { ok: true, server: 'devserver' } (the editor enables editing only when this answers)
+// - PUT  /api/data/<file>       → saves a data file. Body: JSON { text, mtime?, force? }.
+//     Only files that already exist directly in /data with the .csv or .json extension (no paths, no "..").
+//     When `mtime` is given and the file on disk has another modification time, nothing is written and the answer is
+//     409 { ok: false, error: 'changed', mtime } unless `force` is true.
+//     Saving: the current file is copied to data/backup/<file>.<timestamp> (the last 10 per file are kept), the new content is
+//     written to a temp file in /data and renamed over the original (atomic replace). CSV is always UTF-8 with BOM; JSON must
+//     parse. Answer: { ok: true, file, mtime, size, backup } or { ok: false, error: <the real error message>, code }.
+// Security: listens on 127.0.0.1 only, and the API answers only requests whose Host is localhost / 127.0.0.1.
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const DATA = path.join(ROOT, 'data');
+const BACKUP = path.join(DATA, 'backup');
+const KEEP_BACKUPS = 10;
+const MAX_BODY = 8 * 1024 * 1024;
+const HOST = '127.0.0.1';
+const PORT = Number(process.argv[2] || process.env.PORT || 3000);
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.csv': 'text/csv; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.wasm': 'application/wasm', '.map': 'application/json; charset=utf-8',
+};
+
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(body) });
+  res.end(body);
+}
+const fail = (res, status, error, code) => sendJson(res, status, { ok: false, error, ...(code ? { code } : {}) });
+const localHost = req => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '');
+const stamp = (d = new Date(), p = (n, w = 2) => String(n).padStart(w, '0')) =>   // local time, 2026-12-12_22-15-03-123 (sorts by time)
+  `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}-${p(d.getMilliseconds(), 3)}`;
+
+/* ---------- static files ---------- */
+function serveStatic(req, res, urlPath) {
+  let rel;
+  try { rel = decodeURIComponent(urlPath); } catch { return fail(res, 400, 'bad URL'); }
+  let file = path.join(ROOT, path.normalize(rel));
+  if (file !== ROOT && !file.startsWith(ROOT + path.sep)) return fail(res, 403, 'outside the project folder');
+  fs.stat(file, (err, st) => {
+    if (!err && st.isDirectory()) { file = path.join(file, 'index.html'); return fs.stat(file, (e2, st2) => e2 ? notFound(res) : send(file, st2)); }
+    if (err && !path.extname(file)) return fs.stat(file + '.html', (e2, st2) => e2 ? notFound(res) : send(file + '.html', st2));   // /tables → tables.html
+    if (err) return notFound(res);
+    send(file, st);
+  });
+  function send(f, st) {
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size,
+      'Cache-Control': 'no-cache', 'Last-Modified': st.mtime.toUTCString(), 'X-File-Mtime': String(Math.floor(st.mtimeMs)),
+    });
+    if (req.method === 'HEAD') return res.end();
+    fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
+  }
+}
+function notFound(res) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); }
+
+/* ---------- saving a data file ---------- */
+// the whitelist: a bare file name with .csv / .json that already exists directly in /data
+function dataFile(name) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*\.(csv|json)$/i.test(name) || name.includes('..')) return null;
+  const file = path.join(DATA, name);
+  if (path.dirname(file) !== DATA) return null;
+  try { return fs.statSync(file).isFile() ? file : null; } catch { return null; }
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', c => { size += c.length; if (size > MAX_BODY) { reject(Object.assign(new Error(`the request is larger than ${MAX_BODY} bytes`), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+function pruneBackups(name) {
+  const old = fs.readdirSync(BACKUP).filter(f => f.startsWith(name + '.')).sort();
+  for (const f of old.slice(0, Math.max(0, old.length - KEEP_BACKUPS))) fs.unlinkSync(path.join(BACKUP, f));
+}
+async function saveData(req, res, name) {
+  const file = dataFile(name);
+  if (!file) return fail(res, 403, `"${name}" cannot be saved: only existing .csv / .json files directly in /data`);
+  let body;
+  try { body = JSON.parse(await readBody(req)); } catch (e) { return fail(res, e.status || 400, e.status ? e.message : `the body is not valid JSON: ${e.message}`); }
+  if (typeof body?.text !== 'string') return fail(res, 400, 'the body needs "text" (the whole file as a string)');
+  const csv = /\.csv$/i.test(name);
+  let text = body.text.replace(/^﻿/, '');
+  if (csv) text = '﻿' + text;   // CSV: always UTF-8 with BOM (Czech Excel)
+  else { try { JSON.parse(text); } catch (e) { return fail(res, 400, `${name} is not valid JSON: ${e.message}`); } }
+  let tmp = null;
+  try {
+    const before = fs.statSync(file);
+    if (body.mtime != null && !body.force && Math.floor(before.mtimeMs) !== Math.floor(Number(body.mtime)))
+      return sendJson(res, 409, { ok: false, error: 'changed', mtime: Math.floor(before.mtimeMs), message: `${name} was changed on disk since it was loaded` });
+    fs.mkdirSync(BACKUP, { recursive: true });
+    const backup = `${name}.${stamp()}`;
+    fs.copyFileSync(file, path.join(BACKUP, backup));
+    pruneBackups(name);
+    tmp = path.join(DATA, `.${name}.${process.pid}.${Date.now()}.tmp`);
+    fs.writeFileSync(tmp, text, 'utf8');
+    fs.renameSync(tmp, file); tmp = null;   // atomic replace
+    const after = fs.statSync(file);
+    console.log(`saved data/${name} (${after.size} B, backup ${backup})`);
+    sendJson(res, 200, { ok: true, file: name, mtime: Math.floor(after.mtimeMs), size: after.size, backup });
+  } catch (e) {
+    if (tmp) { try { fs.unlinkSync(tmp); } catch { } }
+    console.error(`saving data/${name} failed:`, e);
+    fail(res, 500, e.message, e.code);
+  }
+}
+
+/* ---------- the server ---------- */
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const p = url.pathname;
+  if (p.startsWith('/api/')) {
+    if (!localHost(req)) return fail(res, 403, 'the API answers only localhost');
+    if (p === '/api/ping' && req.method === 'GET') return sendJson(res, 200, { ok: true, server: 'devserver', data: '/data' });
+    const m = /^\/api\/data\/([^/]+)$/.exec(p);
+    if (m) {
+      if (req.method !== 'PUT') { res.setHeader('Allow', 'PUT'); return fail(res, 405, 'use PUT to save a data file'); }
+      let name; try { name = decodeURIComponent(m[1]); } catch { return fail(res, 400, 'bad file name'); }
+      return saveData(req, res, name).catch(e => fail(res, 500, e.message, e.code));
+    }
+    return fail(res, 404, `unknown API ${req.method} ${p}`);
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') return fail(res, 405, `${req.method} is not supported here`);
+  serveStatic(req, res, p);
+});
+server.on('error', e => {
+  if (e.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use: another server is running (close it, or open http://localhost:${PORT}).`);
+  else console.error(e);
+  process.exit(1);
+});
+server.listen(PORT, HOST, () => {
+  console.log(`Serving ${ROOT}`);
+  console.log(`  game:        http://localhost:${PORT}/`);
+  console.log(`  data tables: http://localhost:${PORT}/tables.html  (saving into data/, backups in data/backup/)`);
+  console.log('Close this window or press Ctrl+C to stop.');
+});

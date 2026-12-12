@@ -5,7 +5,8 @@ All game balance lives in this folder. The game loads every file at startup and 
 
 - in the browser console;
 - in the F3 debug panel, at the top centre;
-- in the **Data tables** page. Open it from the Esc menu (`tables.html`). It shows every file as a sortable,
+- in the **Data tables** page. Double-click `tabulky.bat` in the game folder (it starts the local server
+  `node tools/devserver.js` on port 3000 if none is running), or open it from the Esc menu (`tables.html`). It shows every file as a sortable,
   filterable table with computed columns, and can download each table as CSV.
 
 ## Editing in the Data tables page
@@ -18,10 +19,14 @@ The CSV tables can be edited directly in `tables.html` (the JSON files only show
 - **+ Add row**, ⧉ duplicates a row (with a new id), ✕ deletes it (↺ restores it until you save).
 - Changed cells stay yellow, new rows green, deleted rows struck through until saved. Problems are checked
   with the game's own rules after every change.
-- **Save** (or Ctrl + S) writes the changed files back here, in Chrome or Edge. The first save asks for this
-  folder (the game folder works too). Files are always written as UTF-8 with BOM, `;` and a decimal comma.
-  If a file was changed in Excel meanwhile, you are asked before it is overwritten.
-- In other browsers, use **Download CSV** and copy the file into this folder.
+- **Save** (or Ctrl + S) writes the changed files back here. Editing works only when the page runs on the local
+  server started by `spustit.bat` / `tabulky.bat` (it needs Node.js); with `npx serve` or on the web the tables
+  are read-only, and **Download CSV** gives a table to copy into this folder by hand.
+- Files are always written as UTF-8 with BOM, `;` and a decimal comma. Before each save the previous version is
+  copied to `backup/` (`foods.csv.2026-12-12_22-27-28-299`; the last 10 per file are kept).
+- If a file was changed in Excel meanwhile, you are asked whether to overwrite it (*Přepsat*) or load it again
+  (*Načíst znovu*). If the file is open in Excel or LibreOffice, Windows does not let it be replaced: close it
+  there and save again.
 
 When a cell is invalid, the game skips its row. When a reference points to an unknown id, the game clears it,
 or skips the row when the reference is required. If `config.json` is missing or is not valid JSON, the game

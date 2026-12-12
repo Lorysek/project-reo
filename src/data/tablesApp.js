@@ -5,10 +5,11 @@
 //   deleted rows stay highlighted until saved. After every change the table is written to CSV text and read with the game's own
 //   loader (data/load.js readGameData, every file together): the cells it rejects are marked red with its message, the problem
 //   list and the computed columns follow at once, exactly as the game would see the data.
-// - Save (Chrome / Edge, File System Access API): writes every changed file into the data folder, chosen once per session
-//   (the game folder works too: its data/ subfolder is used). Always UTF-8 with BOM, ";" and a decimal comma (csv.js toCsv).
-//   A file changed on disk since it was loaded (e.g. in Excel) is only overwritten after a confirmation. Without the API:
-//   Download CSV gives the edited table in the same form, to copy into /data.
+// - Save: PUT /api/data/<file> to the local dev server (tools/devserver.js, started by spustit.bat / tabulky.bat), which keeps a
+//   backup, writes atomically, always UTF-8 with BOM (the text is ";" and decimal comma from csv.js toCsv), and refuses with 409
+//   when the file changed on disk since this page loaded it (Excel): then "Přepsat / Načíst znovu". After a save the file is
+//   fetched again and the table rebuilt from it. Editing is enabled only when GET /api/ping answers (not with npx serve or on a
+//   static host); Download CSV always works.
 // The JSON files are shown read-only.
 import { readGameData, DATA_FILES } from './load.js';
 import { TABLES, TABLE_ORDER } from './schema.js';
@@ -20,14 +21,21 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const stripBom = t => t.replace(/^﻿/, '');
 
 /* ---------- the files ---------- */
-const texts = {}, failed = {};
+const texts = {}, failed = {}, fileMod = {};   // fileMod: the file's modification time (ms) for the version this page holds
+// X-File-Mtime from tools/devserver.js (exact), else Last-Modified (whole seconds), else null
+const mtimeOf = r => { const x = Number(r.headers.get('X-File-Mtime')); if (Number.isFinite(x) && x > 0) return x; const lm = Date.parse(r.headers.get('Last-Modified') || ''); return Number.isFinite(lm) ? lm : null; };
 await Promise.all(DATA_FILES.map(async f => {
   try {
     const r = await fetch(new URL(f, BASE), { cache: 'no-cache' });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     texts[f] = new TextDecoder('utf-8').decode(await r.arrayBuffer());
+    fileMod[f] = mtimeOf(r);
   } catch (e) { failed[f] = e.message; }
 }));
+// editing needs the local dev server (tools/devserver.js); with npx serve or a static host the tables are read-only
+const API = new URL('api/', location.href);
+let canEdit = false;
+try { const r = await fetch(new URL('ping', API), { cache: 'no-store' }); canEdit = r.ok && (await r.json()).server === 'devserver'; } catch { }
 // the game's own modules for the computed columns (the same formulas as in play); they fail only when config.json is broken
 let G = null;
 try {
@@ -170,7 +178,7 @@ function csvView(key) {
     for (const k of calc) { let v = null; try { v = o ? k.f(o) : null; } catch { } cells[k.name] = Number.isFinite(v) || typeof v === 'string' ? v : null; }
     return { cells, line: ln, bad: ln && bad.get(ln), r };
   });
-  return { columns: [...cols, ...calc.map(k => ({ ...k, calc: true }))], rows, editable: true };
+  return { columns: [...cols, ...calc.map(k => ({ ...k, calc: true }))], rows, editable: canEdit, csv: true };
 }
 const VIEWS = [
   ...TABLE_ORDER.map(k => ({ key: k, title: TABLES[k].title, file: TABLES[k].file, desc: TABLES[k].desc, build: () => csvView(k) })),
@@ -196,8 +204,7 @@ const show = v => v == null || v === '' ? '' : typeof v === 'number' ? nf.format
 const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const state = { view: VIEWS[0].key, sort: null, dir: 1, filter: '', onlyBad: false, withCalc: false };
 const tabs = $('#tabs'), panel = $('#panel');
-const canSave = 'showDirectoryPicker' in window;
-let current = null, dir = null, editing = null;
+let current = null, editing = null, saving = false;
 
 function drawProblems() {
   const P = $('#problems'), nErr = problems.filter(p => p.level === 'error').length, nWarn = problems.length - nErr;
@@ -212,10 +219,11 @@ function drawTabs() {
 }
 function drawBar() {
   const keys = dirtyKeys(), b = $('#save');
-  b.disabled = !keys.length || !canSave;
+  b.hidden = !canEdit; b.disabled = !keys.length || saving;
   b.textContent = keys.length ? `Save ${keys.length === 1 ? TABLES[keys[0]].file : `${keys.length} files`}` : 'Saved';
-  b.title = canSave ? (keys.length ? `Writes ${keys.map(k => TABLES[k].file).join(', ')} into the data folder` : 'No unsaved changes') : 'Saving needs Chrome or Edge (File System Access API); use Download CSV and copy the file into /data';
-  $('#folder').textContent = !canSave ? 'This browser cannot save files: use Download CSV and copy it into /data.' : dir ? `Data folder: ${dir.name}` : 'The data folder is chosen on the first save.';
+  b.title = keys.length ? `Writes ${keys.map(k => TABLES[k].file).join(', ')} into data/ (the previous version goes to data/backup/)` : 'No unsaved changes';
+  $('#folder').textContent = canEdit ? 'Saving into data/ through the local server (previous versions in data/backup/).' : 'Úpravy fungují jen při spuštění přes spustit.bat / tabulky.bat. Download CSV funguje vždy.';
+  $('#folder').classList.toggle('off', !canEdit);
 }
 function refresh(full = true) {   // after an edit: validate everything again, redraw what depends on it
   revalidate(); drawProblems(); drawTabs(); drawBar();
@@ -231,13 +239,13 @@ function render() {
   const ed = current.editable;
   panel.innerHTML = `<div class="head"><h2>${esc(V.title)}</h2><code>data/${V.file}</code><span class="desc">${esc(V.desc)}</span></div>
     <div class="tools"><input type="search" placeholder="Filter…" value="${esc(state.filter)}">
-      ${ed ? `<label><input type="checkbox" data-o="onlyBad" ${state.onlyBad ? 'checked' : ''}> only rows with problems</label>` : ''}
+      ${current.csv ? `<label><input type="checkbox" data-o="onlyBad" ${state.onlyBad ? 'checked' : ''}> only rows with problems</label>` : ''}
       ${ed ? '<button data-act="add" title="A new empty row at the end">+ Add row</button><button data-act="discard" title="Back to the file as last loaded or saved">Discard changes</button>' : ''}
       <button data-act="csv">Download CSV</button>
       ${current.columns.some(c => c.calc) ? `<label><input type="checkbox" data-o="withCalc" ${state.withCalc ? 'checked' : ''}> with computed columns</label>` : ''}
       <span class="count"></span></div>
     ${current.missing ? '<p>The file could not be loaded.</p>' : '<div class="scroll"><table><thead></thead><tbody></tbody></table></div>'}
-    <div class="legend">${ed ? 'Click a cell to edit it (Enter / Tab: next, Esc: cancel). <span class="sw changed"></span> changed <span class="sw new"></span> new row <span class="sw del"></span> deleted (saved without it) <span class="sw badc"></span> rejected by the game (hover). Hover a column name for its meaning; columns marked ƒ are computed.' : 'Read-only: edit this file in a text editor.'}</div>`;
+    <div class="legend">${ed ? 'Click a cell to edit it (Enter / Tab: next, Esc: cancel). <span class="sw changed"></span> changed <span class="sw new"></span> new row <span class="sw del"></span> deleted (saved without it) <span class="sw badc"></span> rejected by the game (hover). Hover a column name for its meaning; columns marked ƒ are computed.' : current.csv ? 'Úpravy fungují jen při spuštění přes spustit.bat / tabulky.bat (lokální server, který umí ukládat). Download CSV funguje vždy.' : 'Read-only: edit this file in a text editor.'}</div>`;
   const input = panel.querySelector('input[type=search]');
   input.addEventListener('input', () => { state.filter = input.value; drawBody(); });
   panel.querySelectorAll('input[data-o]').forEach(c => c.addEventListener('change', () => { state[c.dataset.o] = c.checked; drawBody(); }));
@@ -398,45 +406,88 @@ function discard() {
   editing = null; M[m.key] = buildModel(m.key, m.saved); refresh();
 }
 
-/* ---------- saving: File System Access API (Chrome / Edge), the folder chosen once per session ---------- */
-async function hasFile(d, name) { try { await d.getFileHandle(name); return true; } catch { return false; } }
-async function dataFolder() {
-  if (dir) return dir;
-  let d = await showDirectoryPicker({ id: 'diorama-data', mode: 'readwrite' });
-  if (!(await hasFile(d, 'config.json'))) {   // the game folder: use its data/
-    let sub = null; try { sub = await d.getDirectoryHandle('data'); } catch { }
-    if (sub && await hasFile(sub, 'config.json')) d = sub;
-    else { alert(`"${d.name}" is not the data folder (it has no config.json). Choose the game's data folder.`); return null; }
+/* ---------- saving: through the local dev server (tools/devserver.js) ---------- */
+// PUT /api/data/<file> { text, mtime, force }. The server compares `mtime` (the modification time of the version this page
+// holds: from the load, or from its last save / reload) with the file on disk and answers 409 when it differs, so a change made
+// outside the editor (Excel) asks "Přepsat / Načíst znovu". It keeps a backup (data/backup/), writes atomically and always
+// writes CSV as UTF-8 with BOM. After a save the file is fetched again and the table rebuilt from it.
+async function fetchFile(file) {
+  const r = await fetch(new URL(file, BASE), { cache: 'no-store' });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return { text: new TextDecoder('utf-8').decode(await r.arrayBuffer()), mtime: mtimeOf(r) };
+}
+async function takeFile(k) {   // the file as it is on disk now becomes the table (unsaved changes in it are dropped)
+  const file = TABLES[k].file, { text, mtime } = await fetchFile(file);
+  texts[file] = text; fileMod[file] = mtime; delete failed[file];
+  M[k] = buildModel(k, text);
+}
+async function putFile(file, text, force) {
+  let r;
+  try {
+    r = await fetch(new URL('data/' + encodeURIComponent(file), API), { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, mtime: fileMod[file] ?? null, force: !!force }) });
+  } catch (e) { return { ok: false, code: 'OFFLINE', error: e.message }; }
+  let j; try { j = await r.json(); } catch { j = { ok: false, error: `HTTP ${r.status} ${r.statusText}` }; }
+  return { status: r.status, ...j };
+}
+async function saveFile(k) {   // 'saved' | 'reloaded' | 'skipped' | 'stop'
+  const m = M[k], file = TABLES[k].file, text = modelText(m);
+  let res = await putFile(file, text, false);
+  if (res.status === 409) {
+    const choice = await ask('Soubor byl mezitím změněn', `<code>data/${esc(file)}</code> byl od načtení změněn mimo editor (v Excelu nebo jiném programu).<br>
+      <b>Přepsat</b> ho uloží tak, jak je v tabulce; <b>Načíst znovu</b> načte verzi z disku a neuložené změny v této tabulce zahodí.`,
+      [{ key: 'overwrite', label: 'Přepsat', primary: true }, { key: 'reload', label: 'Načíst znovu' }, { key: 'cancel', label: 'Zrušit' }]);
+    if (choice === 'cancel') return 'skipped';
+    if (choice === 'reload') {
+      try { await takeFile(k); return 'reloaded'; }
+      catch (e) { res = { ok: false, code: 'OFFLINE', error: e.message }; }
+    } else res = await putFile(file, text, true);
   }
-  if ((await d.queryPermission?.({ mode: 'readwrite' })) !== 'granted' && (await d.requestPermission?.({ mode: 'readwrite' })) !== 'granted') return null;
-  dir = d; drawBar(); return dir;
+  if (!res.ok) {
+    console.error(`tables: saving data/${file} failed`, res);
+    const err = res.error || 'unknown error', detail = `<br><small>${esc(res.code && !err.startsWith(res.code) ? `${res.code}: ${err}` : err)}</small>`;
+    const html = res.code === 'OFFLINE'
+      ? `Server pro ukládání neodpovídá (zavřené okno spustit.bat / tabulky.bat?). Spusť ho znovu a ulož; tabulka zůstává neuložená.${detail}`
+      : ['EBUSY', 'EPERM'].includes(res.code)
+        ? `<code>data/${esc(file)}</code>: Soubor je otevřený v jiném programu (Excel, LibreOffice), zavři ho a ulož znovu.${detail}`
+        : `<code>data/${esc(file)}</code> se nepodařilo uložit; tabulka zůstává neuložená.${detail}`;
+    const choice = await ask('Soubor nelze uložit', html, [{ key: 'ok', label: 'OK', primary: true }, { key: 'csv', label: 'Stáhnout CSV' }]);
+    if (choice === 'csv') saveAs(file, text);
+    return res.code === 'OFFLINE' ? 'stop' : 'skipped';
+  }
+  try { await takeFile(k); }   // read back: the table shows exactly the file on disk
+  catch (e) { console.warn('tables: reading back failed', e); texts[file] = text; fileMod[file] = res.mtime; M[k] = buildModel(k, text); }
+  return 'saved';
 }
 async function save() {
   commitEdit();
-  const keys = dirtyKeys(); if (!keys.length || !canSave) return;
+  const keys = dirtyKeys(); if (!keys.length || !canEdit || saving) return;
   const errs = keys.flatMap(k => problemsOf(TABLES[k].file).filter(p => p.level === 'error'));
   if (errs.length && !confirm(`${errs.length} error${errs.length > 1 ? 's' : ''} in ${keys.map(k => TABLES[k].file).join(', ')} (the game skips or clears those cells).\nSave anyway?`)) return;
-  let d; try { d = await dataFolder(); } catch (e) { if (e.name !== 'AbortError') alert(`Could not open the folder: ${e.message}`); return; }
-  if (!d) return;
-  const done = [];
-  for (const k of keys) {
-    const m = M[k], file = TABLES[k].file;
-    try {
-      const fh = await d.getFileHandle(file, { create: true });
-      const onDisk = stripBom(await (await fh.getFile()).text());
-      if (onDisk.replace(/\r\n/g, '\n') !== m.saved.replace(/\r\n/g, '\n') && !confirm(`data/${file} was changed on disk since this page loaded it (in Excel or another editor?).\nOverwrite it with the table shown here?`)) continue;
-      const text = modelText(m), w = await fh.createWritable();
-      await w.write(new Blob([text], { type: 'text/csv;charset=utf-8' })); await w.close();
-      m.saved = stripBom(text); texts[file] = text;
-      m.rows = m.rows.filter(r => !r.del); for (const r of m.rows) r.orig = [...r.cells];
-      done.push(file);
-    } catch (e) { alert(`Saving data/${file} failed: ${e.message}`); }
-  }
-  refresh();
-  if (done.length) status(`Saved ${done.join(', ')} into ${d.name} (UTF-8 with BOM, ";" and decimal comma). Reload the game to use them.`);
+  saving = true; drawBar();
+  try {
+    const done = [], reloaded = [];
+    for (const k of keys) {
+      const r = await saveFile(k);
+      if (r === 'saved') done.push(TABLES[k].file); else if (r === 'reloaded') reloaded.push(TABLES[k].file); else if (r === 'stop') break;
+    }
+    if (done.length || reloaded.length) status([done.length && `Saved ${done.join(', ')} into data/ (UTF-8 with BOM, ";" and decimal comma; the previous version in data/backup/). Reload the game to use them.`,
+      reloaded.length && `Reloaded from disk: ${reloaded.join(', ')}.`].filter(Boolean).join(' '));
+  } finally { saving = false; editing = null; refresh(); }
+}
+// a small modal with buttons; resolves with the key of the button (or what its run() returned), 'cancel' on Esc
+function ask(title, html, buttons) {
+  return new Promise(resolve => {
+    const d = document.createElement('dialog'); d.className = 'ask win';
+    d.innerHTML = `<h2>${esc(title)}</h2><p>${html}</p><div class="btns">${buttons.map((b, i) => `<button data-i="${i}" class="${b.primary ? 'primary' : ''}">${esc(b.label)}</button>`).join('')}</div>`;
+    const finish = v => { d.close(); d.remove(); resolve(v); };
+    d.addEventListener('cancel', e => { e.preventDefault(); finish('cancel'); });
+    d.querySelector('.btns').addEventListener('click', async e => { const b = buttons[e.target.closest('button')?.dataset.i]; if (!b) return; finish(b.run ? await b.run() : b.key); });
+    document.body.appendChild(d); d.showModal(); d.querySelector('button.primary, button')?.focus();
+  });
 }
 let statusT = 0;
-function status(msg) { const s = $('#status'); s.textContent = msg; s.hidden = false; clearTimeout(statusT); statusT = setTimeout(() => { s.hidden = true; }, 6000); }
+function status(msg, ms = 6000) { const s = $('#status'); s.textContent = msg; s.hidden = false; clearTimeout(statusT); statusT = setTimeout(() => { s.hidden = true; }, ms); }
 $('#save').addEventListener('click', save);
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } });
 addEventListener('beforeunload', e => { if (dirtyKeys().length) { e.preventDefault(); e.returnValue = ''; } });
@@ -452,6 +503,9 @@ function download() {
     const cols = current.columns.filter(c => !c.calc || state.withCalc), rows = current.rows.filter(r => !r.r?.del);
     text = toCsv(cols.map(c => c.name), rows.map(r => cols.map(c => c.data && m ? cellOut(m.cols[c.i], r.cells[c.name]) : r.cells[c.name])));
   }
+  saveAs(name, text);
+}
+function saveAs(name, text) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
