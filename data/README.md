@@ -8,6 +8,21 @@ All game balance lives in this folder. The game loads every file at startup and 
 - in the **Data tables** page. Open it from the Esc menu (`tables.html`). It shows every file as a sortable,
   filterable table with computed columns, and can download each table as CSV.
 
+## Editing in the Data tables page
+
+The CSV tables can be edited directly in `tables.html` (the JSON files only shown):
+
+- Click a cell to edit it. Columns with fixed values (weapon class, slot, behaviour, gender, yes / no, items,
+  weapons, armour of a slot, loot tables, food categories) give a list; numbers and ids turn red while invalid.
+  Enter moves down, Tab right, Esc cancels.
+- **+ Add row**, ⧉ duplicates a row (with a new id), ✕ deletes it (↺ restores it until you save).
+- Changed cells stay yellow, new rows green, deleted rows struck through until saved. Problems are checked
+  with the game's own rules after every change.
+- **Save** (or Ctrl + S) writes the changed files back here, in Chrome or Edge. The first save asks for this
+  folder (the game folder works too). Files are always written as UTF-8 with BOM, `;` and a decimal comma.
+  If a file was changed in Excel meanwhile, you are asked before it is overwritten.
+- In other browsers, use **Download CSV** and copy the file into this folder.
+
 When a cell is invalid, the game skips its row. When a reference points to an unknown id, the game clears it,
 or skips the row when the reference is required. If `config.json` is missing or is not valid JSON, the game
 does not start and shows the error on the loading screen.

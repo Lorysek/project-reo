@@ -13,7 +13,8 @@ countryside (9th-10th century).
   (see DESIGN.md §2.1 for the module map, §19 for state / entities / saves).
 - Game data lives in `/data` (DESIGN.md §28, data/README.md): CSV tables for Excel
   (weapons, armor, enemies, foods, items, loot, merchants) and JSON (config.json rules,
-  quests, dialogues, spawners, settlements, npcs). `tables.html` shows them as tables.
+  quests, dialogues, spawners, settlements, npcs). `tables.html` shows them as tables
+  and edits the CSV files (saves them back into /data in Chrome / Edge).
 - Everything is generated in code: no image files, no textures from disk,
   no external models.
 - Run locally with `npx serve` and open the printed localhost URL. Opening

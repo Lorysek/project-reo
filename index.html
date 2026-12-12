@@ -380,5 +380,11 @@
 } }
 </script>
 <script type="module" src="src/main.js"></script>
+<script>
+  // opened by a double-click (file://): browsers do not run ES modules from disk, so say how to start the page
+  if (location.protocol === 'file:') document.querySelector('#loading').innerHTML =
+    '<div style="text-align: center; line-height: 1.7">This page has to be opened through a local server, not by a double-click.<br>' +
+    'In the game folder run <code>npx serve</code> and open the printed address (e.g. http://localhost:3000/' + location.pathname.split('/').pop() + ').</div>';
+</script>
 </body>
 </html>
