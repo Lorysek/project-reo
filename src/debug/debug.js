@@ -2,10 +2,12 @@
 // hero position, entity count; walk-grid overlay; the hero's current path; H renders at half resolution (bottleneck test).
 // Shift + right mouse teleports the hero while it is on (handled in input/input.js through `debug.enabled`).
 // Problems found in the data files (/data, data/load.js) are listed in a second panel (#debugdata, top centre) with the file, row
-// and column, errors in red, warnings in amber.
+// and column, errors in red, warnings in amber. The last render events (debug/eventLog.js: canvas resizes, resolution steps,
+// shader compiles, shadow maps, overlays, P = "FLASH SEEN") are listed at the bottom of the panel.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { dataProblems } from '../data/gameData.js';
+import { eventLog, formatEvent } from './eventLog.js';
 import { WL } from '../world/constants.js';
 import { GN, GC, blocked, cellCenter, cellOf } from '../nav/grid.js';
 import { groundY } from '../nav/ground.js';
@@ -95,6 +97,9 @@ export function createDebug({ scene, renderer, entities }, { profiler, resolutio
       `Entities ${entities.count}  (${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')})`,
       'Grid: red blocked · green free',
       'Shift + right mouse: teleport  ·  G: one of every item  ·  H: half resolution  ·  K: shield clearance check  ·  R: reveal the whole map',
+      '',
+      `Render events (last ${CONFIG.debug.logLines} of ${eventLog().length}, all in the console) · P: mark "FLASH SEEN"`,
+      ...eventLog().slice(-CONFIG.debug.logLines).map(formatEvent),
     ].join('\n');
   }
 

@@ -60,6 +60,7 @@ import { createMinimap } from './ui/minimap.js';
 import { createFullMap } from './ui/fullMap.js';
 import { setupMenu } from './ui/menu.js';
 import { createDebug } from './debug/debug.js';
+import { logEvent, instrumentRenderer, createGpuWatch, watchOverlays, frameStart, beforeRender, afterRender, frameEnd } from './debug/eventLog.js';
 import { createProfiler, pBegin, pEnd, tagSystem } from './debug/profiler.js';
 import { createCameraRig, updateCamera } from './camera/camera.js';
 import { createDynamicResolution } from './camera/resolution.js';
@@ -72,11 +73,13 @@ import { setupHotkeys } from './input/keys.js';
 const tick = () => new Promise(r => setTimeout(r, 0));   // yield to the browser so the loading text can paint
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+instrumentRenderer(renderer, 'main', true);   // render event log (debug/eventLog.js, F3)
 renderer.setPixelRatio(Math.min(devicePixelRatio, CONFIG.maxPixelRatio));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;   // r187 removed PCFSoftShadowMap; PCF + shadow.radius gives the soft edge
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(CONFIG.colors.page, 1);   // dark neutral; the scene background (the sky backdrop, camera.js) covers it every frame
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 
@@ -111,7 +114,7 @@ const notify = createMessages(), skillGain = createSkillLog(), placeName = creat
 // items: the pack and equipment (items/inventory.js); a thrown-away item lands in a bag just behind the hero
 const dropToGround = inst => { const a = player.rot + Math.PI; dropIntoBag(scene, entities, player.x + Math.sin(a) * .5, player.z + Math.cos(a) * .5, [inst]); };
 const inventory = createInventory({ entities, notify, dropToGround });
-const itemArt = createItemRenderer();   // item icons (rendered once now); its renderer then draws the hero portrait
+logEvent('icons', `rendering ${Object.keys(ITEMS).length} item icons (own renderer)`); const itemArt = createItemRenderer(); logEvent('icons', 'icons done'); instrumentRenderer(itemArt.renderer, 'portrait');   // item icons (rendered once now); its renderer then draws the hero portrait
 const portraitModel = createPortraitModel(createHeroTextures()), portrait = createPortraitView(itemArt, portraitModel);   // high-detail hero: character window + creation
 const charWin = createCharWindow({ player, inventory, icons: itemArt.icons, preview: portrait, onToggle: open => { if (open) closeWindows(charWin); updateAiPause(); } });   // enemy AI pauses while it is open (the Postava button opens it too)
 const fullMap = createFullMap(mapRenderer, { player, entities, onToggle: () => updateAiPause() });   // M: the full map (the AI pauses too)
@@ -125,7 +128,7 @@ const healthHud = createHealthHud({ player, icons: itemArt.icons });   // bottom
 const minimap = createMinimap(mapRenderer, { player, entities, onClick: () => toggleMap() });
 function updateAiPause() { entities.aiPaused = charWin.isOpen || fullMap.isOpen || tradeWin.isOpen || dialogueWin.isOpen || journal.isOpen; }
 let creation = null;   // the character creation dialog (below); nothing is saved while it is open
-const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creation?.isOpen, beforeSave: () => syncExploration(0, true), onStateApplied: () => { loadExploration(); revealAround(player.x, player.z); spawners.sync(); entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = pendingTalk = null; tradeWin.close(); dialogueWin.close(); journal.close(); healthHud.reset(); deathScreen.reset(); inventory.events.emit('changed'); } });
+const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creation?.isOpen, beforeSave: () => syncExploration(0, true), onStateApplied: () => { resolution.hold(); loadExploration(); revealAround(player.x, player.z); spawners.sync(); entities.syncMeshes(); snapCamera(); resetSkillMessages(); pendingLoot = pendingTalk = null; tradeWin.close(); dialogueWin.close(); journal.close(); healthHud.reset(); deathScreen.reset(); inventory.events.emit('changed'); } });
 const profiler = createProfiler(renderer, scene);   // debug mode: CPU / GPU time per system (measures only)
 const resolution = createDynamicResolution(renderer, profiler);   // ~85% resolution only while frames run over budget
 creation = createCreation({ view: portrait, onStart: hero => saves.newGame(hero) });   // new game: choose sex, name and looks first
@@ -163,12 +166,14 @@ const toggleChar = () => { if (!menu.isOpen && !creation.isOpen) { closeWindows(
 function toggleMap() { if (!menu.isOpen && !creation.isOpen) { closeWindows(fullMap); fullMap.toggle(); } }
 function toggleJournal() { if (!menu.isOpen && !creation.isOpen) { closeWindows(journal); journal.toggle(); } }
 document.getElementById('questbtn').addEventListener('click', e => { toggleJournal(); e.currentTarget.blur(); });
+const markFlash = () => { logEvent('mark', 'FLASH SEEN', true); notify('FLASH SEEN – written to the render event log (F3, console)'); };
 const debugReveal = () => { if (debug.enabled) { revealAll(); notify('Debug: the whole map revealed'); } };
 setupHotkeys({ F5: () => { if (!creation.isOpen) saves.save(); }, F9: () => { if (!creation.isOpen) saves.load(); }, F3: () => debug.toggle(),
   Escape: () => { if (creation.isOpen) { if (creation.cancellable) creation.close(); } else if (fullMap.isOpen) fullMap.close(); else if (dialogueWin.isOpen) dialogueWin.close(); else if (journal.isOpen) journal.close(); else if (tradeWin.isOpen) tradeWin.close(); else if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
   c: toggleChar, C: toggleChar, i: toggleChar, I: toggleChar, m: toggleMap, M: toggleMap, q: toggleJournal, Q: toggleJournal,
   g: () => { if (debug.enabled) giveAll(); }, G: () => { if (debug.enabled) giveAll(); },
   h: () => debug.toggleHalfRes(), H: () => debug.toggleHalfRes(),   // debug mode: half resolution (CPU / GPU test)
+  p: () => markFlash(), P: () => markFlash(),   // writes "FLASH SEEN" into the render event log (any time)
   k: () => { if (debug.enabled) clearanceCheck(); }, K: () => { if (debug.enabled) clearanceCheck(); },   // debug mode: shield clearance check
   r: debugReveal, R: debugReveal,   // debug mode: reveal the whole map
   ...Object.fromEntries(CONFIG.combat.quickEquipKeys.map((cls, i) => [String(i + 1), () => quickEquip(cls)])) });   // 1 / 2 / 3: equip a dagger / sword / axe from the pack
@@ -186,14 +191,19 @@ combatEvents.on('skill', skillGain);
 combatEvents.on('respawn', ({ entity }) => { if (entity === player) { entities.syncMeshes(); snapCamera(); } });   // woke up at the nearest settlement
 entities.syncMeshes(); snapCamera();
 loadExploration(); resetSkillMessages(); if (!saves.loadOnStart()) creation.open();   // no save: create the hero before the world shows
+// Compile every material's shader now, behind the loading screen, and render one frame (the shadow-map programs and the
+// shadow map itself), so no program compiles in the first frames of play (log: "programs").
+await step('Preparing the shaders…'); await renderer.compileAsync(scene, camera); renderer.render(scene, camera);
+watchOverlays({ hidden: ['creation', 'menu', 'deathfade', 'fullmap', 'trade', 'dialog', 'journal', 'windows'], opacity: ['placename', 'deathfade'], removed: ['loading'] });
 loading.remove();
+const gpuWatch = createGpuWatch(renderer, scene);
 Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
   game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, tradeWin, dialogueWin, journal, quests, healthHud, creation, portrait, portraitModel, profiler, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);
 const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
 renderer.setAnimationLoop(() => {
-  profiler.frameStart();   // debug mode only: per-system timing (pBegin / pEnd do nothing while it is off)
+  frameStart(); profiler.frameStart();   // debug mode only: per-system timing (pBegin / pEnd do nothing while it is off)
   timer.update(); const dt = Math.min(Math.max(timer.getDelta(), 0), .1), t = timer.getElapsed();
   waveTime.value = t;
   if (!paused()) { gameState.time += dt; updateFood(player, dt); pBegin('input'); updateInput(); pEnd(); pBegin('entities'); entities.update(dt, t); spawners.update(); pEnd(); placeName.update(player, dt); }
@@ -208,7 +218,7 @@ renderer.setAnimationLoop(() => {
   pEnd();
   pBegin('camera'); focus.set(player.x, player.y, player.z); updateCamera(rig, dt, focus); updateShadowCamera(sun, focus); pEnd();
   pBegin('combat'); fx.update(dt); pEnd();   // fx adds the shake after the camera is placed
-  profiler.renderBegin(); resolution.renderBegin(); renderer.render(scene, camera); resolution.renderEnd(); profiler.renderEnd();
+  beforeRender(); profiler.renderBegin(); resolution.renderBegin(); renderer.render(scene, camera); resolution.renderEnd(); profiler.renderEnd(); afterRender(); gpuWatch();
   pBegin('ui');
   charWin.update(dt, t); creation.update(dt, t); deathScreen.update(paused() ? 0 : dt);
   if (pendingLoot && (!pendingLoot.manager || !player.alive)) pendingLoot = null;
@@ -226,5 +236,5 @@ renderer.setAnimationLoop(() => {
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 1) { const r = renderer.info.render; perfEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${r.calls} draws · ${(r.triangles / 1000).toFixed(0)}k tris`; fpsAcc = 0; fpsN = 0; }
   resolution.update(dt);
-  pEnd(); profiler.frameEnd(dt);
+  pEnd(); profiler.frameEnd(dt); frameEnd();
 });

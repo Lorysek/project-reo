@@ -6,10 +6,22 @@ import { C, HALF } from '../world/constants.js';
 
 export const ISO_DIR = new THREE.Vector3(1, 1, 1).normalize();          // 45° around Y, 35.264° down
 
-export function createCameraRig(renderer, scene) {   // → { camera, target, zoomTarget }; also sets the fog and the resize / wheel handlers
+// The backdrop behind the diorama (seen past the edges of the world): the vertical sky gradient skyTop → skyBottom, drawn by
+// the renderer as the scene background, so the canvas is always opaque and the page behind it (a dark neutral) never shows.
+function buildBackdrop() {
+  const c = document.createElement('canvas'); c.width = 2; c.height = 256;
+  const g2 = c.getContext('2d'), grad = g2.createLinearGradient(0, 0, 0, c.height);
+  grad.addColorStop(0, C.skyTop.getStyle()); grad.addColorStop(1, C.skyBottom.getStyle());   // sRGB strings, interpolated as in CSS
+  g2.fillStyle = grad; g2.fillRect(0, 0, c.width, c.height);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createCameraRig(renderer, scene) {   // → { camera, target, zoomTarget }; also sets the fog, the backdrop and the resize / wheel handlers
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.5, 1000);
   const rig = { camera, target: new THREE.Vector3(), zoomTarget: CONFIG.view.zoom };
   camera.zoom = CONFIG.view.zoom;
+  scene.background = buildBackdrop();
   scene.fog = new THREE.Fog(C.skyBottom, CONFIG.view.distance + CONFIG.fog.near, CONFIG.view.distance + CONFIG.fog.far);
   const onResize = () => { const a = innerWidth / innerHeight, h = CONFIG.view.height;
     Object.assign(camera, { left: -h * a / 2, right: h * a / 2, top: h / 2, bottom: -h / 2 }); camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); };

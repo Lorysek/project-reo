@@ -33,7 +33,7 @@ const CODE = {
     canopyLight: '#7CC242', canopyDark: '#4E8F2A', conifer: '#3F7D3A',
     sandLight: '#D9B98A', sandMid: '#C49A6C', sandDark: '#A87E55',
     path: '#9C7A54', wood: '#6B4A2F', woodLight: '#8A6440', thatch: '#C9A65A', rock: '#9AA3B0',
-    water: '#7FE3D0', skyTop: '#5BB4F0', skyBottom: '#CDE6F5',
+    water: '#7FE3D0', skyTop: '#5BB4F0', skyBottom: '#CDE6F5', page: '#1D1F1C',   // page = behind the canvas, never seen in play
     daub: '#E4D5B0', straw: '#DCC06E', metal: '#BAC1C9', tunic: '#A8442E', pants: '#5A4A3A', wraps: '#CDB88E',
     skin: '#E8B58E', hair: '#6A4428', shield: '#8E5A32', shieldPaint: '#B8402A', cloud: '#FFFFFF', bird: '#33404A',
     flameOuter: '#FF7F24', flameInner: '#FFD45A', fireLight: '#FF9A48', sun: '#FFE4BC', hemiGround: '#7A9A4A', silhouette: '#5A9AFF',
@@ -241,14 +241,16 @@ const CODE = {
   // dynamic resolution (camera/resolution.js): drop to `scale` of the pixel ratio after `downAfter` s averaging over `budgetMs`
   // × `over`; go back up when the GPU time predicts full resolution fits in `budgetMs` × `under` for `upAfter` s (`pixelShare` =
   // measured share of GPU time that scales with the pixel count; `upAfter` doubles, up to `upMax`, when it has to drop again
-  // soon after; without a GPU timer: retry full resolution after `probeAfter` s, doubling up to `probeMax` s after each failed try)
-  resolution: { budgetMs: 1000 / 60, over: 1.08, under: .8, scale: .85, downAfter: 1.5, upAfter: 4, upMax: 60, pixelShare: .6, probeAfter: 15, probeMax: 120 },
+  // soon after; without a GPU timer: retry full resolution after `probeAfter` s, doubling up to `probeMax` s after each failed try);
+  // `cooldown`: at least this many s between two steps; `startHold`: no steps for this many s after the game starts or a save loads
+  resolution: { budgetMs: 1000 / 60, over: 1.08, under: .8, scale: .85, downAfter: 1.5, upAfter: 4, upMax: 60, pixelShare: .6, probeAfter: 15, probeMax: 120, cooldown: 2, startHold: 5 },
   // save / load: localStorage key, autosave period (s), on-screen message time (s), export file name prefix
   save: { storageKey: 'bohemian-diorama.save', autosaveInterval: 60, messageTime: 2.2, exportName: 'bohemian-diorama-save' },
   // debug mode (F3): walk-grid overlay colours and opacity, hero path line colour, panel refresh (s)
   debug: { minShieldGap: .1,   // K in debug mode: the shield clearance check passes when nothing comes closer to the shield than this
            knuckleGap: [.02, .05],   // … and when the portrait's left fist keeps this clearance (min, max) to the inside of the boss
            blockedColor: '#E0463A', freeColor: '#5BD16A', overlayOpacity: .32, overlayLift: .07, pathColor: '#FFE14D', refresh: .25,
+           logLines: 14,   // render events listed in the panel (debug/eventLog.js)
            halfResScale: .5 },   // H in debug mode: render at this fraction of the resolution (CPU / GPU bottleneck test)
   light: { elevationDeg: 45, azimuthDeg: 200, sunIntensity: 2.3, hemiIntensity: 1.9, shadowSize: 36, shadowMapSize: 2048 },
   fog: { near: 0, far: 130 },   // measured beyond the camera follow distance
