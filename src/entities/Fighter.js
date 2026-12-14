@@ -65,7 +65,7 @@ export class Fighter extends Entity {
     return true;
   }
 
-  onBlock(b) {   // the shield took it: no damage, raise the shield; a shorter hold on both
+  onBlock(b) {   // the shield (or a parry) took it: raise the shield; a shorter hold on both (damage that went through comes as onHit)
     this.blockT = CONFIG.combat.blockTime; this.sinceHurt = 0;
     this.parts.anim.block(); this.parts.anim.hitStop(CONFIG.animation.hitStop.block); b?.source?.parts?.anim.hitStop(CONFIG.animation.hitStop.block);
   }

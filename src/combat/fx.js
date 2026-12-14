@@ -1,12 +1,13 @@
 // Combat feedback (visual only, it never changes the simulation): target ring, whoosh arcs (the weapon trail), floating
-// damage numbers, the shield-block thunk, the target's health bar, and trauma-based camera shake. A missed swing shows no
+// damage numbers, the shield-block thunk (a heavy crack with an orange ring when a blow breaks through the block, a metallic
+// ring for a parry without a shield; a pierced-armour hit has its own number colour and sound), the target's health bar, and trauma-based camera shake. A missed swing shows no
 // text: only its trail. There is no swing-timer indicator: the raised weapon (hero/model.js) is the only cue.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { clamp } from '../utils/math.js';
 import { combatEvents } from '../utils/events.js';
 import { spawnSplinters } from '../hero/effects.js';
-import { playThunk } from '../audio/sfx.js';
+import { playClang, playCrunch, playPierce, playThunk } from '../audio/sfx.js';
 
 const FX = () => CONFIG.combat.fx;
 
@@ -42,12 +43,17 @@ export function createCombatFx({ scene, camera, entities }, layer = document.get
     m.renderOrder = 6; m.visible = false; m.frustumCulled = false; scene.add(m); return { m, t: 0 };
   });
   let ti = 0; const _sp = new THREE.Vector3();
-  function thunk(target, attacker) {
-    (target.parts?.gear.shield || target.mesh).getWorldPosition(_sp);
+  // kind: 'shield' (a wooden thunk), 'through' (the blow broke through: a crack, more splinters), 'parry' (no shield: a clang)
+  function thunk(target, attacker, kind = 'shield') {
+    if (kind === 'parry') { target.mesh.getWorldPosition(_sp); _sp.y += 1.25; }
+    else (target.parts?.gear.shield || target.mesh).getWorldPosition(_sp);
     const k = thunks[ti = (ti + 1) % thunks.length]; k.m.position.copy(_sp); k.t = .24; k.m.visible = true;
-    const d = Math.hypot(target.x - attacker.x, target.z - attacker.z) || 1;
-    spawnSplinters(_sp.x, _sp.y, _sp.z, (target.x - attacker.x) / d, (target.z - attacker.z) / d);
-    playThunk(target === entities.player || attacker === entities.player ? 1 : .5);
+    k.m.material.color.set(kind === 'through' ? F.throughColor : kind === 'parry' ? F.parryColor : F.thunkColor); k.big = kind === 'through' ? 1.5 : 1;
+    const d = Math.hypot(target.x - attacker.x, target.z - attacker.z) || 1, dx = (target.x - attacker.x) / d, dz = (target.z - attacker.z) / d;
+    if (kind !== 'parry') spawnSplinters(_sp.x, _sp.y, _sp.z, dx, dz);
+    if (kind === 'through') spawnSplinters(_sp.x, _sp.y, _sp.z, dx * 1.6, dz * 1.6);
+    const g = target === entities.player || attacker === entities.player ? 1 : .5;
+    (kind === 'through' ? playCrunch : kind === 'parry' ? playClang : playThunk)(g);
   }
 
   /* ---------- floating numbers (DOM) ---------- */
@@ -69,14 +75,16 @@ export function createCombatFx({ scene, camera, entities }, layer = document.get
 
   /* ---------- events ---------- */
   combatEvents.on('swing', ({ attacker, angle }) => { if (angle !== null) whoosh(attacker, angle, F.missTrail); });   // every strike leaves a faint trail; a miss shows nothing more
-  combatEvents.on('block', ({ attacker, target }) => {
-    thunk(target, attacker);
-    if (attacker === entities.player || target === entities.player) trauma = clamp(trauma + .12, 0, 1);
+  combatEvents.on('block', ({ attacker, target, parry, damage }) => {
+    thunk(target, attacker, damage > 0 ? 'through' : parry ? 'parry' : 'shield');
+    if (attacker === entities.player || target === entities.player) trauma = clamp(trauma + .12 + (damage > 0 ? F.throughShake : 0), 0, 1);
   });
-  combatEvents.on('hit', ({ attacker, target, damage, weapon }) => {
-    const p = entities.player;
-    number(target, String(damage), target === p ? 'hurt' : 'dmg');
-    if ((attacker === p || target === p) && weapon.shake) trauma = clamp(trauma + weapon.shake, 0, 1);
+  // a blow through a block: an orange number; armour pierced (armorPen against worn armour): a steel-blue one and its sound
+  combatEvents.on('hit', ({ attacker, target, damage, weapon, blocked, pierced }) => {
+    const p = entities.player, mine = attacker === p || target === p;
+    number(target, String(damage), (target === p ? 'hurt' : 'dmg') + (blocked ? ' thru' : pierced ? ' pen' : ''));
+    if (pierced && !blocked) playPierce(mine ? .8 : .4);
+    if (mine && weapon.shake) trauma = clamp(trauma + weapon.shake, 0, 1);
   });
 
   const project = (x, y, z) => { _p.set(x, y, z).project(camera); return [(_p.x + 1) / 2 * innerWidth, (1 - _p.y) / 2 * innerHeight, _p.z < 1]; };
@@ -88,7 +96,7 @@ export function createCombatFx({ scene, camera, entities }, layer = document.get
     ring.visible = !!t;
     if (t) { ring.position.set(t.x, t.y + .06, t.z); ring.scale.setScalar((t.radius + .45) / .72 * (1 + Math.sin(performance.now() / 180) * .04)); }
     // whooshes fade
-    for (const k of thunks) if (k.t > 0) { k.t -= dt; const a = 1 - Math.max(0, k.t) / .24; k.m.quaternion.copy(camera.quaternion); k.m.scale.setScalar(1 + a * 1.6); k.m.material.opacity = (1 - a) * .9; if (k.t <= 0) k.m.visible = false; }
+    for (const k of thunks) if (k.t > 0) { k.t -= dt; const a = 1 - Math.max(0, k.t) / .24; k.m.quaternion.copy(camera.quaternion); k.m.scale.setScalar((1 + a * 1.6) * (k.big || 1)); k.m.material.opacity = (1 - a) * .9; if (k.t <= 0) k.m.visible = false; }
     for (const w of whooshes) if (w.t > 0) { w.t -= dt; w.m.material.opacity = Math.max(0, w.t / .28) * w.peak; w.m.scale.multiplyScalar(1 + dt * .8); if (w.t <= 0) w.m.visible = false; }
     // numbers rise, pop and fade
     for (const n of pool) {

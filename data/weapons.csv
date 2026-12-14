@@ -1,5 +1,5 @@
-﻿id;name;weaponClass;damageMin;damageMax;swingTime;reach;weight;price;knockback;shake;model;note
-sax;Sax;dagger;3;6;1,2;1,4;0,8;15;0,2;0;dagger;
-sword;Meč;sword;6;11;1,8;1,8;1,5;40;0,35;0,15;sword;
-axe;Sekera;axe;10;18;2,6;2;1,8;25;0,6;0,45;axe;
-bearded_axe;Bradatice;axe;13;22;3;2,1;2,5;45;0,75;0,55;beardedAxe;
+﻿id;name;weaponClass;damageMin;damageMax;swingTime;reach;weight;price;knockback;shake;model;heldMoveMult;holdLimit;recovery;armorPen;blockedDamage;parryBonus;note
+sax;Sax;dagger;4;7;1,2;1,4;0,8;15;0,2;0;dagger;1;0;0,1;0;0;0;
+sword;Meč;sword;7;11;1,8;2;1,5;40;0,35;0,15;sword;1;0;0,2;0;0;0,08;
+axe;Sekera;axe;9;14;2,6;1,6;1,8;25;0,6;0,45;axe;0,85;2;0,45;0,3;0,35;0;
+bearded_axe;Bradatice;axe;12;18;3;1,7;2,5;45;0,75;0,55;beardedAxe;0,8;1,5;0,6;0,4;0,5;0;

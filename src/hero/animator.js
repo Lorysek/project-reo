@@ -7,18 +7,21 @@
 // planted foot never slides, also when slowed by a load, wading or a slope. The hit reaction and the shield block are
 // additive one-shots on top. A short hit-stop freezes the animation (never the game logic) on impacts. After the mixer, the
 // upper body turns toward the aim (and twists with the wind-up and the chop) and CCDIKSolver puts the feet on the terrain.
+// Heavy weapons add three procedural layers on top: the strain of a swing held near its holdLimit (the weapon arm trembles),
+// the lowering at the limit (the weapon sinks slowly, the chest bows), and the follow-through of the recovery after a strike
+// (the upper body follows the chop forward and the arm's settle is slowed to fill the recovery).
 import * as THREE from 'three';
 import { CCDIKSolver } from 'three/addons/animation/CCDIKSolver.js';
 import { CONFIG } from '../config.js';
 import { angDiff, clamp, lerp } from '../utils/math.js';
-import { chargeProgress, inRechargeRange, inStance, isReady } from '../combat/swing.js';
+import { chargeProgress, getWeapon, holdStrain, inRechargeRange, inStance, isReady } from '../combat/swing.js';
 import { groundY } from '../nav/ground.js';
 import { BONE } from './rig.js';
 import { getClips, strikeTwist } from './clips.js';
 
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const TAU = Math.PI * 2;
-const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _yAxis = new THREE.Vector3(0, 1, 0);
+const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _yAxis = new THREE.Vector3(0, 1, 0), _xAxis = new THREE.Vector3(1, 0, 0), _e = new THREE.Euler();
 
 export function createAnimator(rig) {
   const clips = getClips(), mixer = new THREE.AnimationMixer(rig.root), AN = CONFIG.animation;
@@ -41,7 +44,7 @@ export function createAnimator(rig) {
     links: [{ index: BONE['shin' + s], limitation: new THREE.Vector3(1, 0, 0), rotationMin: new THREE.Vector3(.02, 0, 0), rotationMax: new THREE.Vector3(2.6, 0, 0) },
             { index: BONE['thigh' + s], rotationMin: new THREE.Vector3(-2, -.8, -.8), rotationMax: new THREE.Vector3(1.2, .8, .8) }] });
   const solver = new CCDIKSolver(rig.body, [leg('R'), leg('L')]);
-  const B = rig.bones, POST = ['spine', 'chest', 'thighR', 'shinR', 'footR', 'thighL', 'shinL', 'footL'];   // bones edited after the mixer
+  const B = rig.bones, POST = ['spine', 'chest', 'armR', 'thighR', 'shinR', 'footR', 'thighL', 'shinL', 'footL'];   // bones edited after the mixer
   const anim = { mixer, layers, solver, stop: 0, strikeT: 99, lastSince: 99, footQ: { R: new THREE.Quaternion(), L: new THREE.Quaternion() }, ankle: { R: new THREE.Vector3(), L: new THREE.Vector3() },
     clean: { hipsPos: B.hips.position.clone(), ...Object.fromEntries(POST.map(n => [n, B[n].quaternion.clone()])) } };
 
@@ -64,10 +67,13 @@ export function createAnimator(rig) {
     const stance = alive && inStance(c);
     e.guard = snap ? (stance ? 1 : 0) : lerp(e.guard || 0, stance ? 1 : 0, 1 - Math.exp(-da * 6));
     const G = e.guard, ch = isReady(c) ? 1 : chargeProgress(c), rw = stance && inRechargeRange(e) ? ch * ch * (3 - 2 * ch) : 0;
-    e.raise = lerp(e.raise || 0, rw, 1 - Math.exp(-da * CB.raiseSharpness));
+    const W = getWeapon(c.weapon), lowering = alive && c.lowered < AN.lower.time;   // the weapon sinks slowly at its holdLimit
+    const rt = lowering ? rw * (1 - AN.lower.depth * Math.sin(Math.PI * c.lowered / AN.lower.time)) : rw;   // the lowering dips below the kept charge
+    e.raise = lerp(e.raise || 0, rt, 1 - Math.exp(-da * (lowering ? AN.lower.sharpness : CB.raiseSharpness)));
     // the strike: its own clock (so the hit-stop can hold it), restarted with every swing
     if (c.sinceSwing < anim.lastSince && c.phase === 'strike') anim.strikeT = 0;
-    anim.lastSince = c.sinceSwing; anim.strikeT += da;
+    anim.lastSince = c.sinceSwing;   // past the chop the settle is slowed to fill a long recovery (a heavy follow-through)
+    anim.strikeT += anim.strikeT > CB.strikeTime ? da * CB.followTime / Math.max(CB.followTime, W.recovery || 0) : da;
     const strikeDur = clips.durations.strike, sk = alive && anim.strikeT < strikeDur ? 1 : 0;
     const d = alive ? 0 : 1, live = 1 - d, idle = 1 - m, walk = m * (1 - r), run = m * r;
     // target weights per layer
@@ -95,6 +101,16 @@ export function createAnimator(rig) {
     if (e.aimYaw || tw) {
       B.spine.quaternion.premultiply(_q.setFromAxisAngle(_yAxis, e.aimYaw * AN.twist.aimSpine));
       B.chest.quaternion.premultiply(_q.setFromAxisAngle(_yAxis, e.aimYaw * (1 - AN.twist.aimSpine) + tw));
+    }
+    // heavy weapons: strain near the holdLimit, the bow of the lowering, the follow-through of the recovery
+    if (alive && G > .01) {
+      const S = AN.strain, k = live * G * sstep(1 - S.from, 1, holdStrain(c)) * e.raise, amp = S.shake * k;
+      const lw = lowering ? Math.sin(Math.PI * c.lowered / AN.lower.time) * AN.lower.bow : 0;
+      const R = AN.recovery, u = W.recovery ? 1 - c.recover / W.recovery : 1;
+      const fol = c.recover > 0 ? R.lean * Math.min(1, W.recovery / R.full) * sstep(0, .2, u) * (1 - sstep(.5, 1, u)) : 0;
+      if (amp) B.armR.quaternion.multiply(_q.setFromEuler(_e.set(amp * Math.sin(t * S.freq), 0, amp * .6 * Math.sin(t * S.freq * 1.31 + 1))));
+      const pitch = G * (lw + fol) - S.lean * k + amp * .25 * Math.sin(t * S.freq * .87);
+      if (pitch) { B.spine.quaternion.multiply(_q.setFromAxisAngle(_xAxis, pitch * .6)); B.chest.quaternion.multiply(_q.setFromAxisAngle(_xAxis, pitch * .4)); }
     }
     if (alive && !e.vanish) placeFeet(e);
   };

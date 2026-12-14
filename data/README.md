@@ -68,6 +68,12 @@ After editing a file, reload the game (or `tables.html`).
 | knockback | units the target is pushed back (default 0) |
 | shake | camera shake 0–1 when the hero is involved (default 0) |
 | model | generated 3D model / icon: `dagger`, `sword`, `axe`, `beardedAxe` (`src/items/models.js`) |
+| heldMoveMult | movement speed × this while a charged swing is held in the fight stance (default 1 = no slowdown; 0.85 = 15 % slower). Heavy weapons cost speed while you carry the hit around |
+| holdLimit | seconds a charged swing can be held (default 0 = unlimited). Then the weapon is lowered and the charge drops to config.json `combat.holdDropCharge` (60 %), so it must recharge the rest |
+| recovery | seconds after a strike with movement × config.json `combat.recoverySlow` (0.7 = −30 %) and no blocking (default 0) |
+| armorPen | share of the target's AR ignored, 0–1 or "30 %" (default 0) |
+| blockedDamage | share of the damage that still goes through when the hit is blocked (shield or parry), 0–1 (default 0). Armour reduces it as usual |
+| parryBonus | block chance added while wielding this weapon, 0–1 (default 0); it works also without a shield. The whole block chance is capped at config.json `combat.maxBlock` |
 
 ### armor.csv: armour pieces and shields
 
@@ -118,7 +124,7 @@ order and repeating, so the 4 bandits of the camp wear 4 different sets of gear.
 | column | meaning |
 |---|---|
 | id | unique variant id |
-| kind | the group (e.g. `bandit`) |
+| kind | the group (e.g. `bandit`). The kind `armored` (Obrněný bandita: mail, helmet, shield) is a test enemy for `tools/simulate.js` and the tables viewer; no spawn point uses it |
 | name | Czech name |
 | health | max health |
 | weapon | weapons.csv id (empty = fists, config.json `combat.unarmed`) |
@@ -161,7 +167,9 @@ entry, and decimals use a point. Keys starting with `_` are comments.
 - **config.json**: general rules. Keys:
   - `player`: base max health, regeneration, starting equipment, coins and pack items.
   - `hero.speed`: the hero's walking speed.
-  - `combat`: hit chance, skill damage bonus, hit locations, armorK, fists, recharge range and so on.
+  - `combat`: hit chance, skill damage bonus, hit locations, armorK, fists, recharge range and so on;
+    `holdDropCharge` (charge left after a weapon's holdLimit, 0.6), `recoverySlow` (movement × this during a weapon's
+    recovery, 0.7), `maxBlock` (cap of the block chance, shield + parry, 0.9).
   - `enemy`: shared AI values.
   - `skills`: rates and names.
   - `inventory`: pack size, carry capacity and load factors.

@@ -42,6 +42,9 @@
     "freeSwingArc": 1.15,
     "knockbackTime": 0.15,
     "separation": 0.75,
+    "holdDropCharge": 0.6,
+    "recoverySlow": 0.7,
+    "maxBlock": 0.9,
     "unarmed": {
       "id": null,
       "name": "Pěsti",

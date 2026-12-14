@@ -634,16 +634,32 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
 Inspired by the swing timer of classic isometric online RPGs: **fighting never stops the hero**. Each weapon's timer recharges also while walking, but with a target only while it is within 2× reach. A full timer is a **held swing**: it stays ready at any distance (the weapon is shown raised only within 2× reach), and the moment the target is within reach the strike happens instantly. The player can run in, strike on arrival and run away again ("hit and run"). Code: `combat/swing.js` (rules, shared by the hero and the enemies), `combat/defense.js` (block, hit location, armour), `combat/skills.js` (§22), `combat/fx.js` (feedback), `entities/Fighter.js` (health, knockback, flash, death), `hero/model.js` (animation). All numbers come from the item data, `CONFIG.combat` and `CONFIG.enemyTypes`, so new weapons and enemy types need no code.
 
 ### 20.1 Weapons (items, `data/weapons.csv`)
-| Weapon | Class | Swing time | Reach | Damage | Knockback | Shake | Weight |
-|---|---|---|---|---|---|---|---|
-| Sax | dagger | 1.2 s | 1.4 | 3–6 | 0.2 | none | 0.8 kg |
-| Meč | sword | 1.8 s | 1.8 | 6–11 | 0.35 | 0.15 | 1.5 kg |
-| Sekera | axe | 2.6 s | 2.0 | 10–18 | 0.6 | 0.45 | 1.8 kg |
-| Bradatice | axe | 3.0 s | 2.1 | 13–22 | 0.75 | 0.55 | 2.5 kg |
-| (bare hands) | — | 1.0 s | 1.1 | 1–3 | 0.1 | none | — |
+| Weapon | Class | Swing time | Reach | Damage | Knockback | Shake | Weight | Held move | Hold limit | Recovery | Armour pen. | Through block | Parry |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Sax | dagger | 1.2 s | 1.4 | 4–7 | 0.2 | none | 0.8 kg | × 1 | — | 0.1 s | — | — | — |
+| Meč | sword | 1.8 s | 2.0 | 7–11 | 0.35 | 0.15 | 1.5 kg | × 1 | — | 0.2 s | — | — | +8% |
+| Sekera | axe | 2.6 s | 1.6 | 9–14 | 0.6 | 0.45 | 1.8 kg | × 0.85 | 2.0 s | 0.45 s | 30% | 35% | — |
+| Bradatice | axe | 3.0 s | 1.7 | 12–18 | 0.75 | 0.55 | 2.5 kg | × 0.8 | 1.5 s | 0.6 s | 40% | 50% | — |
+| (bare hands) | — | 1.0 s | 1.1 | 1–3 | 0.1 | none | — | × 1 | — | — | — | — | — |
+
+**Niches (the rebalance of 2026-12):** every weapon has about the same damage per second on paper, but the held swing favoured
+heavy weapons: their long recharge happens while running and the big hit lands at once on contact. Heavy weapons now pay for
+their burst, and each weapon has a niche (measured in §29):
+- **Meč**: the longest reach, a parry (+8% block, also without a shield), a short recovery. Best in hit-and-run against
+  bandits and toe to toe against two of them.
+- **Sekera, Bradatice**: armour piercing (the target's AR × (1 − armorPen)) and damage through a block (blockedDamage). They are
+  best against armoured, shield-carrying enemies. The costs: a shorter reach, a slower step while the charged swing is held
+  (heldMoveMult), a hold limit, and a recovery after every strike (slower movement, no blocking).
+- **Sax**: the fastest swing and almost no recovery, but the shortest reach. It is the weakest in the simulated fights; it
+  stays a cheap starter weapon.
 
 The wind-up is no longer a weapon stat: it is the whole recharge (§20.2). Weapons have no accuracy stat: the hit chance depends only on the skill (§20.2).
 
+- **New columns** (data/weapons.csv, defaults = the old behaviour): `heldMoveMult` (movement × this while a charged swing is
+  held in the fight stance), `holdLimit` (s a charged swing can be held, 0 = unlimited), `recovery` (s after each strike),
+  `armorPen` (share of the target's AR ignored), `blockedDamage` (share of the damage that goes through a block), `parryBonus`
+  (block chance added while wielding it, also without a shield). Rules in data/config.json `combat`: `holdDropCharge` 0.6,
+  `recoverySlow` 0.7, `maxBlock` 0.9.
 - **Reach** is measured from the attacker's centre to the target's **edge** (its body radius: hero 0.35, bandit 0.4, dummy 0.45).
 - `model` picks the mesh (`dagger`, `sword`, `axe`, `beardedAxe`). The weapon in hand is `equipment.weapon`; with none the fighter fights with bare hands (`combat.unarmed`, no skill). Changing the weapon keeps the current recharge, capped at the new swing time. **Keys 1 / 2 / 3** equip the first dagger / sword / axe-class weapon from the pack.
 
@@ -652,12 +668,14 @@ The wind-up is no longer a weapon stat: it is the whole recharge (§20.2). Weapo
 2. **Wind-up = recharge:** while the timer recharges, the fighter gradually raises the weapon (upper body only, the legs keep running), eased over the recharge progress. When the timer is full the weapon is held raised: the **held swing**. It stays ready at any distance. **The raise is shown only within the recharge range** (2× reach, or with no target): farther away the weapon stays lowered in the guard (§11.2) even when charged. Coming into range, the visible raise catches up smoothly with the charge (`combat.raiseSharpness` 9), so a fully charged weapon rises quickly and strikes on contact. Hero and enemies alike. The raised weapon is the only cue of the timer; there is no ring or bar.
 3. **Strike:** with a held swing ready, the first frame the target is within reach the strike happens **instantly**. The hit is decided at that moment (steps 4–6), the timer resets, and then the short strike animation (`strikeTime` 0.17 s) and follow-through (0.3 s) play. Leaving reach during the animation changes nothing. **A miss comes only from the hit roll, never from distance.**
 4. **Hit roll:** the **hit chance** = 90% (`combat.baseHit`) at skill 0 for **every weapon class**, rising linearly with that class's skill to **100% at skill 50** (`combat.fullHitSkill`) and staying 100% above: min(1, 0.9 + 0.1 × skill / 50). Bare hands use skill 0 (90%). The target has no defense modifier: **block and armour are the only defences** (steps 5–6). Enemies use the same formula with their own skills (bandit 20 → 94%).
-5. **Block:** if the hit roll succeeded and the target has a **shield** equipped, it rolls the block chance (§20.9). A blocked hit deals **0 damage**: the target raises its shield, a wooden thunk and splinters show, and nothing else happens.
-6. **Hit:** damage is rolled in the weapon's range × the enemy type's `damageScale` (bandits 0.6) × the **skill multiplier** 1 + skill / 200 (up to +50%). A **hit location** is rolled (chest 50%, legs 30%, head 20%); head hits × 1.25; then the armour of **that location only** reduces it by AR / (AR + 10), rounded, at least 1 (§21.2). `target.onHit({ source, damage, dirX, dirZ, weapon, knockback, location })` goes through the entity system (health, flash, knockback, death). A landed hit by the hero trains the hero's weapon skill (§22).
+5. **Block:** if the hit roll succeeded, the target rolls its block chance (shield and/or the parry of its weapon, §20.9). A blocked hit deals **blockedDamage × the damage** (0 for most weapons): the target raises its shield and a wooden thunk and splinters show. When some damage goes through (the axes), it is rolled as in step 6 from the reduced raw damage, with half the knockback, and the block shows as a crack (§20.5).
+6. **Hit:** damage is rolled in the weapon's range × the enemy type's `damageScale` (bandits 0.6) × the **skill multiplier** 1 + skill / 200 (up to +50%). A **hit location** is rolled (chest 50%, legs 30%, head 20%); head hits × 1.25; then the armour of **that location only**, less the weapon's `armorPen` share (AR × (1 − armorPen)), reduces it by AR / (AR + 10), rounded, at least 1 (§21.2). `target.onHit({ source, damage, dirX, dirZ, weapon, knockback, location, blocked })` goes through the entity system (health, flash, knockback, death). A landed hit by the hero trains the hero's weapon skill (§22).
 
 - **Free swing:** a left click on the ground with no target uses the same timer: if a swing is ready, it strikes toward the cursor at once (also while walking) and hits every living hittable entity of another team in reach and within ±1.15 rad of that direction (the dummies included); with nobody there it is a swing at the air (`miss` reason `air`), which still resets the timer. If no swing is ready the click is **ignored**.
 - **Fight stance:** while the fighter has a target or swung within the last `combat.stanceTime` (3 s), it takes the **guard** (§11.2, blended in smoothly) and the weapon rises with the recharge (within range, step 2); otherwise (walking around in peace) the arms hang relaxed and the weapon stays lowered even when ready, and a free swing from a lowered weapon snaps up into the strike.
-- **Movement while fighting:** during the strike, walking speed is multiplied by 0.85 (measured about 0.85–0.9 with the speed smoothing); movement never stops. Standing still with a target, the hero turns to face it.
+- **Movement while fighting** (`moveFactor`, the strongest slowdown counts): during the strike × 0.85 (`combat.moveSlow`); during the weapon's **recovery** after a strike × 0.7 (`combat.recoverySlow`); while a **charged swing is held** in the fight stance × the weapon's `heldMoveMult` (axes 0.85 / 0.8). Movement never stops. Standing still with a target, the hero turns to face it.
+- **Recovery:** for `recovery` s after each strike the fighter is slowed (above) and **cannot block** (block chance 0, the shield and the parry alike).
+- **Hold limit:** a charged swing held in the fight stance (ready, with a target or a recent swing) for the weapon's `holdLimit` s is **lowered**: the charge drops to `combat.holdDropCharge` (60%) and the rest recharges by the normal rules (so only within the recharge range), the `lower` event fires and the lowering animation plays (§20.4). Out of the stance the held time resets. 0 = no limit (Sax, Meč).
 - **Hit, block, location, damage and AI randomness** use `Math.random`, never the seeded world stream.
 
 ### 20.3 Targeting and controls
@@ -673,6 +691,10 @@ The wind-up is no longer a weapon stat: it is the whole recharge (§20.2). Weapo
 - The **arm** layers blend into the **guard** in a fight stance; the right arm plays the **wind-up** (scrubbed by the raise, which follows the recharge within range and is held when ready) and the **strike** clip (its own clock, restarted with every swing, so the hit-stop can hold it) with the chest twist (§11.2).
 - **Shield raise** on the left arm after a block, **hit reaction** on the upper body: additive clips (§11.2).
 - **Death:** all four layers cross-fade fast into the death clip.
+- **Heavy weapons** (`CONFIG.animation.strain`, `lower`, `recovery`; procedural, after the mixer, so `armR` is among the bones restored every frame):
+  - **Strain:** over the last 45% of a weapon's hold limit the raised weapon arm trembles (up to 0.055 rad, ~41 rad/s) and the chest arches back a little.
+  - **Lowering:** at the limit the raise dips to 40% of the kept charge and comes back up slowly (0.7 s), while the chest bows forward (0.2 rad).
+  - **Follow-through:** during the recovery the upper body follows the chop forward (up to 0.3 rad for a recovery of 0.6 s or more, less for shorter ones), and the arm's settle after the strike is slowed to fill the recovery (followTime / recovery).
 
 ### 20.5 Feedback (`combat/fx.js`, visual only)
 - **Target ring:** a red-orange ring (`#E8533A`) under the selected target, sized to its body and gently pulsing. A small **health bar** floats above it.
@@ -680,6 +702,9 @@ The wind-up is no longer a weapon stat: it is the whole recharge (§20.2). Weapo
 - **Weapon trail:** a faint white slash band in front of the attacker at every strike (`combat.fx.missTrail` 0.3 opacity). **A missed swing shows no text at all**: only the normal swing animation and this trail.
 - **Damage numbers:** DOM labels that pop (quick overshoot), rise 1.1 units and fade over 0.9 s: cream for damage dealt, red for damage taken. Hits only.
 - **Shield thunk** on a block: a small wooden-coloured ring (`#E8C898`) pops at the shield, facing the camera (0.24 s), 10 small **splinters** (`#B08050`) fly off it, a synthesized wooden **thunk** sound plays (`audio/sfx.js`: a falling triangle tone plus a low-passed noise burst, quieter when the hero is not involved; it starts after the first click, as browsers require; `CONFIG.audio.volume` 0 mutes it), and a light camera shake when the hero is involved.
+- **Through a block** (an axe's blockedDamage): the ring at the shield is **orange** (`combat.fx.throughColor`) and 1.5× larger, twice the splinters fly, a heavy **crack** sound plays (`playCrunch`: a sharp high-passed noise crack, a low noise thud and a deep falling tone), the camera shakes more (+0.22, `throughShake`), and the damage number is **orange and larger** (`.fxnum.thru`).
+- **Parry** (blocked without a shield): a pale steel ring at chest height, no splinters, and a short metallic **clang** (`playClang`).
+- **Armour pierced** (a hit whose armorPen lowered worn armour): the number is **steel blue with a ◆** (`.fxnum.pen`; red when the hero is hit) and a short rattle-and-thud sound plays (`playPierce`).
 - **Hit flash** (0.18 s warm emissive on the whole body) and **knockback** (the weapon's knockback distance over 0.15 s, only onto walkable cells, sliding along walls).
 - **Screen shake** for heavy weapons when the hero deals or takes the hit: trauma (+ the weapon's `shake`) → offset = trauma² × 0.45 units along the camera's screen axes, summed sines at unrelated rates, decaying 1.6 per second. Only the camera moves, never bodies, so aim and collision are untouched. `combat.fx.shakeStrength` 0 turns it off.
 - Enemies have a red x-ray silhouette (`#E0563A`) so they stay visible behind trees; it is hidden on the dead.
@@ -699,6 +724,7 @@ Enemies follow exactly the same swing rules (own weapon, recharge only within 2�
 | `attack` | Stays in reach: steps in (walk speed × 1.4) when the gap exceeds 75% of its reach, otherwise faces the hero. | `chase` when the gap exceeds reach + 1.2; `patrol` if the hero dies. |
 | `dead` | Lies still; the body sinks and is removed 120 s after death. | — |
 
+- **Armored test enemy** (kind `armored`, row `armored_bandit` Obrněný bandita): the bandit's stats with Meč, Špangenhelm, Kroužková košile, Kožené chrániče and Kulatý štít (AR 6 / 12 / 4, block 23% with the sword's parry). No spawn point uses the kind: it is the armoured opponent of the combat simulation (§29) and of the tables viewer's "vs armored" columns.
 - **Bandit** (kind `bandit`, the test kind; every row of `enemies.csv` has the same stats): health 45, damage × 0.6, fixed skills dagger 20 / sword 20 / axe 20 / blocking 20 (hit chance 94%), walk 2.2, run **4.4** (the hero walks 5.5, so the hero can always disengage), sight 9, lose 16, **respawn time 60 s**. Hood and cape (unless a head piece is worn), brown tunic.
 - **Variants** (one row each in `enemies.csv`; member i of a spawn point uses the i-th row of its kind, `i % 4`): `bandit_axe` Sekera, Prošívanice, Ovinky · `bandit_sax` Sax, Kožená čepice, Kožená zbroj, Ovinky · `bandit_sword` Meč, Kožená čepice, Prošívanice, Kožené chrániče, Kulatý štít (block chance 15%) · `bandit_bearded` Bradatice, Špangenhelm, Kroužková košile, Ovinky.
 - **Loot:** on death **each worn armour piece, shield and weapon has only a 10% chance** (`loot.equipmentChance`) to go into the bag, otherwise it is destroyed; plus its loot table `bandit` (`data/loot.csv`): 2–15 zlaťáků always and Chléb with 35% chance (§21.3).
@@ -708,10 +734,10 @@ Enemies follow exactly the same swing rules (own weapon, recharge only within 2�
 - **Paused AI:** while the character window, the full map or the trade window is open, enemies stand still (no AI, no swing timer, no regeneration).
 
 ### 20.8 Events (`utils/events.js`)
-`combatEvents` announces `swing`, `hit` (with `location`, `armor`), `miss` (reason `miss` from the hit roll / `air` for a free swing with nobody in the arc; no feedback beyond the trail), `block`, `death`, `respawn` and `skill` (§22). The effects and `main.js` (messages, the kill counter `gameState.stats.kills`, loot drops, the skill log) listen; the rules never call the UI directly.
+`combatEvents` announces `swing`, `hit` (with `location`, `armor` (after armorPen), `worn`, `pierced`, `blocked`), `block` (with `parry` and the `damage` that went through, 0 = stopped), `lower` (a swing lowered at its holdLimit), `miss` (reason `miss` from the hit roll / `air` for a free swing with nobody in the arc; no feedback beyond the trail), `death`, `respawn` and `skill` (§22). The effects and `main.js` (messages, the kill counter `gameState.stats.kills`, loot drops, the skill log) listen; the rules never call the UI directly.
 
 ### 20.9 Blocking (`combat/defense.js`)
-With a shield equipped, a hit that landed is blocked with **blockChance = shield.baseBlock + Blocking / 100 × shield.skillBonus**. Kulatý štít: 10% + 25% × Blocking / 100 (10% at skill 0, 35% at 100). The hero's Blocking is the hero's skill (§22); enemies use their type's fixed value. A shield has no AR.
+A hit that landed is blocked with **blockChance = shield.baseBlock + Blocking / 100 × shield.skillBonus** (with a shield) **+ the wielded weapon's parryBonus** (also without a shield), at most `combat.maxBlock` (90%). Kulatý štít: 10% + 25% × Blocking / 100 (10% at skill 0, 35% at 100); Meč adds 8%. During the fighter's own **recovery** after a strike the chance is 0. The hero's Blocking is the hero's skill (§22); enemies use their type's fixed value. A shield has no AR. A blocked hit still deals the attacker's weapon's `blockedDamage` share (§20.2 step 5). The character window shows the chance without the recovery, and the weapon's traits (průraz, přes blok, kryt).
 
 ---
 
@@ -975,9 +1001,9 @@ Every column named `note` is ignored (designer comments); unknown columns give a
   - **Errors** show the server's real error message (and code): `EBUSY` / `EPERM` (Windows refuses to replace a file another program holds open) as *"Soubor je otevřený v jiném programu (Excel, LibreOffice), zavři ho a ulož znovu"*; no answer as *"Server pro ukládání neodpovídá (zavřené okno spustit.bat / tabulky.bat?)"*; anything else as is. Each error dialog offers **Stáhnout CSV** (the table as it would be saved); the table stays unsaved.
   - The File System Access API was dropped: on a Windows machine its writes kept failing with Chrome's generic *"InvalidStateError: An operation that depends on state cached in an interface object…"*.
 - **Computed columns** (marked ƒ; expected values over the damage range, hit locations, armour and rounding):
-  - weapons: average damage; damage per second at skill 0, 50 and 100 (average × skill bonus × hit chance / swing time, no armour); landed hits (skill 0) to kill each enemy row with its armour.
+  - weapons: average damage; damage per second at skill 0, 50 and 100 (average × skill bonus × hit chance / swing time, no armour); landed hits (skill 0) to kill each enemy row with its armour (less armorPen); **dmg vs armored** (expected damage of a swing that passes the hit roll against the `armored` enemy: its armour less armorPen, its block chance (shield + parry), a blocked swing dealing blockedDamage) and **DPS vs armored** (× hit chance / swing time).
   - armour: damage reduction % (AR / (AR + armorK)); shields: block chance at Blocking 0 / 50 / 100.
-  - enemies: damage per second against the hero with the starting gear (hit chance × (1 − the hero's block chance) × damage after armour / swing time), damage per landed hit, landed hits the hero survives at base health (⌈50 / damage⌉ − 1), time to kill the hero, its armour by location.
+  - enemies: damage per second against the hero with the starting gear (hit chance × ((1 − the hero's block chance) × damage after armour + block chance × the damage of the weapon's blockedDamage share) / swing time; block = shield + the hero weapon's parry), damage per landed hit, landed hits the hero survives at base health (⌈50 / damage⌉ − 1), time to kill the hero, its armour by location.
   - foods: cost (the lowest merchant price, else its own price), HP per zlaťák, HP-minutes per zlaťák, minutes.
 
 ### 28.5 Local dev server (`tools/devserver.js`, `spustit.bat`, `tabulky.bat`)
@@ -986,3 +1012,31 @@ Every column named `note` is ignored (designer comments); unknown columns give a
 - `GET /api/ping` → `{ ok: true, server: 'devserver' }`.
 - `PUT /api/data/<file>` (body `{ text, mtime?, force? }`): only a bare file name with `.csv` / `.json` that **already exists directly in `/data`** (whitelist; no paths, no `..`); JSON must parse. When `mtime` differs from the file on disk and `force` is not set: 409 `{ ok: false, error: 'changed', mtime }`. Otherwise the current file is copied to **`data/backup/<file>.<local time>`** (e.g. `foods.csv.2026-12-12_22-27-28-299`; the last **10** per file are kept), the new text is written to a temp file in `/data` and **renamed over the original** (atomic replace); CSV always gets the UTF-8 BOM. Answer `{ ok: true, file, mtime, size, backup }`, or `{ ok: false, error: <the real error message>, code }` (e.g. `EPERM` while Excel holds the file); a failed write leaves no temp file. `data/backup/` is ignored by git.
 - **`spustit.bat`** (opens the game) and **`tabulky.bat`** (opens `tables.html`): if something already listens on port 3000 they only open the browser; otherwise they check that Node.js is installed, start `node tools\devserver.js 3000` in their window and open the browser as soon as the port listens. Closing that window stops the server.
+
+## 29. Combat simulation (`tools/simulate.js`)
+
+`node tools/simulate.js [--runs 1000] [--skill 20] [--blocking 20] [--seed 1] [--sets before,after,proposal] [--detail] [--trace] [--json] [--proposal '<json>']`
+runs fights on the game's own combat code (`combat/swing.js`, `defense.js`, `skills.js`, the items) with the data from `/data`, in Node
+without a browser: a `fetch` shim reads the data files from disk, `Math.random` is replaced by a seeded generator, and every weapon
+set gets the same rolls.
+- **Fighters:** the hero (50 HP, the starting armour and shield of config.json, skill and Blocking 20 by default) with every weapon of
+  weapons.csv against **one bandit** (the four rows of kind `bandit` in turn), **two bandits** (pairs of them) and the **armored**
+  enemy (§20.7). The enemies follow Enemy.js (chase at runSpeed, attack at walkSpeed × 1.4, back to chase beyond reach + 1.2).
+- **Tactics:** **stand** (the hero walks up and stays in reach) and **hit&run** (in only with a charged swing, after a reaction delay of
+  0.2–1.5 s, then back to just outside the enemies' reach but within his own recharge range). The fighters act in a random order
+  every step (no tie won by list order). Simplified: flat open ground, no regeneration, no skill training, instant knockback; a draw
+  after 90 s.
+- **Sets:** `after` = weapons.csv as it is; `before` = the values before the rebalance (swing / reach 1.2 / 1.4, 1.8 / 1.7, 2.4 / 1.9,
+  3.2 / 2.2, the new columns neutral); `proposal` = values only simulated, never written to the data. Reported per scenario and
+  weapon: win rate, mean fight length, mean health left (0 when lost), share of the enemies' health taken; `--trace` adds hits
+  taken / landed, blows through a block and lowered swings. The best weapon per scenario is ranked by win rate + ½ health left +
+  ¼ dealt, and the targets are checked: the sword best toe to toe against bandits and in hit-and-run against bandits, an axe
+  best against the armored enemy (both tactics), no weapon best everywhere.
+- **Results (2000 fights per cell, 2026-12-14):** before the rebalance the axes won hit-and-run (Bradatice 93% health left against a bandit, Meč 61%) and
+  the armored fights in hit-and-run. With the new values: hit-and-run against bandits → Meč (92% / 79% health left against one /
+  two bandits, Sekera 73% / 51%, Bradatice 85% / 68%); against the armored enemy → Bradatice (stand: 98% wins, 43% health left,
+  Meč 63% / 14%; hit&run 61% left, Meč 60%); toe to toe against bandits → Bradatice (99% / 52% left, Meč 95% / 41%), so that target
+  is **not met**. Toe to toe against a single bandit all weapons lie within a few points of each other; two bandits at once beat the
+  hero toe to toe with any weapon (Meč deals the most there only in the proposal). The proposal (Meč swing 1.5 s, parry 12%; Bradatice swing 3.4 s, recovery 0.8 s) meets all
+  four targets, but against a single bandit only by a statistical tie (it fails with some seeds), and the faster sword also
+  strengthens the enemies that carry one (the armored enemy, `bandit_sword`). Not applied: the current values were kept (2026-12-14).

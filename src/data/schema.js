@@ -41,6 +41,12 @@ export const TABLES = {
     { name: 'knockback', type: 'num', def: 0, min: 0, desc: 'units the target is pushed back by a hit' },
     { name: 'shake', type: 'num', def: 0, min: 0, max: 1, desc: 'camera shake (trauma) when the hero is involved' },
     model,
+    { name: 'heldMoveMult', type: 'num', def: 1, min: .1, max: 1, desc: 'movement speed × this while a charged swing is held in the fight stance (1 = no slowdown)' },
+    { name: 'holdLimit', type: 'num', def: 0, min: 0, desc: 's a charged swing can be held (0 = unlimited); then the weapon is lowered and the charge drops (config.json combat.holdDropCharge)' },
+    { name: 'recovery', type: 'num', def: 0, min: 0, desc: 's after a strike with slower movement (config.json combat.recoverySlow) and no blocking' },
+    { name: 'armorPen', type: 'num', def: 0, min: 0, max: 1, percent: true, desc: 'share of the target’s AR ignored (0–1)' },
+    { name: 'blockedDamage', type: 'num', def: 0, min: 0, max: 1, percent: true, desc: 'share of the damage that still goes through a blocked hit (0–1)' },
+    { name: 'parryBonus', type: 'num', def: 0, min: 0, max: 1, percent: true, desc: 'block chance added while wielding it, also without a shield (0–1)' },
   ], check: (r, bad) => { if (r.damageMax < r.damageMin) bad('damageMax', 'is smaller than damageMin'); } },
 
   armor: { file: 'armor.csv', title: 'Armour & shields', desc: 'Armour pieces and shields.', columns: [
@@ -129,6 +135,7 @@ export const CONFIG_SHAPE = {
   hero: { speed: P },
   combat: { baseHit: '0..1', fullHitSkill: P, damagePerSkill: N, hitLocations: 'hitLocations', headDamage: P, armorK: P,
             rechargeRange: P, stanceTime: N, moveSlow: '0..1', freeSwingArc: P, knockbackTime: P, separation: N,
+            holdDropCharge: '0..1', recoverySlow: '0..1', maxBlock: '0..1',
             unarmed: { id: 'any', name: 'text', model: 'text', weaponClass: 'any', swingTime: P, reach: P, damage: 'range', knockback: N, shake: N } },
   enemy: { radius: P, idleTime: 'range', repathInterval: P },
   skills: { weaponRate: '0..1', blockingRate: '0..1', dummyCap: N, messageTime: N, names: { dagger: 'text', sword: 'text', axe: 'text', blocking: 'text' } },

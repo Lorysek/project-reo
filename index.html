@@ -20,6 +20,10 @@
   .fxnum { position: absolute; left: 0; top: 0; display: none; font-weight: 800; font-size: 17px; color: #FFF4C8; will-change: transform, opacity;
            text-shadow: 0 1px 0 #3A2616, 1px 0 0 #3A2616, -1px 0 0 #3A2616, 0 -1px 0 #3A2616, 0 2px 4px rgba(0, 0, 0, .35); }
   .fxnum.hurt { color: #FF8A70; }
+  .fxnum.thru { color: #FFA048; font-size: 21px; }   /* a blow through a block */
+  .fxnum.pen { color: #CFE3F2; }                      /* armour pierced */
+  .fxnum.hurt.pen, .fxnum.hurt.thru { color: #FF6A50; }
+  .fxnum.pen::before { content: '◆ '; font-size: 12px; vertical-align: 2px; }
   .fxbar { position: absolute; left: 0; top: 0; display: none; width: 46px; height: 6px; border-radius: 3px; background: rgba(30, 20, 14, .65); box-shadow: 0 0 0 1px rgba(255, 244, 200, .5); }
   .fxbar i { display: block; height: 100%; width: 100%; border-radius: 3px; background: #E8533A; }
   /* short messages (Game saved / Game loaded) */

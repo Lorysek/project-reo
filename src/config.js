@@ -165,7 +165,8 @@ const CODE = {
     maxTwist: 1.5, twistSharpness: 10,         // upper body turns up to ±1.5 rad toward the target
     flashTime: .18,                                         // hit-flash time (s)
     quickEquipKeys: ['dagger', 'sword', 'axe'],             // keys 1 / 2 / 3 equip the first weapon of that class from the pack
-    fx: { targetColor: '#E8533A', whooshColor: '#FFFFFF', thunkColor: '#E8C898',
+    fx: { targetColor: '#E8533A', whooshColor: '#FFFFFF', thunkColor: '#E8C898', throughColor: '#FF8A3A', parryColor: '#EEF2F6',   // block rings: shield, broken through, parried
+          throughShake: .22,                                // extra camera trauma when a blow breaks through a block
           ringOpacity: .85, numberTime: .9, numberRise: 1.1, missTrail: .3,
           shakeDecay: 1.6, shakeOffset: .45, shakeStrength: 1 },   // shake = trauma², decays per second; strength 0 turns it off
   },
@@ -187,6 +188,13 @@ const CODE = {
     fade: .07, fastFade: .025,                    // cross-fade time constants (s): ≈ 0.2 s to settle; strike and death snap in faster
     twist: { windup: .4, strike: .35, aimSpine: .5 },   // chest twist of the wind-up / chop (rad); share of the aim turn in the spine
     hitStop: { hit: .045, heavy: .05, block: .035 },    // animation-only hold on impact: hit + heavy × weapon shake, block (s)
+    // heavy weapons (data/weapons.csv holdLimit, recovery): the strain of a held swing (the arm trembles over the last
+    // `from` share of the holdLimit, up to `shake` rad, the chest arches back by `lean`), the lowering at the limit (the raise
+    // follows at `sharpness` for `time` s and dips by `depth` of itself, the chest bows by `bow`), the follow-through of the recovery (the upper body
+    // follows the chop forward by up to `lean` rad for a recovery of `full` s or more; the strike's settle is slowed to last it)
+    strain: { from: .45, shake: .055, freq: 41, lean: .07 },
+    lower: { time: .7, sharpness: 5, depth: .6, bow: .2 },
+    recovery: { lean: .3, full: .6 },
     ik: { maxStep: .35, iterations: 24 },          // foot IK: the largest ground height difference a foot follows, CCD iterations
   },
   // enemy looks (colour keys from `colors`), named by the `look` column of data/enemies.csv; every other enemy value

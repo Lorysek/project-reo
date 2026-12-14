@@ -96,18 +96,23 @@ function lookups() {
   const by = k => new Map(L.tables[k].map(o => [o.id, o]));
   return { W: by('weapons'), A: by('armor'), F: by('foods'), I: by('items') };
 }
-const weaponOf = (X, id) => { const w = X.W.get(id); return w ? { damage: [w.damageMin, w.damageMax], swingTime: w.swingTime } : G.CONFIG.combat.unarmed; };
+const weaponOf = (X, id) => { const w = X.W.get(id);
+  return w ? { damage: [w.damageMin, w.damageMax], swingTime: w.swingTime, armorPen: w.armorPen, blockedDamage: w.blockedDamage, parryBonus: w.parryBonus } : G.CONFIG.combat.unarmed; };
 const armorOf = (X, lo) => Object.fromEntries(['head', 'chest', 'legs'].map(s => { const a = X.A.get(lo?.[s]); return [s, a?.slot === s ? a.AR ?? 0 : 0]; }));
-const blockOf = (X, id, blocking) => { const s = X.A.get(id); return s?.slot === 'shield' ? s.baseBlock + blocking / 100 * s.skillBonus : 0; };
+// block chance as in combat/defense.js: shield (at the Blocking skill) + the wielded weapon's parryBonus, capped at combat.maxBlock
+const blockOf = (X, lo, blocking) => { const s = X.A.get(lo?.shield), w = X.W.get(lo?.weapon);
+  return Math.min(G.CONFIG.combat.maxBlock, (s?.slot === 'shield' ? s.baseBlock + blocking / 100 * s.skillBonus : 0) + (w?.parryBonus || 0)); };
 const loadoutOf = E => ({ weapon: E.weapon, head: E.head, chest: E.chest, legs: E.legs, shield: E.shield });
-function hitDamage(W, scale, skill, arBy) {   // expected damage of one landed hit: raw uniform in [min, max], hit location, armour, rounding
-  const { CONFIG: C, damageMultiplier, damageAfterArmor } = G; let s = 0;
+function hitDamage(W, scale, skill, arBy) {   // expected damage of one landed hit: raw uniform in [min, max], hit location, armour less armorPen, rounding
+  const { CONFIG: C, damageMultiplier, damageAfterArmor } = G; let s = 0; const keep = 1 - (W.armorPen || 0);
   for (let i = 0; i < SAMPLES; i++) {
     const raw = (W.damage[0] + (W.damage[1] - W.damage[0]) * i / (SAMPLES - 1)) * scale * damageMultiplier(skill);
-    for (const [loc, p] of C.combat.hitLocations) s += p * damageAfterArmor(raw, loc, arBy[loc] || 0);
+    for (const [loc, p] of C.combat.hitLocations) s += p * damageAfterArmor(raw, loc, (arBy[loc] || 0) * keep);
   }
   return s / SAMPLES;
 }
+// expected damage of one swing that passed the hit roll, against a block chance `block`: a blocked one still deals blockedDamage
+const swingDamage = (W, scale, skill, arBy, block) => (1 - block) * hitDamage(W, scale, skill, arBy) + (W.blockedDamage > 0 ? block * hitDamage(W, scale * W.blockedDamage, skill, arBy) : 0);
 const dps = (W, skill) => (W.damage[0] + W.damage[1]) / 2 * G.damageMultiplier(skill) * G.hitChanceAt(skill) / W.swingTime;
 const pct = v => Number.isFinite(v) ? Math.round(v * 1000) / 10 : null;
 const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
@@ -116,8 +121,9 @@ const nf = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 4, useGroupin
 function computed(key) {
   if (!G) return [];
   const C = G.CONFIG, X = lookups(), enemies = L.tables.enemies;
-  const heroAr = armorOf(X, C.player.equipment), heroBlock = blockOf(X, C.player.equipment.shield, 0), heroHp = C.player.maxHealth;
-  const vsHero = E => { const W = weaponOf(X, E.weapon); return { W, hit: hitDamage(W, E.damageScale, E.skill, heroAr) }; };
+  const heroAr = armorOf(X, C.player.equipment), heroBlock = blockOf(X, C.player.equipment, 0), heroHp = C.player.maxHealth;
+  const vsHero = E => { const W = weaponOf(X, E.weapon); return { W, hit: hitDamage(W, E.damageScale, E.skill, heroAr), swing: swingDamage(W, E.damageScale, E.skill, heroAr, heroBlock) }; };
+  const armored = enemies.find(E => E.kind === 'armored'), armoredAr = armored && armorOf(X, loadoutOf(armored)), armoredBlock = armored && blockOf(X, loadoutOf(armored), armored.blocking);
   switch (key) {
     case 'weapons': return [
       { name: 'avgDamage', desc: 'average raw damage of a hit: (damageMin + damageMax) / 2', f: r => r2((r.damageMin + r.damageMax) / 2) },
@@ -126,17 +132,22 @@ function computed(key) {
       { name: 'DPS skill 100', desc: 'as DPS, at skill 100', f: r => r2(dps(weaponOf(X, r.id), 100)) },
       ...enemies.map(E => ({ name: `hits: ${E.id}`, desc: `landed hits (skill 0) to kill ${E.name} (${E.id}, ${E.health} health), with its armour by hit location, head hits × ${C.combat.headDamage}`,
         f: r => Math.ceil(E.health / hitDamage(weaponOf(X, r.id), 1, 0, armorOf(X, loadoutOf(E)))) })),
+      ...(armored ? [
+        { name: 'dmg vs armored', desc: `expected damage of a swing that hits (skill 0) against the armored test enemy ${armored.name} (${armored.id}: AR ${armoredAr.head} / ${armoredAr.chest} / ${armoredAr.legs}, block ${pct(armoredBlock)} %): armour less armorPen, a blocked hit deals blockedDamage`,
+          f: r => r2(swingDamage(weaponOf(X, r.id), 1, 0, armoredAr, armoredBlock)) },
+        { name: 'DPS vs armored', desc: `dmg vs armored × hit chance (skill 0) / swingTime`, f: r => { const W = weaponOf(X, r.id); return r2(swingDamage(W, 1, 0, armoredAr, armoredBlock) * G.hitChanceAt(0) / W.swingTime); } },
+      ] : []),
     ];
     case 'armor': return [
       { name: 'reduction %', desc: `damage reduction of hits on its location: AR / (AR + ${C.combat.armorK})`, f: r => r.slot === 'shield' ? null : pct(G.armorReduction(r.AR)) },
       { name: 'block % (0/50/100)', desc: 'shields: block chance at Blocking 0 / 50 / 100', f: r => r.slot !== 'shield' ? null : [0, 50, 100].map(b => nf.format(pct(r.baseBlock + b / 100 * r.skillBonus))).join(' / ') },
     ];
     case 'enemies': return [
-      { name: 'DPS vs hero', desc: `expected damage per second against the hero with the starting gear (${Object.values(C.player.equipment).filter(Boolean).join(', ')}; Blocking 0): hit chance × (1 − block) × damage after armour / swingTime`,
-        f: E => { const { W, hit } = vsHero(E); return r2(G.hitChanceAt(E.skill) * (1 - heroBlock) * hit / W.swingTime); } },
+      { name: 'DPS vs hero', desc: `expected damage per second against the hero with the starting gear (${Object.values(C.player.equipment).filter(Boolean).join(', ')}; Blocking 0): hit chance × ((1 − block) × damage after armour + block × the weapon's blockedDamage share) / swingTime; block = shield + the hero's weapon parryBonus`,
+        f: E => { const { W, swing } = vsHero(E); return r2(G.hitChanceAt(E.skill) * swing / W.swingTime); } },
       { name: 'damage per hit', desc: 'expected damage of one landed hit on the hero (starting gear)', f: E => r2(vsHero(E).hit) },
       { name: 'hits hero survives', desc: `landed hits the hero survives at base health ${heroHp}: ⌈${heroHp} / damage per hit⌉ − 1`, f: E => Math.ceil(heroHp / vsHero(E).hit) - 1 },
-      { name: 'time to kill hero (s)', desc: `${heroHp} / DPS vs hero`, f: E => { const { W, hit } = vsHero(E); return r2(heroHp / (G.hitChanceAt(E.skill) * (1 - heroBlock) * hit / W.swingTime)); } },
+      { name: 'time to kill hero (s)', desc: `${heroHp} / DPS vs hero`, f: E => { const { W, swing } = vsHero(E); return r2(heroHp / (G.hitChanceAt(E.skill) * swing / W.swingTime)); } },
       { name: 'armour (H/C/L)', desc: 'its AR on head / chest / legs', f: E => { const a = armorOf(X, loadoutOf(E)); return `${a.head} / ${a.chest} / ${a.legs}`; } },
     ];
     case 'foods': {

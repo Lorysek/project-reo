@@ -23,7 +23,8 @@ export const CLASS_NAMES = { dagger: 'dýka', sword: 'meč', axe: 'sekera' };
 // Built from the data tables (data/weapons.csv, armor.csv, foods.csv, items.csv; read by data/load.js), in that order.
 export const ITEMS = {};
 for (const r of DATA.tables.weapons) ITEMS[r.id] = { name: r.name, type: 'weapon', slot: 'weapon', weight: r.weight, price: r.price, model: r.model,
-  stats: { weaponClass: r.weaponClass, damage: [r.damageMin, r.damageMax], swingTime: r.swingTime, reach: r.reach, knockback: r.knockback, shake: r.shake } };
+  stats: { weaponClass: r.weaponClass, damage: [r.damageMin, r.damageMax], swingTime: r.swingTime, reach: r.reach, knockback: r.knockback, shake: r.shake,
+    heldMoveMult: r.heldMoveMult, holdLimit: r.holdLimit, recovery: r.recovery, armorPen: r.armorPen, blockedDamage: r.blockedDamage, parryBonus: r.parryBonus } };
 for (const r of DATA.tables.armor) ITEMS[r.id] = r.slot === 'shield'
   ? { name: r.name, type: 'shield', slot: 'shield', weight: r.weight, price: r.price, model: r.model, stats: { baseBlock: r.baseBlock, skillBonus: r.skillBonus } }
   : { name: r.name, type: 'armor', slot: r.slot, weight: r.weight, price: r.price, model: r.model, stats: { ar: r.AR } };

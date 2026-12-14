@@ -6,13 +6,17 @@
 // happened (hit, miss by the hit roll, block, or a free swing) resets the timer; moving away or switching targets does not.
 // The visible wind-up shows only within that recharge range: farther away the weapon stays lowered in the combat stance,
 // and when the fighter comes into range the raise catches up with the charge (hero/model.js).
-// Resolving a hit: hit roll (weapon skill only) → shield block roll → hit location → armour of that location.
+// Resolving a hit: hit roll (weapon skill only) → block roll (shield + the defender's weapon parryBonus) → hit location → armour
+// of that location, less the weapon's armorPen. A blocked hit still deals blockedDamage × its damage (after armour).
+// Heavy weapons pay for their burst (data/weapons.csv): heldMoveMult slows the fighter while a charged swing is held in the
+// stance, holdLimit lowers a swing held too long (the charge drops to combat.holdDropCharge), and recovery after every
+// strike slows the fighter (combat.recoverySlow) and leaves him unable to block.
 import { CONFIG } from '../config.js';
 import { angDiff, clamp } from '../utils/math.js';
 import { combatEvents } from '../utils/events.js';
 import { getItem } from '../items/items.js';
 import { damageMultiplier, hitChanceAt, trainSkill } from './skills.js';
-import { armorAt, blockChance, damageAfterArmor, rollLocation } from './defense.js';
+import { armorAt, blockChance, damageAfterArmor, hasShield, rollLocation } from './defense.js';
 
 // Weapon stats by item id (cached); no item / not a weapon → bare hands (CONFIG.combat.unarmed).
 const weaponCache = {};
@@ -26,16 +30,31 @@ export function getWeapon(id) {
 // Per-fighter combat state (transient: never saved, a loaded fighter starts with a ready swing).
 // cooldown: seconds of recharge left (0 = a held swing is ready); paused: recharging stopped (target out of range);
 // phase: 'idle' | 'strike' | 'follow' (animation only: the hit is already decided); sinceSwing: s since the last swing.
+// held: s the charged swing has been held in the stance; recover: s of recovery left after a strike; lowered: s since the
+// weapon was lowered at its holdLimit (99 = not recently; animation only).
 export function createCombat(weapon) {
-  return { weapon, cooldown: 0, paused: false, phase: 'idle', phaseT: 0, target: null, swingTarget: null, swingAngle: null, sinceSwing: 99, strikeFrom: 1 };
+  return { weapon, cooldown: 0, paused: false, phase: 'idle', phaseT: 0, target: null, swingTarget: null, swingAngle: null, sinceSwing: 99, strikeFrom: 1,
+    held: 0, recover: 0, lowered: 99 };
 }
 
 export const isReady = c => c.cooldown <= 0;
 export const chargeProgress = c => { const T = getWeapon(c.weapon).swingTime; return clamp(1 - (c.cooldown || 0) / T, 0, 1); };
 export const isSwinging = c => c.phase === 'strike';
-export const moveFactor = c => isSwinging(c) ? CONFIG.combat.moveSlow : 1;   // slowed, never stopped
 // In a fight stance (weapon raised with the recharge, held when ready): a target selected, or a recent swing.
 export const inStance = c => !!c.target || c.sinceSwing < CONFIG.combat.stanceTime;
+export const isHolding = c => isReady(c) && c.phase !== 'strike' && inStance(c);   // a charged swing held up, ready to fall
+export const isRecovering = c => c.recover > 0;
+// Movement speed factor (slowed, never stopped): the strike (moveSlow), the recovery after it (recoverySlow), a held heavy
+// swing (the weapon's heldMoveMult); the strongest one counts.
+export function moveFactor(c) {
+  const C = CONFIG.combat; let f = 1;
+  if (isSwinging(c)) f = C.moveSlow;
+  if (isRecovering(c)) f = Math.min(f, C.recoverySlow);
+  if (isHolding(c)) f = Math.min(f, getWeapon(c.weapon).heldMoveMult ?? 1);
+  return f;
+}
+// 0 … 1: how close a held swing is to its holdLimit (0 without a limit); the strain shows near 1.
+export const holdStrain = c => { const L = getWeapon(c.weapon).holdLimit || 0; return L > 0 && isHolding(c) ? clamp(c.held / L, 0, 1) : 0; };
 
 // Distance from the attacker's centre to the target's edge.
 export const gap = (a, t) => Math.hypot(t.x - a.x, t.z - a.z) - (t.radius || 0);
@@ -65,13 +84,13 @@ export function requestFreeSwing(e, angle) {
   strike(e, null, angle); return true;
 }
 
-export function setWeapon(c, id) { c.weapon = id; c.cooldown = Math.min(c.cooldown, getWeapon(id).swingTime); }
+export function setWeapon(c, id) { c.weapon = id; c.cooldown = Math.min(c.cooldown, getWeapon(id).swingTime); c.held = 0; }
 
 // The strike: decide the hit now, reset the timer, then play the short strike animation (leaving reach no longer matters).
 function strike(e, target, angle) {
   const c = e.combat, W = getWeapon(c.weapon);
   c.strikeFrom = Math.max(e.raise ?? 1, .75);   // the pose the strike starts from (a lowered weapon snaps up first)
-  c.phase = 'strike'; c.phaseT = 0; c.cooldown = W.swingTime; c.paused = false; c.sinceSwing = 0;
+  c.phase = 'strike'; c.phaseT = 0; c.cooldown = W.swingTime; c.paused = false; c.sinceSwing = 0; c.held = 0; c.recover = W.recovery || 0;
   c.swingTarget = target; c.swingAngle = target ? Math.atan2(target.x - e.x, target.z - e.z) : angle;
   resolveSwing(e, W);
 }
@@ -84,6 +103,11 @@ export function updateCombat(e, dt) {
   // recharge: always without a target; with one only within rechargeRange × reach (else paused where it is)
   c.paused = c.cooldown > 0 && !inRechargeRange(e, W);
   if (!c.paused) c.cooldown = Math.max(0, c.cooldown - dt);
+  c.recover = Math.max(0, c.recover - dt); c.lowered += dt;
+  // a held swing tires the arm: after the weapon's holdLimit it is lowered and keeps only holdDropCharge of its charge
+  if (isHolding(c) && W.holdLimit > 0) {
+    if ((c.held += dt) >= W.holdLimit) { c.held = 0; c.cooldown = W.swingTime * (1 - C.holdDropCharge); c.lowered = 0; combatEvents.emit('lower', { attacker: e, weapon: W }); }
+  } else if (!isReady(c) || !inStance(c)) c.held = 0;
 
   if (c.phase !== 'idle') {
     c.phaseT += dt;
@@ -111,19 +135,22 @@ function resolveSwing(e, W) {
 function tryHit(e, t, W) {
   if (Math.random() > hitChance(e, t, W)) return combatEvents.emit('miss', { attacker: e, target: t, reason: 'miss' });
   const d = Math.hypot(t.x - e.x, t.z - e.z) || 1, dirX = (t.x - e.x) / d, dirZ = (t.z - e.z) / d;
-  // the hit lands: a shield may still stop it completely
-  if (Math.random() < blockChance(t)) {
-    t.onBlock?.({ source: e, dirX, dirZ, weapon: W });
-    combatEvents.emit('block', { attacker: e, target: t, weapon: W });
+  // the hit lands: a shield (or a parry) may still stop it, all of it or all but the weapon's blockedDamage share
+  const blocked = Math.random() < blockChance(t), through = blocked ? W.blockedDamage || 0 : 1;
+  const parry = blocked && !hasShield(t);
+  if (blocked) {
+    t.onBlock?.({ source: e, dirX, dirZ, weapon: W, parry });
     if (t.type === 'player') trainSkill('blocking');
-    return;
   }
   const skill = e.skill?.(W.weaponClass) ?? 0, scale = e.stats?.damageScale ?? 1;
-  const raw = (W.damage[0] + Math.random() * (W.damage[1] - W.damage[0])) * scale * damageMultiplier(skill);
-  const location = rollLocation(), armor = armorAt(t, location), damage = damageAfterArmor(raw, location, armor);
+  const raw = (W.damage[0] + Math.random() * (W.damage[1] - W.damage[0])) * scale * damageMultiplier(skill) * through;
+  const location = rollLocation(), worn = armorAt(t, location), armor = worn * (1 - (W.armorPen || 0));
+  const damage = through > 0 ? damageAfterArmor(raw, location, armor) : 0, pierced = worn > 0 && armor < worn;
+  if (blocked) combatEvents.emit('block', { attacker: e, target: t, weapon: W, parry, damage });   // damage > 0: it went through
+  if (!damage) return;
   const wasAlive = t.alive;
-  t.onHit({ source: e, damage, dirX, dirZ, weapon: W, knockback: W.knockback, location });
-  combatEvents.emit('hit', { attacker: e, target: t, damage, weapon: W, location, armor });
+  t.onHit({ source: e, damage, dirX, dirZ, weapon: W, knockback: W.knockback * (blocked ? .5 : 1), location, blocked });
+  combatEvents.emit('hit', { attacker: e, target: t, damage, weapon: W, location, armor, worn, pierced, blocked });
   if (e.type === 'player' && W.weaponClass) {   // a landed hit trains the weapon skill; dummies only up to dummyCap
     if (t.type === 'enemy') trainSkill(W.weaponClass);
     else if (t.type === 'dummy') trainSkill(W.weaponClass, CONFIG.skills.dummyCap);

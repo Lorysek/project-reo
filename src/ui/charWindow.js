@@ -56,15 +56,18 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
     lootGrid.innerHTML = '';
     for (let i = 0; i < n; i++) { const c = document.createElement('div'); c.className = 'cell'; if (i < items.length) { c.dataset.kind = 'loot'; c.dataset.i = i; } else c.dataset.kind = 'lootfree'; fill(c, items[i]); lootGrid.appendChild(c); }
   }
+  // the weapon's niche (data/weapons.csv): armour piercing, damage through a block, parry
+  const weaponTraits = W => [W.armorPen && `průraz ${pct(W.armorPen)}`, W.blockedDamage && `přes blok ${pct(W.blockedDamage)}`, W.parryBonus && `kryt +${pct(W.parryBonus)}`]
+    .filter(Boolean).map(s => ` · ${s}`).join('');
   function renderStats() {
-    const W = player.weapon, sk = W.weaponClass ? heroSkill(W.weaponClass) : 0, bc = blockChance(player);
+    const W = player.weapon, sk = W.weaponClass ? heroSkill(W.weaponClass) : 0, bc = blockChance(player, false);
     const ar = loc => { const a = armorAt(player, loc); return `${a}${a ? ` <i>(−${pct(armorReduction(a))})</i>` : ''}`; };
     const hit = hitChanceAt(sk);   // the same for every target: only shields and armour defend
     statsEl.innerHTML = `
       <div class="row"><span>Zdraví</span><b>${Math.ceil(player.health)} / ${player.maxHealth} <i>(základ ${baseMaxHealth()} + jídlo ${foodHpBonus(player)})</i></b></div>
       <div class="foods">${foodSlots(player).map(({ category, effect: f }) => `<div class="${f ? '' : 'none'}"><span>${category.name}</span><b>${f ? `${esc(getItem(f.id).name)} <i>+${getItem(f.id).stats.food.hpBonus} · ${formatLeft(f.left)}</i>` : '—'}</b></div>`).join('')}</div>
       <div class="row"><span>Zbroj (AR)</span><b>Hlava ${ar('head')} · Hruď ${ar('chest')} · Nohy ${ar('legs')}</b></div>
-      <div class="row"><span>Zbraň</span><b>${esc(W.name)} ${W.damage[0]}–${W.damage[1]} ×${fmt(damageMultiplier(sk), 2)} · švih ${W.swingTime} s</b></div>
+      <div class="row"><span>Zbraň</span><b>${esc(W.name)} ${W.damage[0]}–${W.damage[1]} ×${fmt(damageMultiplier(sk), 2)} · švih ${W.swingTime} s${weaponTraits(W)}</b></div>
       <div class="row"><span>Šance zásahu</span><b>${pct(hit)}</b><span>Šance bloku</span><b>${bc ? `${fmt(bc * 100)} %` : '—'}</b></div>
       <div class="skills">${SKILL_KEYS.map(k => `<div><span>${skillName(k)}</span><b>${fmt(heroSkill(k))}</b></div>`).join('')}</div>`;
   }
