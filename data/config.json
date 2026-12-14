@@ -7,7 +7,7 @@
       "head": null,
       "chest": "gambeson",
       "legs": "leg_wraps",
-      "weapon": "sword",
+      "weapon": "wooden_club",
       "shield": "round_shield"
     },
     "startCoins": 25,
@@ -45,6 +45,11 @@
     "holdDropCharge": 0.6,
     "recoverySlow": 0.7,
     "maxBlock": 0.9,
+    "dualWield": {
+      "_": "Two dualWield weapons (weapons.csv), one in each hand: the strikes alternate right, left, right …; interval = s between two strikes as a share of the main (right-hand) weapon's swingTime; damage = share of the striking hand's weapon damage each strike deals",
+      "interval": 0.6,
+      "damage": 0.75
+    },
     "unarmed": {
       "id": null,
       "name": "Pěsti",
@@ -77,6 +82,7 @@
       "dagger": "Dýky",
       "sword": "Meče",
       "axe": "Sekery",
+      "mace": "Palcáty",
       "blocking": "Blokování"
     }
   },

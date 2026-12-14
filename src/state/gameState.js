@@ -6,11 +6,11 @@ import { CURRENCY, makeEquipment, makeItem } from '../items/items.js';
 /* =====================================================================
    GAME STATE
    - player:    the hero's record (position, rotation, health, max health (= base + active food bonuses), equipment
-                { head, chest, legs, weapon, shield }, active food effects food: [{ id, left (s of game time) }],
+                { head, chest, legs, weapon, shield (the left hand: a shield or an off-hand dualWield weapon) }, active food effects food: [{ id, left (s of game time) }],
                 sex 'male' | 'female', name, appearance { hairColor, hairStyle, beard }), bound to the Player entity
    - inventory: the pack, cols × rows cells (CONFIG.inventory), each an item instance { id, n } or null (money = the
                 zlaťák item, CURRENCY)
-   - skills:    the hero's skill counters n (successful uses) by key: dagger, sword, axe, blocking
+   - skills:    the hero's skill counters n (successful uses) by key: dagger, sword, axe, mace, blocking
    - quests:    quest records by quest id: { state: 'active' | 'readyToTurnIn' | 'completed', progress: [count per
                 objective] }; no record = available (quests/questSystem.js)
    - entities:  records of the world / spawned entities, keyed by entity id (dummies, enemies, loot bags);
@@ -42,7 +42,7 @@ export function createGameState() {
     time: 0,
     player: { x: 0, y: 0, z: 0, rot: 0, health: CONFIG.player.maxHealth, maxHealth: CONFIG.player.maxHealth, equipment: makeEquipment(CONFIG.player.equipment), food: [], ...defaultHero() },
     inventory: starterInventory(),
-    skills: { dagger: 0, sword: 0, axe: 0, blocking: 0 },
+    skills: { dagger: 0, sword: 0, axe: 0, mace: 0, blocking: 0 },
     quests: {},
     entities: {},
     spawners: {},

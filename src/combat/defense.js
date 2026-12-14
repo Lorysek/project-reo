@@ -1,11 +1,17 @@
 // Defenses against a landed hit: the block roll and armour by hit location.
 // blockChance = shield.baseBlock + Blocking / 100 × shield.skillBonus (with a shield) + the wielded weapon's parryBonus (also
-// without a shield), at most combat.maxBlock; none during the recovery after the defender's own strike;
-// location: chest 50 %, legs 30 %, head 20 % (head hits × 1.25 before reduction); reduction = AR / (AR + 10) of that location only.
+// without a shield, e.g. a two-handed sword), at most combat.maxBlock; none during the recovery after the defender's own strike;
+// a blocked hit still lets the attacker's blockedDamage × (1 − shield.breakResist) through (a parry: breakResist 0);
+// location: chest 50 %, legs 30 %, head 20 % (head hits × 1.25 before reduction); reduction = effAR / (effAR + armorK) of that
+// location only, effAR = AR × (1 − the attacker weapon's armorPen).
 import { CONFIG } from '../config.js';
 import { armorRating, getItem } from '../items/items.js';
 
 export const hasShield = fighter => getItem(fighter.equipment?.shield?.id)?.type === 'shield';
+// the share of the damage a blocked hit still deals: the attacker weapon's blockedDamage, less what the shield stops
+export const shieldBreakResist = fighter => { const s = getItem(fighter.equipment?.shield?.id); return s?.type === 'shield' ? s.stats.breakResist || 0 : 0; };
+export const throughBlock = (W, fighter) => (W.blockedDamage || 0) * (1 - shieldBreakResist(fighter));
+export const effectiveAR = (ar, armorPen = 0) => ar * (1 - armorPen);
 
 export function blockChance(fighter, live = true) {   // live = false: the chance itself (the character window), ignoring the recovery
   if (live && fighter.combat?.recover > 0) return 0;   // still following through his own strike

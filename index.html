@@ -195,6 +195,7 @@
   .paperdoll .slot .cell { width: 50px; height: 50px; }
   .slot[data-slot=head] { left: 10px; top: 12px; } .slot[data-slot=chest] { left: 10px; top: 108px; } .slot[data-slot=legs] { left: 10px; top: 204px; }
   .slot[data-slot=weapon] { right: 10px; top: 60px; } .slot[data-slot=shield] { right: 10px; top: 156px; }
+  .slot[data-slot=shield] span { max-width: 58px; text-align: center; line-height: 1.15; }   /* "Štít / Levá ruka": a shield or an off-hand dagger */
   .cell { position: relative; width: var(--cell); height: var(--cell); box-sizing: border-box; border: 1px solid #D8CBA9; border-radius: 6px; background: rgba(233, 223, 198, .55); }
   .cell.full { background: #FFFBF0; border-color: #B9A57A; cursor: grab; }
   .cell.full:hover { border-color: #8A6440; box-shadow: 0 0 0 1px #8A6440 inset; }
@@ -266,7 +267,7 @@
   <div><b>Wheel</b> zoom</div>
   <div><b>Esc</b> clear target / menu · <b>F5</b> / <b>F9</b> save / load · <b>F3</b> debug</div>
   <div><b>Right mouse</b> on a villager: talk / trade · <b>Q</b> quest journal</div>
-  <div><b>C</b> / <b>I</b> character &amp; pack · <b>M</b> map · <b>1</b> / <b>2</b> / <b>3</b> equip a dagger / sword / axe from the pack</div>
+  <div><b>C</b> / <b>I</b> character &amp; pack · <b>M</b> map · <b>1</b> / <b>2</b> / <b>3</b> / <b>4</b> equip a dagger / sword / axe / mace from the pack</div>
   <div id="stats"></div>
   <div id="perf"></div>
 </div>

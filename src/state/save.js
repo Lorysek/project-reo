@@ -6,12 +6,12 @@ import { defaultHero, gameState, starterInventory } from './gameState.js';
 import { CURRENCY, makeEquipment, makeItem } from '../items/items.js';
 
 /* =====================================================================
-   SAVE FORMAT (version 8)
-   { format: 'bohemian-diorama-save', version: 8, savedAt: ISO time,
+   SAVE FORMAT (version 9)
+   { format: 'bohemian-diorama-save', version: 9, savedAt: ISO time,
      state: { seed, time, player: { x, y, z, rot, health, maxHealth, equipment: { head, chest, legs, weapon, shield },
                                     food: [{ id, left }] (active food effects, s of game time left),
                                     sex: 'male' | 'female', name, appearance: { hairColor, hairStyle, beard } },
-              inventory: [cols × rows cells: { id, n } | null], skills: { dagger, sword, axe, blocking } (use counters),
+              inventory: [cols × rows cells: { id, n } | null], skills: { dagger, sword, axe, mace, blocking } (use counters),
               quests: { [quest id]: { state, progress: [count per objective] } } (quests/questSystem.js), entities: { id: record } (changed world entities and every dynamic one: enemies, loot bags),
               spawners: { id: { slots: [{ enemy, respawnAt }] } }, stats: { dummyHits, kills },
               map: { cell, size, explored: base64 bitset of the explored map cells } } }
@@ -24,13 +24,19 @@ import { CURRENCY, makeEquipment, makeItem } from '../items/items.js';
    7 = base max health 50 and food effects (older saves: max health 50, health clamped to it, no food); the money item
        'coins' (Stříbrné mince) became 'zlatak' (Zlaťák): every stack in the pack and in loot bags keeps its count;
    8 = quests: gameState.quests holds quest records { state, progress } (older saves: the old, unused quest flags are
-       dropped, so every quest starts available).
+       dropped, so every quest starts available);
+   9 = material tiers: renamed item ids (RENAMED_ITEMS: sax → bronze_sax, sword → bronze_sword, axe → bronze_axe,
+       bearded_axe → bronze_bearded_axe, spangenhelm → iron_helm, mail_shirt → iron_mail) in the equipment, the pack, enemy
+       equipment and loot bags; the mace skill (skills.mace = 0). The equipment's 'shield' slot is the left hand (a shield or an
+       off-hand dualWield weapon).
    Older versions are upgraded step by step through MIGRATIONS[v] (v → v + 1); a newer version,
    a different seed or a broken file is rejected with a reason and the running game is left untouched.
    ===================================================================== */
 export const SAVE_FORMAT = 'bohemian-diorama-save';
-export const SAVE_VERSION = 8;
-const OLD_WEAPONS = { dagger: 'sax', sword: 'sword', axe: 'axe' };   // version 2 weapon ids → item ids
+export const SAVE_VERSION = 9;
+// item ids renamed by version 9 (data/weapons.csv, armor.csv material tiers); round_shield kept its id (now "Dřevěný štít")
+export const RENAMED_ITEMS = { sax: 'bronze_sax', sword: 'bronze_sword', axe: 'bronze_axe', bearded_axe: 'bronze_bearded_axe', spangenhelm: 'iron_helm', mail_shirt: 'iron_mail' };
+const OLD_WEAPONS = { dagger: 'bronze_sax', sword: 'bronze_sword', axe: 'bronze_axe' };   // version 2 weapon ids → item ids (already the version 9 ids: makeItem knows only those)
 const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 1
   1: save => {
     const s = save.state || {};
@@ -47,7 +53,7 @@ const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 
       delete s.player.weapon;
     }
     s.inventory = starterInventory();
-    s.skills = { dagger: 0, sword: 0, axe: 0, blocking: 0 };
+    s.skills = { dagger: 0, sword: 0, axe: 0, mace: 0, blocking: 0 };
     for (const r of Object.values(s.entities || {})) if (r && r.type === 'enemy') {   // enemies wear their loadout (from the spawn record)
       delete r.weapon; if (r.ai === 'flee') r.ai = 'idle';
     }
@@ -83,6 +89,18 @@ const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 
   7: save => {   // quest records replace the old (always empty) quest flags
     if (save.state) save.state.quests = {};
     save.version = 8; return save;
+  },
+  8: save => {   // material tiers: the renamed item ids everywhere an item instance can be, and the new mace skill
+    const s = save.state || {}, rename = it => { if (it && RENAMED_ITEMS[it.id]) it.id = RENAMED_ITEMS[it.id]; };
+    Object.values(s.player?.equipment || {}).forEach(rename);
+    (s.inventory || []).forEach(rename);
+    for (const r of Object.values(s.entities || {})) {
+      if (!r) continue;
+      if (Array.isArray(r.items)) r.items.forEach(rename);                 // loot bags
+      if (r.equipment) Object.values(r.equipment).forEach(rename);         // enemies (and their bodies)
+    }
+    s.skills = { mace: 0, ...s.skills };
+    save.version = 9; return save;
   },
 };
 

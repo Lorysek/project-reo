@@ -11,12 +11,17 @@
 // Heavy weapons pay for their burst (data/weapons.csv): heldMoveMult slows the fighter while a charged swing is held in the
 // stance, holdLimit lowers a swing held too long (the charge drops to combat.holdDropCharge), and recovery after every
 // strike slows the fighter (combat.recoverySlow) and leaves him unable to block.
+// Dual wield (a dualWield weapon in each hand, the left one in the equipment's 'shield' slot): the strikes ALTERNATE right,
+// left, right …; the timer after each strike is combat.dualWield.interval × the main (right-hand) weapon's swingTime, and each
+// strike deals combat.dualWield.damage × the damage of the hand that strikes (its own weapon's damage, armorPen …). The held
+// swing works the same (the first strike instant on contact, the next after the interval). Reach, the recharge range, the
+// hold rules and heldMoveMult come from the main weapon; the recovery from the weapon that struck.
 import { CONFIG } from '../config.js';
 import { angDiff, clamp } from '../utils/math.js';
 import { combatEvents } from '../utils/events.js';
 import { getItem } from '../items/items.js';
 import { damageMultiplier, hitChanceAt, trainSkill } from './skills.js';
-import { armorAt, blockChance, damageAfterArmor, hasShield, rollLocation } from './defense.js';
+import { armorAt, blockChance, damageAfterArmor, effectiveAR, hasShield, rollLocation, throughBlock } from './defense.js';
 
 // Weapon stats by item id (cached); no item / not a weapon → bare hands (CONFIG.combat.unarmed).
 const weaponCache = {};
@@ -32,13 +37,20 @@ export function getWeapon(id) {
 // phase: 'idle' | 'strike' | 'follow' (animation only: the hit is already decided); sinceSwing: s since the last swing.
 // held: s the charged swing has been held in the stance; recover: s of recovery left after a strike; lowered: s since the
 // weapon was lowered at its holdLimit (99 = not recently; animation only).
-export function createCombat(weapon) {
-  return { weapon, cooldown: 0, paused: false, phase: 'idle', phaseT: 0, target: null, swingTarget: null, swingAngle: null, sinceSwing: 99, strikeFrom: 1,
+// offhand: the left hand's weapon id when dual-wielding (else null); hand: 'R' | 'L', the hand of the NEXT strike;
+// lastHand: the hand of the last strike (animation).
+export function createCombat(weapon, offhand = null) {
+  return { weapon, offhand, hand: 'R', lastHand: 'R', cooldown: 0, paused: false, phase: 'idle', phaseT: 0, target: null, swingTarget: null, swingAngle: null, sinceSwing: 99, strikeFrom: 1,
     held: 0, recover: 0, lowered: 99 };
 }
 
+// dual wield: a dualWield weapon in both hands; the weapon of the next strike; the timer length after a strike
+export const isDual = c => !!c.offhand && !!getWeapon(c.weapon).dualWield && !!getWeapon(c.offhand).dualWield;
+export const strikeWeapon = c => getWeapon(isDual(c) && c.hand === 'L' ? c.offhand : c.weapon);
+export const cycleTime = c => getWeapon(c.weapon).swingTime * (isDual(c) ? CONFIG.combat.dualWield.interval : 1);
+
 export const isReady = c => c.cooldown <= 0;
-export const chargeProgress = c => { const T = getWeapon(c.weapon).swingTime; return clamp(1 - (c.cooldown || 0) / T, 0, 1); };
+export const chargeProgress = c => clamp(1 - (c.cooldown || 0) / cycleTime(c), 0, 1);
 export const isSwinging = c => c.phase === 'strike';
 // In a fight stance (weapon raised with the recharge, held when ready): a target selected, or a recent swing.
 export const inStance = c => !!c.target || c.sinceSwing < CONFIG.combat.stanceTime;
@@ -84,15 +96,20 @@ export function requestFreeSwing(e, angle) {
   strike(e, null, angle); return true;
 }
 
-export function setWeapon(c, id) { c.weapon = id; c.cooldown = Math.min(c.cooldown, getWeapon(id).swingTime); c.held = 0; }
+export function setWeapon(c, id, offhand = null) {
+  c.weapon = id; c.offhand = offhand; c.cooldown = Math.min(c.cooldown, cycleTime(c)); c.held = 0;
+  if (!isDual(c)) c.hand = 'R';
+}
 
 // The strike: decide the hit now, reset the timer, then play the short strike animation (leaving reach no longer matters).
 function strike(e, target, angle) {
-  const c = e.combat, W = getWeapon(c.weapon);
+  const c = e.combat, dual = isDual(c), W = strikeWeapon(c);
   c.strikeFrom = Math.max(e.raise ?? 1, .75);   // the pose the strike starts from (a lowered weapon snaps up first)
-  c.phase = 'strike'; c.phaseT = 0; c.cooldown = W.swingTime; c.paused = false; c.sinceSwing = 0; c.held = 0; c.recover = W.recovery || 0;
+  c.phase = 'strike'; c.phaseT = 0; c.cooldown = cycleTime(c); c.paused = false; c.sinceSwing = 0; c.held = 0; c.recover = W.recovery || 0;
   c.swingTarget = target; c.swingAngle = target ? Math.atan2(target.x - e.x, target.z - e.z) : angle;
-  resolveSwing(e, W);
+  c.lastHand = dual ? c.hand : 'R';
+  resolveSwing(e, W, dual ? CONFIG.combat.dualWield.damage : 1);
+  if (dual) c.hand = c.hand === 'R' ? 'L' : 'R';   // the strikes alternate between the hands
 }
 
 // Per frame, for a living fighter.
@@ -106,7 +123,7 @@ export function updateCombat(e, dt) {
   c.recover = Math.max(0, c.recover - dt); c.lowered += dt;
   // a held swing tires the arm: after the weapon's holdLimit it is lowered and keeps only holdDropCharge of its charge
   if (isHolding(c) && W.holdLimit > 0) {
-    if ((c.held += dt) >= W.holdLimit) { c.held = 0; c.cooldown = W.swingTime * (1 - C.holdDropCharge); c.lowered = 0; combatEvents.emit('lower', { attacker: e, weapon: W }); }
+    if ((c.held += dt) >= W.holdLimit) { c.held = 0; c.cooldown = cycleTime(c) * (1 - C.holdDropCharge); c.lowered = 0; combatEvents.emit('lower', { attacker: e, weapon: W }); }
   } else if (!isReady(c) || !inStance(c)) c.held = 0;
 
   if (c.phase !== 'idle') {
@@ -121,30 +138,32 @@ export function updateCombat(e, dt) {
 }
 
 // At the start of the strike: did it connect? (the target is in reach by construction; only the hit roll can miss)
-function resolveSwing(e, W) {
+// mult: the damage share of this strike (a dual-wield strike: combat.dualWield.damage)
+function resolveSwing(e, W, mult = 1) {
   const c = e.combat;
-  combatEvents.emit('swing', { attacker: e, angle: c.swingAngle, weapon: W });
-  if (c.swingTarget) return tryHit(e, c.swingTarget, W);
+  combatEvents.emit('swing', { attacker: e, angle: c.swingAngle, weapon: W, hand: c.lastHand });
+  if (c.swingTarget) return tryHit(e, c.swingTarget, W, mult);
   // free swing: everything hittable in reach and within the arc in front (none: a swing at the air)
   const list = e.manager.near(e.x, e.z, W.reach + 1, { exclude: e, filter: o => o.hittable && o !== e && o.team !== e.team && o.alive })
     .filter(o => inReach(e, o, W) && Math.abs(angDiff(c.swingAngle, Math.atan2(o.x - e.x, o.z - e.z))) <= CONFIG.combat.freeSwingArc);
   if (!list.length) return combatEvents.emit('miss', { attacker: e, target: null, reason: 'air' });
-  for (const o of list) tryHit(e, o, W);
+  for (const o of list) tryHit(e, o, W, mult);
 }
 
-function tryHit(e, t, W) {
+function tryHit(e, t, W, mult = 1) {
   if (Math.random() > hitChance(e, t, W)) return combatEvents.emit('miss', { attacker: e, target: t, reason: 'miss' });
   const d = Math.hypot(t.x - e.x, t.z - e.z) || 1, dirX = (t.x - e.x) / d, dirZ = (t.z - e.z) / d;
-  // the hit lands: a shield (or a parry) may still stop it, all of it or all but the weapon's blockedDamage share
-  const blocked = Math.random() < blockChance(t), through = blocked ? W.blockedDamage || 0 : 1;
+  // the hit lands: a shield (or a parry) may still stop it, all of it or all but the weapon's blockedDamage share, less what
+  // the shield's breakResist stops (a parry has none)
+  const blocked = Math.random() < blockChance(t), through = blocked ? throughBlock(W, t) : 1;
   const parry = blocked && !hasShield(t);
   if (blocked) {
     t.onBlock?.({ source: e, dirX, dirZ, weapon: W, parry });
     if (t.type === 'player') trainSkill('blocking');
   }
   const skill = e.skill?.(W.weaponClass) ?? 0, scale = e.stats?.damageScale ?? 1;
-  const raw = (W.damage[0] + Math.random() * (W.damage[1] - W.damage[0])) * scale * damageMultiplier(skill) * through;
-  const location = rollLocation(), worn = armorAt(t, location), armor = worn * (1 - (W.armorPen || 0));
+  const raw = (W.damage[0] + Math.random() * (W.damage[1] - W.damage[0])) * scale * damageMultiplier(skill) * through * mult;
+  const location = rollLocation(), worn = armorAt(t, location), armor = effectiveAR(worn, W.armorPen || 0);
   const damage = through > 0 ? damageAfterArmor(raw, location, armor) : 0, pierced = worn > 0 && armor < worn;
   if (blocked) combatEvents.emit('block', { attacker: e, target: t, weapon: W, parry, damage });   // damage > 0: it went through
   if (!damage) return;

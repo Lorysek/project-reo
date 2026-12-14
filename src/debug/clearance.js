@@ -46,7 +46,7 @@ const boxOf = pts => new THREE.Box3().setFromPoints(pts);
 function checkWorld(sex, weaponId) {
   const holder = new THREE.Group();
   const parts = buildCharacterModel(holder, { ...CONFIG.player.look, sex, silhouette: false });
-  setEquipmentModel(parts, { weapon: makeItem(weaponId), shield: makeItem('round_shield'), chest: makeItem('mail_shirt') });
+  setEquipmentModel(parts, { weapon: makeItem(weaponId), shield: makeItem('round_shield'), chest: makeItem('iron_mail') });
   const { anim, body, bones, skeleton } = parts, R = body.geometry.userData.ranges, clips = getClips();
   const res = {}, note = (key, r) => { const o = res[key] ??= { min: Infinity, inside: 0 }; o.min = Math.min(o.min, r.min); o.inside += r.inside; };
   const measure = key => {
@@ -108,16 +108,17 @@ function checkPortrait(model, sex, weaponId, chestId) {
   return out;
 }
 
-const PORTRAIT_CHESTS = [null, 'gambeson', 'leather_armor', 'mail_shirt'];
+const PORTRAIT_CHESTS = [null, 'gambeson', 'leather_armor', 'iron_mail'];
 // → { rows: [{ where, sex, weapon, pose, min, inside }], grips: [{ sex, weapon, chest, through, boxInHollow, knuckleGap, holeWallGap,
 //   behindBoard, gripErr }] (the portrait's shield grip), gripOk, minGap, ok }
 export function runClearanceCheck({ portraitModel, hero, equipment }) {
-  const weapons = Object.keys(ITEMS).filter(id => ITEMS[id].slot === 'weapon'), rows = [], grips = [];
+  // one weapon per model (the material tiers share it), only one-handed ones: a two-handed weapon is never worn with a shield
+  const weapons = [...new Map(Object.keys(ITEMS).filter(id => ITEMS[id].slot === 'weapon' && (ITEMS[id].stats.hands ?? 1) < 2).map(id => [ITEMS[id].model, id])).values()], rows = [], grips = [];
   for (const sex of ['male', 'female']) for (const w of weapons) {
     for (const [pose, r] of Object.entries(checkWorld(sex, w))) rows.push({ where: 'world', sex, weapon: w, pose, min: +r.min.toFixed(3), inside: r.inside });
     if (portraitModel) for (const chest of PORTRAIT_CHESTS) {   // the right arm with the mail shirt (as the world check); the grip with every chest
       const r = checkPortrait(portraitModel, sex, w, chest), f = v => +v.toFixed(3);
-      if (chest === 'mail_shirt') rows.push({ where: 'portrait', sex, weapon: w, pose: 'guard', min: f(r.min), inside: r.inside });
+      if (chest === 'iron_mail') rows.push({ where: 'portrait', sex, weapon: w, pose: 'guard', min: f(r.min), inside: r.inside });
       grips.push({ sex, weapon: w, chest: chest || '-', through: r.through, boxInHollow: r.boxIn, knuckleGap: f(r.knuckle), holeWallGap: f(r.wall), behindBoard: f(r.board), gripErr: f(r.gripErr) });
     }
   }

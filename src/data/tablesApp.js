@@ -1,5 +1,6 @@
 // tables.html: every file in /data as a table, and the CSV tables as an editor (DESIGN.md §28.4, data/README.md).
-// - Viewer: a tab per file, the problem list, filter, sort, "only rows with problems", computed columns (ƒ), Download CSV.
+// - Viewer: a tab per file, the problem list, filter, sort, "only rows with problems", computed columns (ƒ), Download CSV;
+//   tables with material / tier columns (weapons, armour) can be filtered by them and grouped by them.
 // - Editor (the seven CSV tables): click a cell to edit it (Enter / Tab / Shift + Tab move on, Esc cancels); enum, reference,
 //   category and yes / no columns get a list of the allowed values; add, duplicate and delete rows. Changed cells, new rows and
 //   deleted rows stay highlighted until saved. After every change the table is written to CSV text and read with the game's own
@@ -99,9 +100,11 @@ function lookups() {
 const weaponOf = (X, id) => { const w = X.W.get(id);
   return w ? { damage: [w.damageMin, w.damageMax], swingTime: w.swingTime, armorPen: w.armorPen, blockedDamage: w.blockedDamage, parryBonus: w.parryBonus } : G.CONFIG.combat.unarmed; };
 const armorOf = (X, lo) => Object.fromEntries(['head', 'chest', 'legs'].map(s => { const a = X.A.get(lo?.[s]); return [s, a?.slot === s ? a.AR ?? 0 : 0]; }));
-// block chance as in combat/defense.js: shield (at the Blocking skill) + the wielded weapon's parryBonus, capped at combat.maxBlock
+// block chance as in combat/defense.js: shield (at the Blocking skill) + the wielded weapon's parryBonus, capped at combat.maxBlock;
+// resistOf = the shield's breakResist (a blocked hit deals the attacker's blockedDamage × (1 − breakResist))
 const blockOf = (X, lo, blocking) => { const s = X.A.get(lo?.shield), w = X.W.get(lo?.weapon);
   return Math.min(G.CONFIG.combat.maxBlock, (s?.slot === 'shield' ? s.baseBlock + blocking / 100 * s.skillBonus : 0) + (w?.parryBonus || 0)); };
+const resistOf = (X, lo) => { const s = X.A.get(lo?.shield); return s?.slot === 'shield' ? s.breakResist || 0 : 0; };
 const loadoutOf = E => ({ weapon: E.weapon, head: E.head, chest: E.chest, legs: E.legs, shield: E.shield });
 function hitDamage(W, scale, skill, arBy) {   // expected damage of one landed hit: raw uniform in [min, max], hit location, armour less armorPen, rounding
   const { CONFIG: C, damageMultiplier, damageAfterArmor } = G; let s = 0; const keep = 1 - (W.armorPen || 0);
@@ -111,8 +114,10 @@ function hitDamage(W, scale, skill, arBy) {   // expected damage of one landed h
   }
   return s / SAMPLES;
 }
-// expected damage of one swing that passed the hit roll, against a block chance `block`: a blocked one still deals blockedDamage
-const swingDamage = (W, scale, skill, arBy, block) => (1 - block) * hitDamage(W, scale, skill, arBy) + (W.blockedDamage > 0 ? block * hitDamage(W, scale * W.blockedDamage, skill, arBy) : 0);
+// expected damage of one swing that passed the hit roll, against a block chance `block`: a blocked one still deals
+// blockedDamage × (1 − the shield's breakResist `resist`)
+const swingDamage = (W, scale, skill, arBy, block, resist = 0) => (1 - block) * hitDamage(W, scale, skill, arBy)
+  + (W.blockedDamage > 0 && resist < 1 ? block * hitDamage(W, scale * W.blockedDamage * (1 - resist), skill, arBy) : 0);
 const dps = (W, skill) => (W.damage[0] + W.damage[1]) / 2 * G.damageMultiplier(skill) * G.hitChanceAt(skill) / W.swingTime;
 const pct = v => Number.isFinite(v) ? Math.round(v * 1000) / 10 : null;
 const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null;
@@ -121,26 +126,39 @@ const nf = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 4, useGroupin
 function computed(key) {
   if (!G) return [];
   const C = G.CONFIG, X = lookups(), enemies = L.tables.enemies;
-  const heroAr = armorOf(X, C.player.equipment), heroBlock = blockOf(X, C.player.equipment, 0), heroHp = C.player.maxHealth;
-  const vsHero = E => { const W = weaponOf(X, E.weapon); return { W, hit: hitDamage(W, E.damageScale, E.skill, heroAr), swing: swingDamage(W, E.damageScale, E.skill, heroAr, heroBlock) }; };
+  const heroAr = armorOf(X, C.player.equipment), heroBlock = blockOf(X, C.player.equipment, 0), heroResist = resistOf(X, C.player.equipment), heroHp = C.player.maxHealth;
+  const vsHero = E => { const W = weaponOf(X, E.weapon); return { W, hit: hitDamage(W, E.damageScale, E.skill, heroAr), swing: swingDamage(W, E.damageScale, E.skill, heroAr, heroBlock, heroResist) }; };
   const armored = enemies.find(E => E.kind === 'armored'), armoredAr = armored && armorOf(X, loadoutOf(armored)), armoredBlock = armored && blockOf(X, loadoutOf(armored), armored.blocking);
+  const armoredResist = armored ? resistOf(X, loadoutOf(armored)) : 0;
+  // the armour tiers: a full set of each tier (the first head / chest / legs piece of that tier), and the shields
+  const body = L.tables.armor.filter(a => a.slot !== 'shield'), shields = L.tables.armor.filter(a => a.slot === 'shield');
+  const tiers = [...new Set(body.map(a => a.tier ?? 0))].sort((a, b) => a - b).map(t => {
+    const set = Object.fromEntries(['head', 'chest', 'legs'].map(s => [s, body.find(a => (a.tier ?? 0) === t && a.slot === s)?.id ?? null]));
+    return { t, set, mat: [...new Set(body.filter(a => (a.tier ?? 0) === t).map(a => a.material).filter(Boolean))].join('/') || '—' };
+  });
   switch (key) {
     case 'weapons': return [
       { name: 'avgDamage', desc: 'average raw damage of a hit: (damageMin + damageMax) / 2', f: r => r2((r.damageMin + r.damageMax) / 2) },
       { name: 'DPS', desc: 'expected damage per second at skill 0 against no armour: average × hit chance / swingTime', f: r => r2(dps(weaponOf(X, r.id), 0)) },
       { name: 'DPS skill 50', desc: 'as DPS, at skill 50 (damage bonus and hit chance)', f: r => r2(dps(weaponOf(X, r.id), 50)) },
       { name: 'DPS skill 100', desc: 'as DPS, at skill 100', f: r => r2(dps(weaponOf(X, r.id), 100)) },
+      { name: 'průraz %', desc: 'armorPen: the share of the target\'s armour (AR) the weapon ignores; reduction = effAR / (effAR + armorK), effAR = AR × (1 − armorPen)', f: r => pct(r.armorPen || 0) },
+      ...tiers.map(T => ({ name: `vs tier ${T.t} (${T.mat})`, desc: `expected damage of one landed hit (skill 0) against a full tier ${T.t} set (${Object.values(T.set).filter(Boolean).join(', ') || 'nothing'}), by hit location, armour less armorPen`,
+        f: r => r2(hitDamage(weaponOf(X, r.id), 1, 0, armorOf(X, T.set))) })),
+      ...shields.map(S => ({ name: `through ${S.id}`, desc: `expected damage of a hit blocked by ${S.name} (${S.id}, odolnost ${pct(S.breakResist || 0)} %), no armour, skill 0: average × blockedDamage × (1 − breakResist)`,
+        f: r => { const W = weaponOf(X, r.id); return W.blockedDamage > 0 ? r2(hitDamage(W, W.blockedDamage * (1 - (S.breakResist || 0)), 0, {})) : 0; } })),
       ...enemies.map(E => ({ name: `hits: ${E.id}`, desc: `landed hits (skill 0) to kill ${E.name} (${E.id}, ${E.health} health), with its armour by hit location, head hits × ${C.combat.headDamage}`,
         f: r => Math.ceil(E.health / hitDamage(weaponOf(X, r.id), 1, 0, armorOf(X, loadoutOf(E)))) })),
       ...(armored ? [
         { name: 'dmg vs armored', desc: `expected damage of a swing that hits (skill 0) against the armored test enemy ${armored.name} (${armored.id}: AR ${armoredAr.head} / ${armoredAr.chest} / ${armoredAr.legs}, block ${pct(armoredBlock)} %): armour less armorPen, a blocked hit deals blockedDamage`,
-          f: r => r2(swingDamage(weaponOf(X, r.id), 1, 0, armoredAr, armoredBlock)) },
-        { name: 'DPS vs armored', desc: `dmg vs armored × hit chance (skill 0) / swingTime`, f: r => { const W = weaponOf(X, r.id); return r2(swingDamage(W, 1, 0, armoredAr, armoredBlock) * G.hitChanceAt(0) / W.swingTime); } },
+          f: r => r2(swingDamage(weaponOf(X, r.id), 1, 0, armoredAr, armoredBlock, armoredResist)) },
+        { name: 'DPS vs armored', desc: `dmg vs armored × hit chance (skill 0) / swingTime`, f: r => { const W = weaponOf(X, r.id); return r2(swingDamage(W, 1, 0, armoredAr, armoredBlock, armoredResist) * G.hitChanceAt(0) / W.swingTime); } },
       ] : []),
     ];
     case 'armor': return [
       { name: 'reduction %', desc: `damage reduction of hits on its location: AR / (AR + ${C.combat.armorK})`, f: r => r.slot === 'shield' ? null : pct(G.armorReduction(r.AR)) },
       { name: 'block % (0/50/100)', desc: 'shields: block chance at Blocking 0 / 50 / 100', f: r => r.slot !== 'shield' ? null : [0, 50, 100].map(b => nf.format(pct(r.baseBlock + b / 100 * r.skillBonus))).join(' / ') },
+      { name: 'odolnost %', desc: 'shields: breakResist, how much of the blockedDamage that goes through a block the shield stops (a blocked hit deals blockedDamage × (1 − breakResist))', f: r => r.slot !== 'shield' ? null : pct(r.breakResist || 0) },
     ];
     case 'enemies': return [
       { name: 'DPS vs hero', desc: `expected damage per second against the hero with the starting gear (${Object.values(C.player.equipment).filter(Boolean).join(', ')}; Blocking 0): hit chance × ((1 − block) × damage after armour + block × the weapon's blockedDamage share) / swingTime; block = shield + the hero's weapon parryBonus`,
@@ -213,7 +231,7 @@ const VIEWS = [
 /* ---------- page state ---------- */
 const show = v => v == null || v === '' ? '' : typeof v === 'number' ? nf.format(v) : typeof v === 'boolean' ? (v ? '1' : '0') : String(v);
 const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const state = { view: VIEWS[0].key, sort: null, dir: 1, filter: '', onlyBad: false, withCalc: false };
+const state = { view: VIEWS[0].key, sort: null, dir: 1, filter: '', onlyBad: false, withCalc: false, material: '', tier: '', group: '' };
 const tabs = $('#tabs'), panel = $('#panel');
 let current = null, editing = null, saving = false;
 
@@ -241,15 +259,16 @@ function refresh(full = true) {   // after an edit: validate everything again, r
   if (full) render(); else { current = { V: current.V, ...current.V.build() }; drawBody(); }
 }
 
-tabs.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; commitEdit(); Object.assign(state, { view: b.dataset.k, sort: null, dir: 1, filter: '', onlyBad: false }); location.hash = b.dataset.k; drawTabs(); render(); });
+tabs.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; commitEdit(); Object.assign(state, { view: b.dataset.k, sort: null, dir: 1, filter: '', onlyBad: false, material: '', tier: '' }); location.hash = b.dataset.k; drawTabs(); render(); });
 if (VIEWS.some(v => v.key === location.hash.slice(1))) state.view = location.hash.slice(1);
-window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k !== state.view && VIEWS.some(v => v.key === k)) { commitEdit(); Object.assign(state, { view: k, sort: null, dir: 1, filter: '', onlyBad: false }); drawTabs(); render(); } });
+window.addEventListener('hashchange', () => { const k = location.hash.slice(1); if (k !== state.view && VIEWS.some(v => v.key === k)) { commitEdit(); Object.assign(state, { view: k, sort: null, dir: 1, filter: '', onlyBad: false, material: '', tier: '' }); drawTabs(); render(); } });
 
 function render() {
   const V = VIEWS.find(v => v.key === state.view); current = { V, ...V.build() };
   const ed = current.editable;
   panel.innerHTML = `<div class="head"><h2>${esc(V.title)}</h2><code>data/${V.file}</code><span class="desc">${esc(V.desc)}</span></div>
     <div class="tools"><input type="search" placeholder="Filter…" value="${esc(state.filter)}">
+      ${matTools()}
       ${current.csv ? `<label><input type="checkbox" data-o="onlyBad" ${state.onlyBad ? 'checked' : ''}> only rows with problems</label>` : ''}
       ${ed ? '<button data-act="add" title="A new empty row at the end">+ Add row</button><button data-act="discard" title="Back to the file as last loaded or saved">Discard changes</button>' : ''}
       <button data-act="csv">Download CSV</button>
@@ -260,6 +279,7 @@ function render() {
   const input = panel.querySelector('input[type=search]');
   input.addEventListener('input', () => { state.filter = input.value; drawBody(); });
   panel.querySelectorAll('input[data-o]').forEach(c => c.addEventListener('change', () => { state[c.dataset.o] = c.checked; drawBody(); }));
+  panel.querySelectorAll('select[data-s]').forEach(c => c.addEventListener('change', () => { state[c.dataset.s] = c.value; drawBody(); }));
   panel.querySelector('[data-act=csv]').addEventListener('click', download);
   panel.querySelector('[data-act=add]')?.addEventListener('click', () => addRow());
   panel.querySelector('[data-act=discard]')?.addEventListener('click', discard);
@@ -273,14 +293,29 @@ function drawHead() {
     drawHead(); drawBody(); };
 }
 const sortKey = (c, v) => v == null || v === '' ? null : c.num ? (Number.isFinite(parseNumber(v, { percent: c.sc?.percent })) ? parseNumber(v, { percent: c.sc?.percent }) : String(v)) : v;
+// material / tier filter and grouping (tables with those columns): selects for the tools bar
+const hasCol = n => current?.columns.some(c => c.name === n);
+const valuesOf = n => [...new Set(current.rows.map(r => r.cells[n]).filter(v => v != null && v !== ''))].sort((a, b) => (+a - +b) || String(a).localeCompare(String(b), 'cs'));
+function matTools() {
+  if (!hasCol('material') && !hasCol('tier')) return '';
+  const sel = (key, label, vals) => `<label>${label} <select data-s="${key}"><option value="">all</option>${vals.map(v => `<option${String(state[key]) === String(v) ? ' selected' : ''}>${esc(show(v))}</option>`).join('')}</select></label>`;
+  return (hasCol('material') ? sel('material', 'material', valuesOf('material')) : '') + (hasCol('tier') ? sel('tier', 'tier', valuesOf('tier')) : '')
+    + `<label>group by <select data-s="group"><option value="">—</option>${['material', 'tier'].filter(hasCol).map(n => `<option${state.group === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`;
+}
+const groupOf = row => state.group && hasCol(state.group) ? show(row.cells[state.group] ?? '') : null;
 function visibleRows() {
   const terms = norm(state.filter).split(/\s+/).filter(Boolean), cols = current.columns;
-  let rows = current.rows.filter(r => (r.r && !r.r.orig) || ((!state.onlyBad || r.bad) && terms.every(t => cols.some(c => norm(show(r.cells[c.name])).includes(t)))));   // new rows always show
+  const byMat = r => (!state.material || !hasCol('material') || show(r.cells.material) === state.material) && (state.tier === '' || !hasCol('tier') || show(r.cells.tier) === state.tier);
+  let rows = current.rows.filter(r => (r.r && !r.r.orig) || ((!state.onlyBad || r.bad) && byMat(r) && terms.every(t => cols.some(c => norm(show(r.cells[c.name])).includes(t)))));   // new rows always show
   if (state.sort != null) {
     const c = cols[state.sort];
     rows = [...rows].sort((a, b) => { const x = sortKey(c, a.cells[c.name]), y = sortKey(c, b.cells[c.name]);
       if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;
       return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'cs')) * state.dir; });
+  }
+  if (groupOf(rows[0] || { cells: {} }) !== null) {   // grouped: stable by the group value (tiers numerically), the sort kept inside a group
+    const key = r => groupOf(r), num = state.group === 'tier';
+    rows = rows.map((r, i) => [r, i]).sort(([a, i], [b, j]) => { const x = key(a), y = key(b); return (num ? (+x || 0) - (+y || 0) : x.localeCompare(y, 'cs')) || i - j; }).map(([r]) => r);
   }
   return rows;
 }
@@ -288,10 +323,14 @@ function drawBody() {
   const rows = visibleRows(), cols = current.columns, ed = current.editable;
   panel.querySelector('.count').textContent = `${rows.length} of ${current.rows.length} rows`;
   const tb = panel.querySelector('tbody'); if (!tb) return;
+  let lastGroup;
+  const width = cols.length + (ed ? 1 : 0);
   tb.innerHTML = rows.map(row => {
+    const gv = groupOf(row), head = gv !== null && gv !== lastGroup ? `<tr class="group"><td colspan="${width}">${esc(state.group)}: ${esc(gv || '—')} · ${rows.filter(r => groupOf(r) === gv).length}</td></tr>` : '';
+    lastGroup = gv;
     const R = row.r, cls = [row.bad ? 'bad' : '', R && !R.orig ? 'new' : '', R?.del ? 'del' : ''].filter(Boolean).join(' ');
     const act = ed ? `<td class="act">${R.del ? `<button data-act="restore" title="Keep this row">↺</button>` : `<button data-act="dup" title="Duplicate this row below">⧉</button><button data-act="del" title="Delete this row (on save)">✕</button>`}</td>` : '';
-    return `<tr class="${cls}" data-uid="${R ? R.uid : ''}"${row.line ? ` title="row ${row.line}"` : ''}>${act}` + cols.map(c => {
+    return head + `<tr class="${cls}" data-uid="${R ? R.uid : ''}"${row.line ? ` title="row ${row.line}"` : ''}>${act}` + cols.map(c => {
       const v = row.cells[c.name], prob = row.bad && (row.bad.get(c.name) || (cols[0] === c && row.bad.get('')));
       const changed = c.data && R && R.orig && R.cells[c.i] !== R.orig[c.i];
       const num = typeof v === 'number' || (c.num && v !== '' && v != null);

@@ -52,6 +52,21 @@ const CODE = {
     gambeson: '#CDBB8C', gambesonSeam: '#A8956A', leatherArmor: '#7A5233', leatherDark: '#553823', mail: '#9DA4AC', mailDark: '#767D85',   // armour
     coin: '#E2B53E', coinEdge: '#A8781E', cabbage: '#7FA84A', cabbageLight: '#B4D37A', cabbageDark: '#5C8236', meat: '#94502A', sausage: '#8E3A22', sausageDark: '#6A2716', sausageFat: '#E8C9A8', meatCrust: '#6A3417', meatFat: '#D9A272', bone: '#EDE3CC', pouch: '#A0703F', pouchDark: '#6E4A2C', glint: '#FFF6CF', bread: '#B9824A', breadTop: '#D9A464', sack: '#B59A6A', sackTie: '#6B4A2F', linen: '#E9E0CB', splinter: '#B08050', boots: '#3E2C1E',   // items, loot bag
     banditTunic: '#6B6048', banditPants: '#4A4038', banditHood: '#4F5A3C', banditHair: '#3E2C1E', leather: '#7A5A3A', enemySilhouette: '#E0563A',   // bandit
+    // item materials (CODE.materials): the main colour of the metal / wooden parts and a darker one for fittings, rims, rivets
+    matWood: '#8B6A45', matWoodDark: '#6A4E31', matBronze: '#B08D57', matBronzeDark: '#86693D', matIron: '#6E7276', matIronDark: '#4E5256',
+    matSteel: '#C9D1D9', matSteelDark: '#98A3AE', woodDark: '#5A3E28',
+    steelShieldBoard: '#4A3424', steelShieldPaint: '#2E4560',   // the darker painted board of Štít s ocelovou puklicí
+  },
+  /* ---------- item materials (data/weapons.csv, armor.csv `material`) ----------
+     An item's model is built with its material's colours (items/models.js materialPart): a metal material recolours the
+     model's metal parts (colour keys metal, mail → main; mailDark → dark), wood recolours its wooden parts (wood,
+     woodLight → main; woodDark → dark). shine = specular strength on the world model and the icons (steel the strongest);
+     metalness / roughness = the portrait's metal (hero/portraitGear.js). cloth and leather keep the model's own colours. */
+  materials: {
+    wood: { main: 'matWood', dark: 'matWoodDark', parts: 'wood' },
+    bronze: { main: 'matBronze', dark: 'matBronzeDark', parts: 'metal', shine: .3, metalness: .9, roughness: .5 },
+    iron: { main: 'matIron', dark: 'matIronDark', parts: 'metal', shine: .12, metalness: .7, roughness: .85 },
+    steel: { main: 'matSteel', dark: 'matSteelDark', parts: 'metal', shine: .85, metalness: .95, roughness: .4 },
   },
   layout: {
     ridge: { z: -.46, wave: .07, waveFreq: 3.2, gentleFreq: 2.6, gentlePhase: 1, cliffWidth: 5, slopeWidth: 24 },
@@ -138,7 +153,9 @@ const CODE = {
               // `pole` = where the elbow points, `wrist` = how far the hand follows the forearm (0) or the shield's facing (1),
               // `breathe` = the shoulder's breathing swing (rad); chosen so the right arm and the weapon keep ≥ debug.minShieldGap
               // from the shield (K in debug mode checks it)
-              guard: { armR: [-.22, 0, -.32], foreR: [-1.3, 0, .12], weaponDir: [-.46, 1, .3],
+              // twoHandDir = a two-handed weapon's direction (resting on the ground: point or head down by the right foot); a second dagger
+              // in the left hand takes the right arm's guard mirrored
+              guard: { armR: [-.22, 0, -.32], foreR: [-1.3, 0, .12], weaponDir: [-.46, 1, .3], twoHandDir: [-.3, -1, .3],
                        shieldArm: { grip: [.165, -.3, .48], face: [0, .06, 1], pole: [.8, -1, -.1], wrist: .5, breathe: .008 } },
               // the round shield (hero/portraitGear.js; shield frame: y = out of the face, x = along the handgrip): board radius,
               // face profile [radius, height], board thickness, the central hole, the iron boss (base height, outer / inner radius)
@@ -164,7 +181,7 @@ const CODE = {
     raiseSharpness: 9,                         // how fast the visible wind-up follows the charge (shown only within rechargeRange)
     maxTwist: 1.5, twistSharpness: 10,         // upper body turns up to ±1.5 rad toward the target
     flashTime: .18,                                         // hit-flash time (s)
-    quickEquipKeys: ['dagger', 'sword', 'axe'],             // keys 1 / 2 / 3 equip the first weapon of that class from the pack
+    quickEquipKeys: ['dagger', 'sword', 'axe', 'mace'],     // keys 1 / 2 / 3 / 4 equip the first weapon of that class from the pack
     fx: { targetColor: '#E8533A', whooshColor: '#FFFFFF', thunkColor: '#E8C898', throughColor: '#FF8A3A', parryColor: '#EEF2F6',   // block rings: shield, broken through, parried
           throughShake: .22,                                // extra camera trauma when a blow breaks through a block
           ringOpacity: .85, numberTime: .9, numberRise: 1.1, missTrail: .3,
@@ -195,6 +212,9 @@ const CODE = {
     strain: { from: .45, shake: .055, freq: 41, lean: .07 },
     lower: { time: .7, sharpness: 5, depth: .6, bow: .2 },
     recovery: { lean: .3, full: .6 },
+    // two-handed weapons (hero/animator.js): both arms by IK onto the grip, the left fist gripGap m toward the pommel; the
+    // chest's wind-up / chop twist × twist (a wider wind-up, a heavier chop); the grip's keys are TWO_HAND in hero/clips.js
+    twoHand: { gripGap: .1, twist: 1.6 },
     ik: { maxStep: .35, iterations: 24 },          // foot IK: the largest ground height difference a foot follows, CCD iterations
   },
   // enemy looks (colour keys from `colors`), named by the `look` column of data/enemies.csv; every other enemy value
@@ -290,7 +310,7 @@ for (const r of T.enemies) {
   if (!look) { dataError('enemies.csv', `row ${r._line}, column look`, `unknown look "${r.look}" (CONFIG.enemyLooks in src/config.js: ${Object.keys(CONFIG.enemyLooks).join(', ')}) – the first one is used`); look = Object.values(CONFIG.enemyLooks)[0]; }
   CONFIG.enemies[r.id] = {
     id: r.id, kind: r.kind, name: r.name, maxHealth: r.health, damageScale: r.damageScale, radius: CONFIG.enemy.radius,
-    skills: { dagger: r.skill, sword: r.skill, axe: r.skill, blocking: r.blocking },
+    skills: { dagger: r.skill, sword: r.skill, axe: r.skill, mace: r.skill, blocking: r.blocking },
     walkSpeed: r.walkSpeed, runSpeed: r.runSpeed, sightRange: r.aggroRange, loseRange: r.loseRange, idleTime: CONFIG.enemy.idleTime,
     regen: r.regen, regenDelay: r.regenDelay, repathInterval: CONFIG.enemy.repathInterval, respawnTime: r.respawnTime, behavior: r.behavior,
     loadout: { weapon: r.weapon, head: r.head, chest: r.chest, legs: r.legs, shield: r.shield }, lootTable: r.lootTable, look,

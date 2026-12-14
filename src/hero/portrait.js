@@ -14,7 +14,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../config.js';
 import { adiff, bump, ringBody, seeded, spindle, taper, tube } from './portraitGeo.js';
 import { buildGear } from './portraitGear.js';
-import { getItem } from '../items/items.js';
+import { getItem, isTwoHanded } from '../items/items.js';
 import { sampleClip } from './clips.js';
 
 // the fist's grip centre in the hand (wrist) frame; y is scaled by the body's limb scale
@@ -462,19 +462,26 @@ export function createPortraitModel(textures) {
       R: { relaxed: act('portrait:armR:relaxed', ['armR', 'foreR', 'handR'], t => { const b = br(t); return { armR: [.05 + b * .01, 0, -.07 - b * .006], foreR: [-.14, 0, 0], handR: [0, .2, 0] }; }),
            guard: act('portrait:armR:guard', ['armR', 'foreR', 'handR'], t => { const g = CONFIG.portrait.guard; return { armR: [g.armR[0] + br(t) * .008, g.armR[1], g.armR[2]], foreR: g.foreR }; }), w: 0 },
       L: { relaxed: act('portrait:armL:relaxed', ['armL', 'foreL', 'handL'], t => { const b = br(t); return { armL: [.03 + b * .01, 0, .1 + b * .006], foreL: [-.16, 0, 0], handL: [0, -.2, 0] }; }),
-           guard: act('portrait:armL:guard', ['armL', 'foreL', 'handL'], t => ({ armL: ik.armL.clone().multiply(_qb.setFromAxisAngle(_x, br(t) * SA.breathe)), foreL: ik.foreL, handL: ik.handL })), w: 0 },
+           guard: act('portrait:armL:guard', ['armL', 'foreL', 'handL'], t => ({ armL: ik.armL.clone().multiply(_qb.setFromAxisAngle(_x, br(t) * SA.breathe)), foreL: ik.foreL, handL: ik.handL })),
+           // a second dagger: the weapon arm's guard mirrored (Euler x kept, y and z negated)
+           dagger: act('portrait:armL:dagger', ['armL', 'foreL', 'handL'], t => { const g = CONFIG.portrait.guard; return { armL: [g.armR[0] + br(t) * .008, -g.armR[1], -g.armR[2]], foreL: [g.foreR[0], -g.foreR[1], -g.foreR[2]] }; }), w: 0, wd: 0 },
     };
   }
   // advance the mixer; the arm poses cross-fade toward what is worn (snap: jump there at once)
   function pose(R, dt, snap) {
-    for (const [s, want] of [['R', worn.weapon ? 1 : 0], ['L', worn.shield ? 1 : 0]]) {
-      const A = R.arm[s]; A.w = snap ? want : A.w + (want - A.w) * (1 - Math.exp(-dt / .08));
-      A.guard.setEffectiveWeight(A.w); A.relaxed.setEffectiveWeight(1 - A.w);
+    const offW = getItem(worn.shield)?.type === 'weapon', ease = (w, want) => snap ? want : w + (want - w) * (1 - Math.exp(-dt / .08));
+    for (const [s, want, wantD] of [['R', worn.weapon ? 1 : 0, 0], ['L', worn.shield && !offW ? 1 : 0, offW ? 1 : 0]]) {
+      const A = R.arm[s]; A.w = ease(A.w, want); A.wd = ease(A.wd || 0, wantD);
+      A.guard.setEffectiveWeight(A.w); A.dagger?.setEffectiveWeight(A.wd); A.relaxed.setEffectiveWeight(Math.max(0, 1 - A.w - A.wd));
     }
     R.mixer.update(dt);
-    const arm = R.arms[0];
-    if (worn.weapon && arm.grip) {   // the grip, oriented in the chest frame: the weapon upright, a little forward and outward
-      const d = _v1.set(...CONFIG.portrait.guard.weaponDir).normalize(), y = _v2.copy(d).negate(), z = _v3.set(0, 0, -1).addScaledVector(y, y.z).normalize();
+    // the grips, oriented in the chest frame: a weapon upright, a little forward and outward (the left one mirrored); a
+    // two-handed weapon rests point (or head) down on the ground
+    const G = CONFIG.portrait.guard;
+    for (const [i, on, dir] of [[0, worn.weapon, isTwoHanded(worn.weapon) ? G.twoHandDir : G.weaponDir], [1, offW, G.weaponDir]]) {
+      const arm = R.arms[i]; if (!on || !arm.grip) continue;
+      const d = _v1.set(...dir).normalize(); if (i) d.x = -d.x;
+      const y = _v2.copy(d).negate(), z = _v3.set(0, 0, -1).addScaledVector(y, y.z).normalize();
       orientIn(arm.grip, R.chest, _v4.crossVectors(y, z), y, z);
     }
     // the shield needs nothing here: it hangs on the left fist's grip group (its handgrip in the fist)
@@ -497,9 +504,10 @@ export function createPortraitModel(textures) {
       worn[slot] = id(slot);
       if (slot === 'weapon' || slot === 'shield') {
         const arm = rig.arms[slot === 'weapon' ? 0 : 1];
-        buildHand(rig, arm, worn[slot] ? (slot === 'weapon' ? 'grip' : 'shield') : 'relaxed');
+        buildHand(rig, arm, worn[slot] ? (slot === 'weapon' || getItem(worn[slot])?.type === 'weapon' ? 'grip' : 'shield') : 'relaxed');   // a second dagger: a weapon grip
       }
-      buildGear(rig, slot, getItem(worn[slot])?.model ?? null, worn);
+      const it = getItem(worn[slot]);
+      buildGear(rig, slot, it?.model ?? null, worn, it?.material ?? null);   // in the item's material (portraitGear.js)
     }
     rig.head.crown.visible = !worn.head;   // under head gear the crown hair (or the covering's cap) is hidden; braids, tails and beard stay
     buildGear(rig, 'belt', null, worn);    // the belt sits over the outermost torso layer
@@ -517,7 +525,7 @@ export function createPortraitModel(textures) {
     setEquipment(eq) { if (rig) { dress(eq, false); pose(rig, 0, false); } },
     // debug (shield clearance check): the pose at loop time t with the arm poses snapped; the parts to compare
     debugPose(t) { if (!rig) return null; rig.mixer.setTime(t); pose(rig, 0, true); rig.body.updateMatrixWorld(true);
-      return { frame: worn.shield ? rig.shieldFace : null, shield: rig.shieldFace, arm: rig.arms[0].shoulder, armL: rig.arms[1].shoulder, handL: rig.arms[1].hand, gripL: rig.arms[1].grip }; },
+      return { frame: getItem(worn.shield)?.type === 'shield' ? rig.shieldFace : null, shield: rig.shieldFace, arm: rig.arms[0].shoulder, armL: rig.arms[1].shoulder, handL: rig.arms[1].hand, gripL: rig.arms[1].grip }; },
     animate(t) { if (!rig) return; const dt = lastT === null ? 0 : Math.min(.1, Math.max(0, t - lastT)); lastT = t; pose(rig, dt, false); },
   };
 }

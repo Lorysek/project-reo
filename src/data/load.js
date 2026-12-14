@@ -114,12 +114,20 @@ export function readGameData(texts, failed = {}) {
   const J = (file, path, msg) => err(file, path, msg);
   const kinds = new Set(tables.enemies.map(o => o.kind));
   const isPair = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
+  // the left hand: a shield, or a dualWield weapon while the right hand holds one too; nothing beside a two-handed weapon
+  const weaponRow = v => items.get(v)?.key === 'weapons' ? items.get(v).row : null;
+  const offhandOk = (main, v) => { const w = weaponRow(v); return w ? !!(w.dualWield && weaponRow(main)?.dualWield) : items.get(v)?.key === 'armor' && items.get(v).row.slot === 'shield'; };
+  for (const E of tables.enemies) {
+    const where = c => `row ${E._line}, column ${c}${colAt.enemies?.[c] != null ? ` (${columnLetter(colAt.enemies[c])})` : ''}`;
+    if (E.shield && weaponRow(E.weapon)?.hands === 2) { err('enemies.csv', where('shield'), `a two-handed weapon "${E.weapon}" leaves no hand for the shield "${E.shield}" – left empty`); E.shield = null; }
+  }
   const eq = cfg.player?.equipment;
   if (eq && typeof eq === 'object') for (const [slot, v] of Object.entries(eq)) {
     if (v == null) continue;
-    const it = items.get(v), ok = it && (slot === 'weapon' ? it.key === 'weapons' : it.key === 'armor' && it.row.slot === slot);
-    if (!ok) { J('config.json', `player.equipment.${slot}`, `"${v}" is not a ${slot} item – left empty`); eq[slot] = null; }
+    const it = items.get(v), ok = it && (slot === 'weapon' ? it.key === 'weapons' : slot === 'shield' ? offhandOk(eq.weapon, v) : it.key === 'armor' && it.row.slot === slot);
+    if (!ok) { J('config.json', `player.equipment.${slot}`, `"${v}" is not a ${slot === 'shield' ? 'shield (or a dualWield weapon beside a dualWield weapon)' : `${slot} item`} – left empty`); eq[slot] = null; }
   }
+  if (eq?.shield && weaponRow(eq.weapon)?.hands === 2) { J('config.json', 'player.equipment.shield', `the two-handed weapon "${eq.weapon}" leaves no hand for "${eq.shield}" – left empty`); eq.shield = null; }
   if (Array.isArray(cfg.player?.inventory)) cfg.player.inventory = cfg.player.inventory.filter(([v], k) => items.has(v) || (J('config.json', `player.inventory[${k}]`, `unknown item "${v}" – skipped`), false));
 
   const npcs = Array.isArray(json.npcs) ? json.npcs : (json.npcs && J('npcs.json', '', 'must be a list [ … ]'), json.npcs = []);

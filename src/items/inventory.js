@@ -1,10 +1,14 @@
 // The hero's pack and equipment: weight and carry capacity, and every item move the UI can ask for
-// (pack ↔ equipment slot ↔ loot bag ↔ ground), eating food from the pack, and buying from a merchant (money = zlaťáky). The data lives in gameState (inventory, player.equipment) and in the
+// (pack ↔ equipment slot ↔ loot bag ↔ ground), eating food from the pack, and buying from a merchant (money = zlaťáky).
+// Hands: the 'shield' slot is the left hand. A two-handed weapon (hands 2) empties it (the shield goes to the pack); a shield
+// put into it while a two-handed weapon is held sends that weapon to the pack; an off-hand weapon (dualWield) goes there only
+// beside a dualWield weapon in the right hand (a shield and an off-hand weapon are mutually exclusive: one slot). Each such
+// move shows a short message. The data lives in gameState (inventory, player.equipment) and in the
 // loot bag records; this module only changes that data and announces it ('changed'), the views follow.
 import { CONFIG } from '../config.js';
 import { gameState } from '../state/gameState.js';
 import { createEmitter } from '../utils/events.js';
-import { CURRENCY, SLOTS, countName, foodOf, getItem, itemWeight } from './items.js';
+import { CURRENCY, SLOTS, canDualWield, countName, fitsSlot, foodOf, getItem, isTwoHanded, itemWeight } from './items.js';
 import { eatFood } from './food.js';
 import { addToBag } from '../entities/LootBag.js';
 
@@ -44,7 +48,22 @@ export function createInventory({ entities, notify, dropToGround }) {
     else if (ref.kind === 'equip') eq()[ref.slot] = inst || null;
     else if (ref.kind === 'loot') { if (inst) ref.bag.state.items[ref.i] = inst; else ref.bag.state.items.splice(ref.i, 1); }
   }
-  const fits = (inst, slot) => !inst || getItem(inst.id)?.slot === slot;
+  const fits = (inst, slot) => !inst || fitsSlot(inst.id, slot, eq());
+  const slotRefusal = (inst, slot) => slot === 'shield' && getItem(inst.id)?.type === 'weapon'
+    ? (getItem(inst.id).stats.dualWield ? `${getItem(inst.id).name} do levé ruky jen s dýkou v pravé ruce` : `Do levé ruky patří štít nebo druhá dýka`)
+    : `${getItem(inst.id).name} nepatří do slotu`;
+  const nm = inst => getItem(inst.id)?.name ?? inst.id;
+  // After an item went into (or left) a hand: keep the hands consistent, moving what no longer fits into the pack (or onto the
+  // ground when the pack is full). placed = the slot that changed. Returns the message explaining the move, or null.
+  function settleHands(placed) {
+    const e = eq(), w = e.weapon, l = e.shield, offWeapon = l && getItem(l.id)?.type === 'weapon';
+    if (placed === 'weapon' && w && l && isTwoHanded(w.id)) { e.shield = null; stow(l); return `${nm(w)} je obouruční: ${nm(l)} jde do batohu`; }
+    if (placed === 'weapon' && w && offWeapon && !canDualWield(w.id)) { e.shield = null; stow(l); return `${nm(l)} jde do batohu: druhou dýku lze nosit jen s dýkou v pravé ruce`; }
+    if (placed === 'shield' && l && !offWeapon && w && isTwoHanded(w.id)) { e.weapon = null; stow(w); return `${nm(w)} jde do batohu: obouruční zbraň potřebuje obě ruce, levou teď drží ${nm(l)}`; }
+    if (!w && offWeapon) { e.weapon = l; e.shield = null; }   // the right hand emptied: the off-hand weapon moves into it
+    return null;
+  }
+  const settle = slot => { const m = settleHands(slot); if (m) notify(m); };
   const firstFree = () => inv().findIndex(c => !c);
   const heavy = kg => carriedWeight() + kg > CONFIG.inventory.refuseAt * CONFIG.inventory.capacity + 1e-9;
   const refuseHeavy = () => fail(`Příliš těžké: víc než ${Math.round(CONFIG.inventory.refuseAt * CONFIG.inventory.capacity)} kg neuneseš`);
@@ -66,31 +85,42 @@ export function createInventory({ entities, notify, dropToGround }) {
     if (from.kind === to.kind && (from.i === to.i && from.bag === to.bag) && from.slot === to.slot) return false;
     const fromBag = from.kind === 'loot';
     if (fromBag && to.kind !== 'loot' && to.kind !== 'ground' && heavy(itemWeight(a))) return refuseHeavy();
-    if (to.kind === 'ground') { set(from, null); dropToGround(a); return done(from, to); }
+    if (to.kind === 'ground') { set(from, null); dropToGround(a); if (from.kind === 'equip') settle(from.slot); return done(from, to); }
     if (to.kind === 'loot') {   // into a bag (from the pack or a slot)
       if (from.kind === 'loot' && from.bag === to.bag) return false;
-      set(from, null); addToBag(to.bag, a); return done(from, to);
+      set(from, null); addToBag(to.bag, a); if (from.kind === 'equip') settle(from.slot); return done(from, to);
     }
     if (to.kind === 'equip') {   // equip, swapping with what is worn
-      if (!fits(a, to.slot)) return fail(`${getItem(a.id).name} nepatří do slotu`);
+      if (from.kind === 'equip') {   // between the two hands: only two dualWield weapons trade places
+        const b = get(to); if (!b || !canDualWield(a.id) || !canDualWield(b.id)) return fail(slotRefusal(a, to.slot));
+        set(from, b); set(to, a); return done(from, to);
+      }
+      if (!fits(a, to.slot)) return fail(slotRefusal(a, to.slot));
       const old = get(to);
       set(from, null); set(to, a);
       if (old) { if (from.kind === 'inv' && !inv()[from.i]) inv()[from.i] = old; else stow(old); }
+      settle(to.slot);
       return done(from, to);
     }
     // to the pack
     const b = get(to), ia = getItem(a.id);
     if (b && b.id === a.id && ia.stackable) { b.n += a.n; set(from, null); return done(from, to); }   // merge stacks
-    if (!b) { set(to, a); set(from, null); return done(from, to); }
+    if (!b) { set(to, a); set(from, null); if (from.kind === 'equip') settle(from.slot); return done(from, to); }
     if (from.kind === 'inv') { inv()[from.i] = b; inv()[to.i] = a; return done(from, to); }         // swap two pack cells
-    if (from.kind === 'equip' && fits(b, from.slot)) { set(from, b); set(to, a); return done(from, to); }   // swap with a fitting item
+    if (from.kind === 'equip' && fits(b, from.slot)) { set(from, b); set(to, a); settle(from.slot); return done(from, to); }   // swap with a fitting item
     if (!addToPack(a)) return fail('Batoh je plný');                                             // occupied: first free cell instead
-    set(from, null); return done(from, to);
+    set(from, null); if (from.kind === 'equip') settle(from.slot); return done(from, to);
   }
   function done(...refs) { for (const r of refs) if (r.kind === 'loot') events.emit('lootChanged', r.bag); changed(); return true; }
 
-  // Double-click: equip from the pack (swap) or unequip to the pack.
-  function equipFromPack(i) { const a = inv()[i], slot = getItem(a?.id)?.slot; return slot ? move({ kind: 'inv', i }, { kind: 'equip', slot }) : false; }
+  // Double-click: equip from the pack (swap) or unequip to the pack. A dualWield weapon goes into the left hand when the right
+  // hand already holds a dualWield weapon and the left hand is free (or holds another off-hand weapon); else into the right hand.
+  function equipFromPack(i) {
+    const a = inv()[i], it = getItem(a?.id); let slot = it?.slot; if (!slot) return false;
+    const l = eq().shield;
+    if (slot === 'weapon' && it.stats.dualWield && canDualWield(eq().weapon?.id) && (!l || getItem(l.id)?.type === 'weapon')) slot = 'shield';
+    return move({ kind: 'inv', i }, { kind: 'equip', slot });
+  }
   function unequip(slot) {
     const a = eq()[slot]; if (!a) return false;
     const i = firstFree(); if (i < 0) return fail('Batoh je plný');

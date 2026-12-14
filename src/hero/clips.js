@@ -46,6 +46,46 @@ export const ARM_L = {
   guard: { armL: [-.4, -.8, .4], foreL: [-2, .8, 0], handL: [0, 0, 0] },   // the forearm across behind the shield, its face forward; fitted with the K clearance check
 };
 
+// Left arm with a second dagger (dual wield): GUARD = the weapon arm's guard mirrored; the left hand stabs where the right
+// one slashes: MID / BACK = the wind-up (the fist drawn back to the hip, the forearm level, the point forward), ANTIC = drawn
+// a little further, END = the thrust (arm straight forward, a little across toward the middle), OVER = its overshoot.
+export const ARM_LD = {
+  guard: { armL: [-.42, 0, .36], foreL: [-1.2, 0, 0], handL: [-1.32, 0, -.22] },
+  mid: { armL: [-.05, 0, .3], foreL: [-1.6, 0, 0], handL: [-.6, 0, 0] },
+  back: { armL: [.45, 0, .22], foreL: [-1.95, 0, 0], handL: [-.25, 0, 0] },
+  antic: { armL: [.55, 0, .22], foreL: [-2.05, 0, 0], handL: [-.2, 0, 0] },
+  end: { armL: [-1.4, 0, -.12], foreL: [-.08, 0, 0], handL: [-.12, 0, 0] },
+  over: { armL: [-1.5, 0, -.14], foreL: [-.04, 0, 0], handL: [-.1, 0, 0] },
+};
+// Two-handed weapons: no clips for the arms but keys of the grip, solved by IK in hero/animator.js. G = the right fist's grip
+// centre (model bind space; the chest's frame turns it with the body), D = the direction of the blade or head from the grip,
+// pole = where the right elbow points (the left one mirrored). GUARD holds the weapon up and forward across the body; the
+// wind-up (MID, TOP) lifts it over the right shoulder until it hangs back behind the head, ANTIC drops it further down the
+// back (a wider wind-up than one hand can make), APEX = the weapon passing upright over the head, END is the chop's end in front and below, OVER its overshoot; PARRY lifts
+// the weapon across in front of the face to catch a blow (a parry without a shield).
+export const TWO_HAND = {
+  guard: { G: [.03, 1.22, .38], D: [.12, .8, .55], pole: [-.6, -1, -.2] },
+  mid: { G: [-.1, 1.45, .3], D: [-.15, .9, -.35], pole: [-.8, -.4, .3] },
+  top: { G: [-.15, 1.72, .08], D: [-.25, .35, -.9], pole: [-.8, 0, .6] },
+  antic: { G: [-.17, 1.76, .02], D: [-.2, .05, -1], pole: [-.8, 0, .6] },
+  apex: { G: [-.1, 1.62, .25], D: [-.05, 1, .15], pole: [-.8, -.2, .5] },
+  end: { G: [-.03, 1.1, .36], D: [0, -.45, 1], pole: [-.5, -1, -.2] },
+  over: { G: [-.02, 1.08, .36], D: [0, -.75, .65], pole: [-.5, -1, -.2] },
+  parry: { G: [0, 1.36, .3], D: [-.95, .3, .1], pole: [-.6, -.8, 0] },
+};
+const mixKey = (a, b, t) => ({ G: mixE(a.G, b.G, t), D: mixE(a.D, b.D, t), pole: mixE(a.pole, b.pole, t) });
+// the two-handed grip key: the wind-up by the raise 0…1, the strike by its clock t (or null)
+export function twoHandKey(raise, t) {
+  const K = TWO_HAND, C = CONFIG.combat, s = C.strikeTime, f = C.followTime;
+  if (t === null) return raise < .5 ? mixKey(K.guard, K.mid, smooth(raise * 2)) : mixKey(K.mid, K.top, smooth(raise * 2 - 1));
+  if (t < s * .28) return mixKey(K.top, K.antic, easeOut(t / (s * .28)));
+  if (t < s * .62) return mixKey(K.antic, K.apex, easeIn((t - s * .28) / (s * .34)));
+  if (t < s) return mixKey(K.apex, K.end, (t - s * .62) / (s * .38));
+  if (t < s + .05) return mixKey(K.end, K.over, easeOut((t - s) / .05));
+  return mixKey(K.over, K.guard, smooth((t - s - .05) / (f - .05)));
+}
+export const mixTwoHand = mixKey;
+
 /* ---------- analytic two-bone leg IK (used to build the leg keyframes) ---------- */
 const _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _e = new THREE.Euler(), _d = new THREE.Vector3(), _x = new THREE.Vector3(1, 0, 0), _z = new THREE.Vector3(0, 0, 1);
 // hips = { pos [x,y,z], rot [x,y,z] } in model space; foot target = ankle position in model space; pitch = foot pitch relative
@@ -135,10 +175,10 @@ const DEATH_KEYS = [
     thighR: [-.25, 0, 0], shinR: [.35, 0, 0], footR: [-.2, 0, 0], thighL: [-.4, 0, .1], shinL: [.6, 0, 0], footL: [-.25, 0, 0] }],
 ];
 
-/* ---------- the strike (right arm), keyed to CONFIG.combat strikeTime + followTime ---------- */
-function strikeKeys() {
+/* ---------- the strike (right arm; the left one's stab with a second dagger), keyed to CONFIG.combat strikeTime + followTime ---------- */
+function strikeKeys(P = ARM_R, back = 'top') {
   const C = CONFIG.combat, s = C.strikeTime, f = C.followTime;
-  return [[0, ARM_R.top], [s * .28, ARM_R.antic, easeOut], [s, ARM_R.end, easeIn], [s + .05, ARM_R.over, easeOut], [s + f, ARM_R.guard, smooth]];
+  return [[0, P[back]], [s * .28, P.antic, easeOut], [s, P.end, easeIn], [s + .05, P.over, easeOut], [s + f, P.guard, smooth]];
 }
 // the chest's twist during the wind-up and the strike (added by the animator): the right shoulder goes back as the weapon
 // rises and swings forward with the chop
@@ -173,14 +213,15 @@ export function sampleClip(name, duration, n, pose, bones, opts = {}) {
 }
 
 // All clips by layer: { legs: { idle, stance, walk, run, death }, torso: { idle, guard, walk, run, death },
-// armR: { idle, walk, run, windup, strike, death }, armL: { idle, guard, walk, run, death }, additive: { hit, block } }.
+// armR: { idle, walk, run, windup, strike, death }, armL: { idle, guard, walk, run, death, windupL, strikeL }, additive: { hit, block } }
+// (windupL / strikeL: the left hand's dagger with two daggers, scrubbed like the right arm's).
 let cache = null;
 export function getClips() {
   if (cache) return cache;
   const Lb = LAYER_BONES, Gw = gaitParams(false), Gr = gaitParams(true), N = 24;
   const breathe = (t, T) => Math.sin(TAU * t / T);
   const deathDur = DEATH_KEYS[DEATH_KEYS.length - 1][0], death = t => curve(DEATH_KEYS, t);
-  const C = CONFIG.combat, strikeDur = C.strikeTime + C.followTime, sk = strikeKeys();
+  const C = CONFIG.combat, strikeDur = C.strikeTime + C.followTime, sk = strikeKeys(), skL = strikeKeys(ARM_LD, 'back');
   const layer = (name, defs) => Object.fromEntries(Object.entries(defs).map(([k, [dur, n, fn]]) => [k, sampleClip(`${name}:${k}`, dur, n, fn, Lb[name])]));
   cache = {
     legs: layer('legs', {
@@ -198,7 +239,9 @@ export function getClips() {
     armL: layer('armL', {
       idle: [4.2, 12, t => ({ ...ARM_L.idle, armL: [.04 + breathe(t, 4.2) * .03, 0, .08] })],
       guard: [3, 12, t => ({ ...ARM_L.guard, armL: [ARM_L.guard.armL[0] + breathe(t, 3) * .02, ARM_L.guard.armL[1], ARM_L.guard.armL[2]] })],
-      walk: [1, N, t => gait(t, Gw)], run: [1, N, t => gait(t, Gr)], death: [deathDur, 38, death] }),
+      walk: [1, N, t => gait(t, Gw)], run: [1, N, t => gait(t, Gr)], death: [deathDur, 38, death],
+      windupL: [1, 20, k => k < .5 ? mixPose(ARM_LD.guard, ARM_LD.mid, smooth(k * 2)) : mixPose(ARM_LD.mid, ARM_LD.back, smooth(k * 2 - 1))],
+      strikeL: [strikeDur, 40, t => curve(skL, t)] }),
   };
   // additive one-shots (deltas from the identity, played over whatever runs): the hit reaction jolts the upper body back and
   // dips the hips, then eases out; the block snaps the shield up in front and a little to the left, clear of the weapon arm (fitted with the K check)

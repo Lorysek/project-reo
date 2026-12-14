@@ -1,5 +1,26 @@
-﻿id;name;weaponClass;damageMin;damageMax;swingTime;reach;weight;price;knockback;shake;model;heldMoveMult;holdLimit;recovery;armorPen;blockedDamage;parryBonus;note
-sax;Sax;dagger;4;7;1,2;1,4;0,8;15;0,2;0;dagger;1;0;0,1;0;0;0;
-sword;Meč;sword;7;11;1,8;2;1,5;40;0,35;0,15;sword;1;0;0,2;0;0;0,08;
-axe;Sekera;axe;9;14;2,6;1,6;1,8;25;0,6;0,45;axe;0,85;2;0,45;0,3;0,35;0;
-bearded_axe;Bradatice;axe;12;18;3;1,7;2,5;45;0,75;0,55;beardedAxe;0,8;1,5;0,6;0,4;0,5;0;
+﻿id;name;weaponClass;material;tier;hands;dualWield;damageMin;damageMax;swingTime;reach;weight;price;knockback;shake;model;heldMoveMult;holdLimit;recovery;armorPen;blockedDamage;parryBonus;note
+wooden_club;Dřevěný kyj;mace;wood;0;1;0;3;6;1,6;1,6;1,5;2;0,4;0,1;club;1;0;0,25;0,1;0,1;0;starter weapon
+bronze_sax;Bronzový sax;dagger;bronze;2;1;1;4;7;1,2;1,4;0,9;15;0,2;0;dagger;1;0;0,1;0;0;0;can be dual-wielded
+iron_sax;Železný sax;dagger;iron;3;1;1;5;9;1,2;1,4;0,8;40;0,2;0;dagger;1;0;0,1;0,05;0;0;can be dual-wielded
+steel_sax;Ocelový sax;dagger;steel;4;1;1;6;10;1,2;1,4;0,7;90;0,2;0;dagger;1;0;0,1;0,1;0;0;can be dual-wielded
+bronze_sword;Bronzový meč;sword;bronze;2;1;0;7;11;1,8;2;1,7;40;0,35;0,15;sword;1;0;0,2;0;0;0,08;
+iron_sword;Železný meč;sword;iron;3;1;0;9;14;1,8;2;1,5;100;0,35;0,15;sword;1;0;0,2;0,05;0;0,08;
+steel_sword;Ocelový meč;sword;steel;4;1;0;10;16;1,8;2;1,4;240;0,35;0,15;sword;1;0;0,2;0,1;0;0,08;
+bronze_axe;Bronzová sekera;axe;bronze;2;1;0;9;14;2,6;1,6;2;25;0,6;0,45;axe;0,85;2;0,45;0,3;0,35;0;
+iron_axe;Železná sekera;axe;iron;3;1;0;11;18;2,6;1,6;1,8;60;0,6;0,45;axe;0,85;2;0,45;0,35;0,35;0;
+steel_axe;Ocelová sekera;axe;steel;4;1;0;14;21;2,6;1,6;1,6;150;0,6;0,45;axe;0,85;2;0,45;0,4;0,35;0;
+bronze_bearded_axe;Bronzová bradatice;axe;bronze;2;1;0;12;18;3;1,7;2,8;45;0,75;0,55;beardedAxe;0,8;1,5;0,6;0,4;0,5;0;
+iron_bearded_axe;Železná bradatice;axe;iron;3;1;0;15;22;3;1,7;2,5;110;0,75;0,55;beardedAxe;0,8;1,5;0,6;0,45;0,5;0;
+steel_bearded_axe;Ocelová bradatice;axe;steel;4;1;0;18;27;3;1,7;2,2;270;0,75;0,55;beardedAxe;0,8;1,5;0,6;0,5;0,5;0;
+bronze_mace;Bronzový palcát;mace;bronze;2;1;0;8;13;2,2;1,5;2,4;35;0,5;0,35;mace;0,9;2,5;0,35;0,55;0,25;0;
+iron_mace;Železný palcát;mace;iron;3;1;0;10;16;2,2;1,5;2,2;90;0,5;0,35;mace;0,9;2,5;0,35;0,6;0,25;0;
+steel_mace;Ocelový palcát;mace;steel;4;1;0;12;20;2,2;1,5;2;210;0,5;0,35;mace;0,9;2,5;0,35;0,65;0,25;0;
+bronze_greatsword;Bronzový obouruční meč;sword;bronze;2;2;0;13;19;2,6;2,4;3,3;70;0,55;0,35;greatsword;0,9;0;0,4;0,1;0,3;0,12;two-handed, no shield
+iron_greatsword;Železný obouruční meč;sword;iron;3;2;0;16;24;2,6;2,4;3;175;0,55;0,35;greatsword;0,9;0;0,4;0,15;0,3;0,12;two-handed, no shield
+steel_greatsword;Ocelový obouruční meč;sword;steel;4;2;0;20;28;2,6;2,4;2,7;420;0,55;0,35;greatsword;0,9;0;0,4;0,2;0,3;0,12;two-handed, no shield
+bronze_greataxe;Bronzová obouruční sekera;axe;bronze;2;2;0;17;26;3,4;2;3,9;60;0,9;0,7;greataxe;0,75;1,5;0,75;0,45;0,6;0;two-handed, no shield
+iron_greataxe;Železná obouruční sekera;axe;iron;3;2;0;21;32;3,4;2;3,5;150;0,9;0,7;greataxe;0,75;1,5;0,75;0,5;0,6;0;two-handed, no shield
+steel_greataxe;Ocelová obouruční sekera;axe;steel;4;2;0;26;39;3,4;2;3,1;360;0,9;0,7;greataxe;0,75;1,5;0,75;0,55;0,6;0;two-handed, no shield
+bronze_warhammer;Bronzové válečné kladivo;mace;bronze;2;2;0;16;24;3,4;1,9;4,4;65;1;0,75;warhammer;0,75;1,5;0,75;0,7;0,5;0;two-handed, no shield
+iron_warhammer;Železné válečné kladivo;mace;iron;3;2;0;20;30;3,4;1,9;4;160;1;0,75;warhammer;0,75;1,5;0,75;0,75;0,5;0;two-handed, no shield
+steel_warhammer;Ocelové válečné kladivo;mace;steel;4;2;0;24;36;3,4;1,9;3,6;390;1;0,75;warhammer;0,75;1,5;0,75;0,8;0,5;0;two-handed, no shield

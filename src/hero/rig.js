@@ -47,7 +47,7 @@ export function bonePositions(sex) {
 const templates = {};
 function emptyGeometry() {
   const g = new THREE.BufferGeometry();
-  for (const [k, n] of [['position', 3], ['normal', 3], ['color', 3], ['skinWeight', 4]]) g.setAttribute(k, new THREE.Float32BufferAttribute([], n));
+  for (const [k, n] of [['position', 3], ['normal', 3], ['color', 3], ['shine', 1], ['skinWeight', 4]]) g.setAttribute(k, new THREE.Float32BufferAttribute([], n));
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([], 4));
   return g;
 }
@@ -75,7 +75,8 @@ export function createRig(sex) {
 
 /* ---------- skinned geometry from frames of primitives ----------
    frame = an Object3D at a bone's bind position (under one root at the origin) holding Lambert meshes; frame.userData.skin =
-   (vertex in frame space, the primitive's centroid in frame space) → [[bone name, weight], …] (weights sum to 1). */
+   (vertex in frame space, the primitive's centroid in frame space) → [[bone name, weight], …] (weights sum to 1). Each vertex
+   keeps its part's colour (`color`) and specular strength (`shine`, material.userData.shine: polished metal, hero/model.js). */
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _v = new THREE.Vector3(), _c = new THREE.Vector3();
 function bakeMesh(mesh, frame) {
   const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
@@ -93,6 +94,7 @@ function bakeMesh(mesh, frame) {
   }
   g.applyMatrix4(frame.matrixWorld);   // frame space → model (bind) space
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('shine', new THREE.BufferAttribute(new Float32Array(n).fill(mesh.material.userData?.shine || 0), 1));
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
   return g;
 }

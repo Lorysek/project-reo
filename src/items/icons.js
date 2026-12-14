@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { ITEMS } from './items.js';
-import { ITEM_MODELS, makePartFn } from './models.js';
+import { ITEM_MODELS, makePartFn, materialPart } from './models.js';
 
 function lightRig(scene) {
   scene.add(new THREE.HemisphereLight('#FFF6E8', '#6A5A48', 1.7));
@@ -12,8 +12,8 @@ function lightRig(scene) {
 }
 
 // The model of one item posed for its icon: weapons diagonal (tip up-right), armour in a three-quarter view.
-function iconModel(item, p) {
-  const m = ITEM_MODELS[item.model] || ITEM_MODELS.none, outer = new THREE.Group(), g = new THREE.Group(); outer.add(g);
+function iconModel(item, p0) {
+  const p = materialPart(p0, item.material), m = ITEM_MODELS[item.model] || ITEM_MODELS.none, outer = new THREE.Group(), g = new THREE.Group(); outer.add(g);
   if (m.kind === 'hand') { m.build(p, g); g.rotation.set(.25, Math.PI / 2, 0); outer.rotation.z = Math.PI * .75; }
   else if (m.kind === 'shield') { m.build(p, g); g.rotation.set(.2, -Math.PI / 2 + .45, 0); }
   else if (m.kind === 'head') { m.build(p, g); g.rotation.set(.3, .6, 0); }

@@ -9,7 +9,10 @@
 //   percent: "35 %" is accepted (= 0.35)
 // A column named "note" is allowed in every table and ignored by the game.
 
-export const WEAPON_CLASSES = ['dagger', 'sword', 'axe'];
+export const WEAPON_CLASSES = ['dagger', 'sword', 'axe', 'mace'];
+// materials of weapons, armour and shields (the colour of their metal or wooden parts on the models: src/config.js
+// colors.materials); the usual tier: cloth 0, wood 0–1, leather 1, bronze 2, iron 3, steel 4 (the tier is its own column)
+export const MATERIALS = ['cloth', 'wood', 'leather', 'bronze', 'iron', 'steel'];
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'shield'];
 export const BEHAVIORS = ['aggressive'];
 export const GENDERS = ['m', 'f', 'n'];
@@ -28,11 +31,16 @@ const name = { name: 'name', type: 'text', req: true, desc: 'Czech display name'
 const weight = { name: 'weight', type: 'num', req: true, min: 0, desc: 'kg per piece' };
 const price = { name: 'price', type: 'int', def: 0, min: 0, desc: 'base value in zlaťáky (a merchant row without a price sells for this)' };
 const model = { name: 'model', type: 'text', req: true, desc: 'generated 3D model / icon key (src/items/models.js)' };
+const material = { name: 'material', type: 'enum', values: MATERIALS, def: null, desc: 'what it is made of: the colour of its metal (or wooden) parts on the models; empty = the model’s own colours' };
+const tier = { name: 'tier', type: 'int', def: 0, min: 0, max: 9, desc: 'material tier: cloth 0, leather 1, bronze 2, iron 3, steel 4 (the tables viewer groups and filters by it)' };
 
 export const TABLES = {
   weapons: { file: 'weapons.csv', title: 'Weapons', desc: 'Weapons: one row per weapon item.', columns: [
     id, name,
-    { name: 'weaponClass', type: 'enum', values: WEAPON_CLASSES, req: true, desc: 'the skill it trains and uses' },
+    { name: 'weaponClass', type: 'enum', values: WEAPON_CLASSES, req: true, desc: 'the skill it trains and uses (a two-handed weapon uses the skill of its class)' },
+    material, tier,
+    { name: 'hands', type: 'int', def: 1, min: 1, max: 2, desc: '1 = one-handed; 2 = two-handed: no shield and no off-hand weapon with it' },
+    { name: 'dualWield', type: 'bool', def: false, desc: '1 = it can also go into the left hand (the off-hand slot) while the right hand holds a dualWield weapon too' },
     { name: 'damageMin', type: 'num', req: true, min: 0, desc: 'lowest raw damage of a hit' },
     { name: 'damageMax', type: 'num', req: true, min: 0, desc: 'highest raw damage of a hit (≥ damageMin)' },
     { name: 'swingTime', type: 'num', req: true, min: .1, desc: 's between swings (the swing timer)' },
@@ -47,11 +55,15 @@ export const TABLES = {
     { name: 'armorPen', type: 'num', def: 0, min: 0, max: 1, percent: true, desc: 'share of the target’s AR ignored (0–1)' },
     { name: 'blockedDamage', type: 'num', def: 0, min: 0, max: 1, percent: true, desc: 'share of the damage that still goes through a blocked hit (0–1)' },
     { name: 'parryBonus', type: 'num', def: 0, min: 0, max: 1, percent: true, desc: 'block chance added while wielding it, also without a shield (0–1)' },
-  ], check: (r, bad) => { if (r.damageMax < r.damageMin) bad('damageMax', 'is smaller than damageMin'); } },
+  ], check: (r, bad) => {
+    if (r.damageMax < r.damageMin) bad('damageMax', 'is smaller than damageMin');
+    if (r.dualWield && r.hands === 2) bad('dualWield', 'a two-handed weapon (hands 2) cannot be dual-wielded');
+  } },
 
   armor: { file: 'armor.csv', title: 'Armour & shields', desc: 'Armour pieces and shields.', columns: [
     id, name,
     { name: 'slot', type: 'enum', values: ARMOR_SLOTS, req: true, desc: 'where it is worn' },
+    material, tier,
     { name: 'AR', type: 'num', min: 0, req: r => r.slot !== 'shield', def: r => r.slot === 'shield' ? 0 : undefined,
       desc: 'armour rating of its body location (empty for shields)' },
     weight, price,
@@ -59,8 +71,10 @@ export const TABLES = {
       desc: 'shields only: block chance at Blocking 0 (0–1)' },
     { name: 'skillBonus', type: 'num', min: 0, max: 1, percent: true, req: r => r.slot === 'shield', def: r => r.slot === 'shield' ? undefined : 0,
       desc: 'shields only: block chance added at Blocking 100 (0–1)' },
+    { name: 'breakResist', type: 'num', min: 0, max: 1, percent: true, def: 0,
+      desc: 'shields only: share of the attacker’s blockedDamage the shield still stops (0–1): damage through a block = blockedDamage × (1 − breakResist)' },
     model,
-  ] },
+  ], check: (r, bad) => { if (r.slot !== 'shield' && r.breakResist) bad('breakResist', 'only shields have a breakResist (leave it empty)'); } },
 
   foods: { file: 'foods.csv', title: 'Food', desc: 'Food: stackable, eaten with a double-click in the pack.', columns: [
     id, name,
@@ -135,10 +149,10 @@ export const CONFIG_SHAPE = {
   hero: { speed: P },
   combat: { baseHit: '0..1', fullHitSkill: P, damagePerSkill: N, hitLocations: 'hitLocations', headDamage: P, armorK: P,
             rechargeRange: P, stanceTime: N, moveSlow: '0..1', freeSwingArc: P, knockbackTime: P, separation: N,
-            holdDropCharge: '0..1', recoverySlow: '0..1', maxBlock: '0..1',
+            holdDropCharge: '0..1', recoverySlow: '0..1', maxBlock: '0..1', dualWield: { interval: P, damage: N },
             unarmed: { id: 'any', name: 'text', model: 'text', weaponClass: 'any', swingTime: P, reach: P, damage: 'range', knockback: N, shake: N } },
   enemy: { radius: P, idleTime: 'range', repathInterval: P },
-  skills: { weaponRate: '0..1', blockingRate: '0..1', dummyCap: N, messageTime: N, names: { dagger: 'text', sword: 'text', axe: 'text', blocking: 'text' } },
+  skills: { weaponRate: '0..1', blockingRate: '0..1', dummyCap: N, messageTime: N, names: { dagger: 'text', sword: 'text', axe: 'text', mace: 'text', blocking: 'text' } },
   inventory: { cols: 'int>0', rows: 'int>0', capacity: P, slowAt: N, slowFactor: '0..1', overFactor: '0..1', refuseAt: P, lootRange: P, bagMerge: N },
   loot: { equipmentChance: '0..1', corpseTime: N, sinkTime: N },
   food: { blinkAt: N, categories: 'categories' },

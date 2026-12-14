@@ -2,12 +2,14 @@
 // (head gear, chest armour, leg armour, shield and the weapon, all from items/models.js), with an optional x-ray silhouette,
 // animated by hero/animator.js (clips in hero/clips.js). The body and every worn piece are baked into ONE skinned geometry
 // (rigid per piece on its bone: the helmet on the head, sleeves on the upper arm / forearm, greaves on the shin, the shield on
-// the left forearm, the weapon in the right hand), so a character is one SkinnedMesh + its silhouette.
+// the left forearm, the weapon in the right hand, a second dagger in the left one), so a character is one SkinnedMesh + its
+// silhouette. Each piece is coloured by its item's material (items/models.js materialPart); the body's Phong material takes its
+// specular strength per vertex (`shine`: polished bronze a little, steel strongly, everything else not at all).
 import * as THREE from 'three';
 import { C } from '../world/constants.js';
 import { getWeapon } from '../combat/swing.js';
-import { getItem } from '../items/items.js';
-import { ITEM_MODELS, makePartFn } from '../items/models.js';
+import { getItem, offhandWeaponOf } from '../items/items.js';
+import { ITEM_MODELS, makePartFn, materialPart } from '../items/models.js';
 import { bakeFrames, bonePositions, createRig, headSkin, limb, rigid, torsoSkin } from './rig.js';
 import { createAnimator } from './animator.js';
 
@@ -31,7 +33,20 @@ function lowPolyHair(part, head, L, F) {
 }
 
 const modelOf = inst => ITEM_MODELS[getItem(inst?.id)?.model] || null;
+const matPart = (part, inst) => materialPart(part, getItem(inst?.id)?.material);   // the part factory in the item's material
 const equipKey = eq => ['head', 'chest', 'legs', 'weapon', 'shield'].map(s => eq?.[s]?.id ?? '-').join('|');
+
+// The body's material: flat-shaded vertex colours lit like Lambert, plus a specular highlight whose strength is the vertex's
+// `shine` attribute (hero/rig.js bakeMesh), so only polished metal parts glint.
+function bodyMaterial() {
+  const m = new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, specular: 0xffffff, shininess: 38 });
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = 'attribute float shine;\nvarying float vShine;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvShine = shine;');
+    sh.fragmentShader = 'varying float vShine;\n' + sh.fragmentShader.replace('#include <specularmap_fragment>', 'float specularStrength = vShine;');
+  };
+  m.customProgramCacheKey = () => 'bodyShine';
+  return m;
+}
 
 /* The skinned geometry of a look in an equipment set: the primitives are built in frames at the bones' bind positions (the
    same frames the item builders were written for: torso at the waist, arms at the shoulders, legs at the hips, head, the
@@ -65,15 +80,17 @@ function characterGeometry(look, eq) {
   lowPolyHair(part, head, L, F);
   // equipment on its bones
   const hm = modelOf(eq.head);
-  if (hm) hm.build(part, head);
+  if (hm) hm.build(matPart(part, eq.head), head);
   else if (L.head === 'hood') {   // pointed cloth hood with a short cape over the shoulders (the cape follows the chest)
     part(head, new THREE.ConeGeometry(.2, .38, 7), L.hood, 0, .26, -.03, -.18, 0, 0); part(head, Cyl(.19, .2, .14, 7), L.hood, 0, .13, -.02);
     part(head, Cyl(.24, .36, .22, 7), L.hood, 0, -.18, 0);
   }
-  modelOf(eq.chest)?.build(part, { torso, armR: arms.R, armL: arms.L });
-  const lm = modelOf(eq.legs); if (lm) for (const g of legs) lm.build(part, g);
-  const sm = modelOf(eq.shield); if (sm) sm.build(part, frame([P.foreL[0] + SHIELD_OFFSET[0], P.foreL[1] + SHIELD_OFFSET[1], SHIELD_OFFSET[2]], rigid('foreL'), 'shield'));
-  (ITEM_MODELS[getWeapon(eq.weapon?.id ?? null).model] || ITEM_MODELS.none).build(part, frame([P.handR[0], P.handR[1] - .04, 0], rigid('handR'), 'weapon'));   // at the fist
+  modelOf(eq.chest)?.build(matPart(part, eq.chest), { torso, armR: arms.R, armL: arms.L });
+  const lm = modelOf(eq.legs); if (lm) for (const g of legs) lm.build(matPart(part, eq.legs), g);
+  const off = offhandWeaponOf(eq), sm = off ? null : modelOf(eq.shield);   // the left hand holds a shield or a second dagger
+  if (sm) sm.build(matPart(part, eq.shield), frame([P.foreL[0] + SHIELD_OFFSET[0], P.foreL[1] + SHIELD_OFFSET[1], SHIELD_OFFSET[2]], rigid('foreL'), 'shield'));
+  (ITEM_MODELS[getWeapon(eq.weapon?.id ?? null).model] || ITEM_MODELS.none).build(matPart(part, eq.weapon), frame([P.handR[0], P.handR[1] - .04, 0], rigid('handR'), 'weapon'));   // at the fist
+  if (off) (ITEM_MODELS[getItem(off)?.model] || ITEM_MODELS.none).build(matPart(part, eq.shield), frame([P.handL[0], P.handL[1] - .04, 0], rigid('handL'), 'offhand'));
   const geo = bakeFrames(root, frames);
   root.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); Object.values(mats).forEach(m => m.dispose());
   geoCache.set(key, geo);
@@ -87,7 +104,7 @@ function characterGeometry(look, eq) {
 // down to the shins)
 // → parts { root, body, silMesh, bones, skeleton, anim, mats, sil, gear: { shield }, look }
 export function buildCharacterModel(scene, look) {
-  const rig = createRig(look.sex), mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });   // own material: the hit flash
+  const rig = createRig(look.sex), mat = bodyMaterial();   // own material: the hit flash
   rig.body.material = mat; rig.body.castShadow = rig.body.receiveShadow = true; rig.body.renderOrder = 2;
   // x-ray silhouette: drawn in the opaque pass before the character, only where scenery is in front of it
   const sil = look.silhouette ? new THREE.MeshBasicMaterial({ color: colorOf(look.silhouette === true ? 'silhouette' : look.silhouette), depthFunc: THREE.GreaterDepth, depthWrite: false, transparent: false, opacity: .55,

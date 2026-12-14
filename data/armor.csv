@@ -1,9 +1,18 @@
-﻿id;name;slot;AR;weight;price;baseBlock;skillBonus;model;note
-leather_cap;Kožená čepice;head;2;0,5;8;;;leatherCap;
-spangenhelm;Špangenhelm;head;6;2;35;;;spangenhelm;
-gambeson;Prošívanice;chest;5;3;15;;;gambeson;
-leather_armor;Kožená zbroj;chest;7;5;25;;;leatherArmor;
-mail_shirt;Kroužková košile;chest;12;10;90;;;mailShirt;
-leg_wraps;Ovinky;legs;2;1;4;;;legWraps;
-leather_greaves;Kožené chrániče;legs;4;3;12;;;leatherGreaves;
-round_shield;Kulatý štít;shield;;4;20;0,1;0,25;roundShield;
+﻿id;name;slot;material;tier;AR;weight;price;baseBlock;skillBonus;breakResist;model;note
+gambeson;Prošívanice;chest;cloth;0;5;3;15;;;;gambeson;-33 %
+leg_wraps;Ovinky;legs;cloth;0;2;1;4;;;;legWraps;-17 %
+leather_cap;Kožená čepice;head;leather;1;2;0,5;8;;;;leatherCap;-17 %
+leather_armor;Kožená zbroj;chest;leather;1;7;5;25;;;;leatherArmor;-41 %
+leather_greaves;Kožené chrániče;legs;leather;1;4;3;12;;;;leatherGreaves;-29 %
+bronze_helm;Bronzová přilba;head;bronze;2;4;2,2;25;;;;bronzeHelm;-29 %
+bronze_scale;Bronzová šupinová zbroj;chest;bronze;2;10;11;70;;;;bronzeScale;-50 %
+bronze_greaves;Bronzové chrániče;legs;bronze;2;6;6;40;;;;bronzeGreaves;-38 %
+iron_helm;Železný špangenhelm;head;iron;3;6;2;50;;;;spangenhelm;was spangenhelm -38 %
+iron_mail;Železná kroužková košile;chest;iron;3;13;10;140;;;;mailShirt;was mail_shirt -57 %
+iron_greaves;Železné chrániče;legs;iron;3;8;5,5;80;;;;ironGreaves;-44 %
+steel_helm;Ocelová přilba;head;steel;4;8;1,8;110;;;;steelHelm;-44 %
+steel_mail;Ocelová kroužková zbroj;chest;steel;4;17;9;300;;;;steelMail;-63 %
+steel_greaves;Ocelové chrániče;legs;steel;4;10;5;170;;;;steelGreaves;-50 %
+round_shield;Dřevěný štít;shield;wood;1;;4;20;0,1;0,25;0;roundShield;starter shield
+iron_rim_shield;Okovaný štít;shield;iron;3;;5;70;0,13;0,27;0,2;ironRimShield;iron rim and boss
+steel_boss_shield;Štít s ocelovou puklicí;shield;steel;4;;5,5;180;0,16;0,3;0,35;steelBossShield;steel boss and rim

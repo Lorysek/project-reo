@@ -1,15 +1,24 @@
 // Low-poly 3D models of the items, built from primitives with flat-shaded Lambert materials (no files).
 // The same builders dress the characters (worn armour, weapon in the hand, shield on the arm), draw the item icons
-// (items/icons.js) and the loot bag. Colours are keys of CONFIG.colors or hex strings.
+// (items/icons.js) and the loot bag. Colours are keys of CONFIG.colors or hex strings. An item's material (data/*.csv
+// `material`) recolours its metal or wooden parts (materialPart); polished metals (CONFIG.materials shine, steel the most)
+// get a Phong material with a specular highlight, and its strength is baked into the characters' vertices (hero/rig.js).
 import * as THREE from 'three';
+import { CONFIG } from '../config.js';
 import { C } from '../world/constants.js';
 
 const colorOf = c => C[c] || new THREE.Color(c);
+// colour key → specular strength (the main and dark colours of a shiny material)
+const SHINE = {};
+for (const m of Object.values(CONFIG.materials)) if (m.shine) { SHINE[m.main] = m.shine; SHINE[m.dark] = m.shine * .7; }
+export const shineOf = c => SHINE[c] || 0;
 
 // A part factory with its own material cache: p(parent, geometry, colour, x, y, z, rx, ry, rz, sx, sy, sz) → mesh.
-// Characters keep one cache each (the hit flash tints all of their materials).
+// Characters keep one cache each (the hit flash tints all of their materials). material.userData.shine = the specular strength.
 export function makePartFn(mats = {}) {
-  const mat = c => mats[c] || (mats[c] = new THREE.MeshLambertMaterial({ color: colorOf(c), flatShading: true }));
+  const mat = c => mats[c] || (mats[c] = Object.assign(SHINE[c]
+    ? new THREE.MeshPhongMaterial({ color: colorOf(c), flatShading: true, specular: new THREE.Color().setScalar(SHINE[c]), shininess: 38 })
+    : new THREE.MeshLambertMaterial({ color: colorOf(c), flatShading: true }), { userData: { shine: SHINE[c] || 0 } }));
   const p = (par, geo, c, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
     const o = new THREE.Mesh(geo, mat(c)); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(sx, sy, sz);
     o.castShadow = true; o.receiveShadow = true; par.add(o); return o;
@@ -17,7 +26,17 @@ export function makePartFn(mats = {}) {
   return { p, mats };
 }
 
+// The part factory of an item made of `material` (CONFIG.materials): a metal recolours the model's metal parts (metal,
+// mail → its main colour; mailDark → its dark one), wood the wooden ones (wood, woodLight → main; woodDark → dark). Other
+// colours (leather grips, painted boards, the round shield's iron boss on a wooden shield) stay.
+const PARTS = { metal: { metal: 'main', mail: 'main', mailDark: 'dark' }, wood: { wood: 'main', woodLight: 'main', woodDark: 'dark' } };
+export function materialPart(p, material) {
+  const M = material && CONFIG.materials[material], map = M && PARTS[M.parts]; if (!map) return p;
+  return (par, geo, c, ...rest) => p(par, geo, typeof c === 'string' && map[c] ? M[map[c]] : c, ...rest);
+}
+
 const Cyl = (a, b, h, n) => new THREE.CylinderGeometry(a, b, h, n), Box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+const Cone = (r, h, n) => new THREE.ConeGeometry(r, h, n);
 const Ico = (r, d = 0) => new THREE.IcosahedronGeometry(r, d);
 const belt = (p, t, r) => { p(t, Cyl(r, r, .06, 8), '#3A2616', 0, .1, 0); p(t, Box(.08, .07, .04), 'metal', 0, .1, r + .01); };
 
@@ -47,9 +66,49 @@ export const ITEM_MODELS = {
     p(g, Cyl(.027, .033, .98, 5), 'wood', 0, -.38, 0); p(g, Box(.05, .14, .09), 'metal', 0, -.8, -.05);
     p(g, Box(.036, .26, .16), 'metal', 0, -.82, -.16); p(g, Box(.032, .2, .1), 'metal', 0, -.95, -.22, .35, 0, 0);
     p(g, Box(.03, .08, .12), 'metal', 0, -.7, -.2, -.3, 0, 0); } },
+  /* ----- the material tiers' weapons: the hand frame as above; two-handed weapons have a grip long enough for both fists
+     (the right one at 0, the left one hero/animator.js twoHand.gripGap toward +y, the pommel side) ----- */
+  club: { kind: 'hand', build(p, g) {   // Dřevěný kyj: a knobbly club, a thin wrapped grip swelling to a heavy knotted head
+    p(g, Cyl(.024, .024, .17, 5), 'leather', 0, .02, 0); p(g, Cyl(.028, .062, .56, 6), 'wood', 0, -.34, 0); p(g, Ico(.066), 'wood', 0, -.62, 0);
+    for (let i = 0; i < 7; i++) { const a = i * 2.4, y = -.3 - i * .045, r = .03 + (i / 6) * .03;   // knots spiralling round the head
+      p(g, Ico(.024 + i * .002), i % 2 ? 'woodDark' : 'wood', Math.sin(a) * r, y, Math.cos(a) * r); } } },
+  mace: { kind: 'hand', build(p, g) {   // palcát: a wooden haft with a leather grip, six flanges round a metal core, a top knob
+    p(g, Cyl(.024, .024, .18, 5), 'leather', 0, .02, 0); p(g, Cyl(.02, .023, .4, 5), 'woodLight', 0, -.27, 0);
+    p(g, Cyl(.046, .046, .15, 6), 'metal', 0, -.52, 0); p(g, Cyl(.03, .046, .04, 6), 'mailDark', 0, -.43, 0);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; p(g, Box(.016, .16, .07), 'metal', Math.sin(a) * .06, -.52, Math.cos(a) * .06, 0, a, 0); }
+    p(g, Ico(.032), 'mailDark', 0, -.61, 0); } },
+  greatsword: { kind: 'hand', build(p, g) {   // obouruční meč: a long grip for both hands, a wide crossguard, a long blade with a fuller
+    p(g, Cyl(.022, .022, .38, 5), 'leather', 0, .1, 0); p(g, Ico(.042), 'metal', 0, .31, 0);
+    p(g, Box(.05, .045, .36), 'metal', 0, -.11, 0); p(g, Box(.028, 1.0, .085), 'metal', 0, -.63, 0);
+    p(g, Box(.031, .7, .022), 'mailDark', 0, -.52, 0); p(g, Cone(.043, .12, 4), 'metal', 0, -1.19, 0, Math.PI, Math.PI / 4, 0, 1, 1, .6); } },
+  greataxe: { kind: 'hand', build(p, g) {   // obouruční sekera: a wide blade with long horns on a long haft, held low with both hands
+    p(g, Cyl(.027, .033, 1.42, 6), 'woodLight', 0, -.4, 0); p(g, Cyl(.031, .031, .2, 6), 'leather', 0, .08, 0);
+    p(g, Box(.05, .17, .1), 'metal', 0, -1.0, -.05); p(g, Box(.038, .4, .2), 'metal', 0, -1.0, -.17);
+    p(g, Box(.034, .15, .12), 'metal', 0, -.82, -.25, .55, 0, 0); p(g, Box(.034, .15, .12), 'metal', 0, -1.18, -.25, -.55, 0, 0);
+    p(g, Box(.04, .1, .06), 'mailDark', 0, -1.0, .06); } },
+  warhammer: { kind: 'hand', build(p, g) {   // válečné kladivo: a long haft, a heavy square head, a spike at the back
+    p(g, Cyl(.026, .031, 1.32, 6), 'woodLight', 0, -.38, 0); p(g, Cyl(.031, .031, .2, 6), 'leather', 0, .08, 0);
+    p(g, Box(.13, .13, .3), 'metal', 0, -1.0, -.04); p(g, Box(.15, .15, .045), 'mailDark', 0, -1.0, -.2);
+    p(g, Cone(.045, .2, 4), 'metal', 0, -1.0, .2, Math.PI / 2, 0, 0); p(g, Ico(.035), 'mailDark', 0, -1.1, 0);
+    for (const y of [-.86, -.9]) p(g, Box(.07, .012, .07), 'mailDark', 0, y, 0); } },   // langets binding the head to the haft
+
   roundShield: { kind: 'shield', build(p, g) {
     p(g, Cyl(.34, .34, .05, 10), 'shield', 0, 0, 0, 0, 0, Math.PI / 2); p(g, Box(.056, .62, .1), 'shieldPaint', 0, 0, 0);
     p(g, Cyl(.345, .345, .03, 10), 'wood', -.012, 0, 0, 0, 0, Math.PI / 2, 1, 1, 1); p(g, Ico(.07), 'metal', .04, 0, 0); } },
+  ironRimShield: { kind: 'shield', build(p, g) {   // Okovaný štít: the wooden round shield with an iron rim band and a bigger iron boss
+    p(g, Cyl(.34, .34, .05, 10), 'shield', 0, 0, 0, 0, 0, Math.PI / 2); p(g, Box(.056, .62, .1), 'shieldPaint', 0, 0, 0);
+    p(g, new THREE.TorusGeometry(.343, .024, 4, 12), 'metal', 0, 0, 0, 0, Math.PI / 2, 0);
+    p(g, Cyl(.115, .115, .02, 10), 'mailDark', .028, 0, 0, 0, 0, Math.PI / 2); p(g, Ico(.082, 1), 'metal', .045, 0, 0, 0, 0, 0, .8, 1, 1);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; p(g, Ico(.013), 'mailDark', .032, Math.sin(a) * .1, Math.cos(a) * .1); } } },
+  steelBossShield: { kind: 'shield', build(p, g) {   // Štít s ocelovou puklicí: a darker painted board, a bright steel boss and rim, riveted strips
+    p(g, Cyl(.34, .34, .05, 10), 'steelShieldBoard', 0, 0, 0, 0, 0, Math.PI / 2);
+    p(g, Box(.056, .62, .13), 'steelShieldPaint', 0, 0, 0); p(g, Box(.054, .13, .62), 'steelShieldPaint', 0, 0, 0);
+    p(g, new THREE.TorusGeometry(.343, .022, 4, 12), 'metal', 0, 0, 0, 0, Math.PI / 2, 0);
+    for (let i = 0; i < 3; i++) { const a = Math.PI / 6 + i * Math.PI / 3;   // reinforcing strips across the face, riveted at both ends
+      p(g, Box(.018, .56, .035), 'mailDark', .033, 0, 0, a, 0, 0);
+      for (const s of [-1, 1]) p(g, Ico(.014), 'metal', .044, Math.cos(a) * .25 * s, -Math.sin(a) * .25 * s); }
+    p(g, Cyl(.12, .12, .02, 10), 'mailDark', .03, 0, 0, 0, 0, Math.PI / 2); p(g, Ico(.088, 1), 'metal', .048, 0, 0, 0, 0, 0, .85, 1, 1); } },
+
   leatherCap: { kind: 'head', build(p, h) {
     p(h, new THREE.SphereGeometry(.168, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2), 'leatherArmor', 0, .15, 0, 0, 0, 0, 1, 1.05, 1.02);
     p(h, Cyl(.172, .172, .04, 8), 'leatherDark', 0, .16, 0); p(h, Ico(.03), 'leatherDark', 0, .33, 0); } },
@@ -58,6 +117,14 @@ export const ITEM_MODELS = {
     p(h, Box(.025, .12, .02), 'metal', 0, .12, .155); p(h, Ico(.025), 'mailDark', 0, .43, 0);
     for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4, o = p(h, Box(.024, .27, .02), 'mailDark', Math.sin(a) * .085, .3, Math.cos(a) * .085);
       o.rotation.order = 'YXZ'; o.rotation.set(-.58, a, 0); } } },   // leaning in with the cone
+  bronzeHelm: { kind: 'head', build(p, h) {   // Bronzová přilba: a rounded bowl with a brow band, a crest ridge and cheek guards
+    p(h, new THREE.SphereGeometry(.172, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 'metal', 0, .15, 0, 0, 0, 0, 1, 1.12, 1.05);
+    p(h, Cyl(.176, .176, .045, 8), 'mailDark', 0, .165, 0); p(h, Box(.028, .06, .3), 'mailDark', 0, .335, -.01);
+    for (const s of [-1, 1]) p(h, Box(.03, .13, .085), 'metal', .155 * s, .07, .05, 0, 0, s * .14); } },
+  steelHelm: { kind: 'head', build(p, h) {   // Ocelová přilba: a one-piece conical helmet with a nose guard and a mail aventail at the back
+    p(h, Cone(.17, .27, 8), 'metal', 0, .31, 0); p(h, Cyl(.172, .172, .05, 8), 'metal', 0, .19, 0); p(h, Ico(.022), 'mailDark', 0, .45, 0);
+    p(h, Box(.032, .14, .022), 'metal', 0, .11, .16);
+    p(h, new THREE.CylinderGeometry(.176, .215, .17, 8, 1, true, Math.PI * .3, Math.PI * 1.4), 'mailDark', 0, .09, -.01); } },
   gambeson: { kind: 'chest', build(p, { torso, armR, armL }) {   // quilted padded coat: horizontal seams, high collar, sleeves
     p(torso, Cyl(.225, .285, .6, 8), 'gambeson', 0, .35, 0); p(torso, Cyl(.285, .355, .3, 8), 'gambeson', 0, -.05, 0);
     for (const [y, r] of [[.5, .244], [.32, .264], [.2, .277]]) p(torso, Cyl(r, r, .022, 8), 'gambesonSeam', 0, y, 0);
@@ -76,12 +143,37 @@ export const ITEM_MODELS = {
     p(torso, Cyl(.374, .374, .03, 8), 'mailDark', 0, -.255, 0); p(torso, Cyl(.17, .215, .08, 8), 'mailDark', 0, .66, 0);
     belt(p, torso, .3);
     for (const a of [armR, armL]) if (a) { p(a, Cyl(.09, .084, .3, 6), 'mail', 0, -.15, 0); p(a, Cyl(.086, .086, .025, 6), 'mailDark', 0, -.29, 0); } } },
+  bronzeScale: { kind: 'chest', build(p, { torso, armR, armL }) {   // Bronzová šupinová zbroj: rows of overlapping scales, staggered, to mid-thigh
+    const r = y => .285 - (y - .05) / .6 * .055;   // the tunic's radius at height y (waist frame)
+    for (let i = 0; i < 6; i++) { const y = .6 - i * .1;   // each row a short frustum flaring at its lower edge, shades alternating
+      p(torso, Cyl(r(y + .05) + .006, r(y - .05) + .024, .11, 8), i % 2 ? 'mailDark' : 'metal', 0, y, 0, 0, i % 2 * Math.PI / 8, 0); }
+    for (let i = 0; i < 3; i++) { const y = -.02 - i * .09, rr = .3 + i * .025;
+      p(torso, Cyl(rr, rr + .03, .1, 8), i % 2 ? 'mailDark' : 'metal', 0, y, 0, 0, i % 2 * Math.PI / 8, 0); }
+    p(torso, Cyl(.16, .2, .07, 8), 'leatherDark', 0, .67, 0); belt(p, torso, .3);
+    for (const a of [armR, armL]) if (a) { p(a, Cyl(.09, .094, .12, 6), 'metal', 0, -.05, 0); p(a, Cyl(.094, .1, .1, 6), 'mailDark', 0, -.15, 0, 0, Math.PI / 6, 0); } } },
+  steelMail: { kind: 'chest', build(p, { torso, armR, armL }) {   // Ocelová kroužková zbroj: a knee-long hauberk with long sleeves and a high collar
+    p(torso, Cyl(.232, .292, .64, 8), 'mail', 0, .34, 0); p(torso, Cyl(.292, .388, .44, 8), 'mailDark', 0, -.12, 0);
+    p(torso, Cyl(.39, .39, .03, 8), 'mailDark', 0, -.335, 0); p(torso, Cyl(.17, .222, .12, 8), 'mail', 0, .68, 0); p(torso, Cyl(.172, .172, .025, 8), 'mailDark', 0, .742, 0);
+    belt(p, torso, .3);
+    for (const a of [armR, armL]) if (a) { p(a, Cyl(.09, .084, .3, 6), 'mail', 0, -.15, 0); p(a, Cyl(.084, .078, .15, 6), 'mail', 0, -.375, 0); p(a, Cyl(.08, .08, .025, 6), 'mailDark', 0, -.44, 0); } } },
   legWraps: { kind: 'leg', build(p, l) {   // linen wraps on the shins, held by crossed leather garters
     p(l, Cyl(.08, .078, .32, 6), 'wraps', 0, -.62, 0);
     p(l, Cyl(.083, .083, .018, 6), 'leatherDark', 0, -.55, 0, 0, 0, .28); p(l, Cyl(.083, .083, .018, 6), 'leatherDark', 0, -.69, 0, 0, 0, -.28); } },
   leatherGreaves: { kind: 'leg', build(p, l) {   // leather shin guards with a knee cop
     p(l, Cyl(.09, .082, .34, 6), 'leatherArmor', 0, -.6, 0); p(l, Ico(.062), 'leatherDark', 0, -.43, .055, 0, 0, 0, 1, .8, .8);   // the knee cop rides on the shin
     for (const y of [-.5, -.7]) p(l, Cyl(.093, .093, .02, 6), 'leatherDark', 0, y, 0); } },
+  bronzeGreaves: { kind: 'leg', build(p, l) {   // Bronzové chrániče: smooth shin greaves with a ridge down the front and a knee cop
+    p(l, Cyl(.093, .081, .34, 7), 'metal', 0, -.6, 0); p(l, Box(.02, .3, .03), 'mailDark', 0, -.6, .088);
+    p(l, Ico(.062), 'metal', 0, -.43, .055, 0, 0, 0, 1, .8, .8); p(l, Cyl(.083, .083, .02, 7), 'mailDark', 0, -.77, 0); } },
+  ironGreaves: { kind: 'leg', build(p, l) {   // Železné chrániče: iron splints on a leather backing, strapped, with a knee cop
+    p(l, Cyl(.088, .08, .34, 6), 'leatherDark', 0, -.6, 0);
+    for (let i = 0; i < 5; i++) { const a = (i - 2) * .48; p(l, Box(.03, .31, .018), 'metal', Math.sin(a) * .091, -.6, Math.cos(a) * .091, 0, a, 0); }
+    p(l, Ico(.062), 'metal', 0, -.43, .055, 0, 0, 0, 1, .8, .8);
+    for (const y of [-.49, -.71]) p(l, Cyl(.095, .095, .02, 6), 'leatherDark', 0, y, 0); } },
+  steelGreaves: { kind: 'leg', build(p, l) {   // Ocelové chrániče: closed plate greaves, a domed knee cop with a wing, buckled straps
+    p(l, Cyl(.095, .083, .36, 8), 'metal', 0, -.6, 0); p(l, Ico(.07), 'metal', 0, -.43, .05, 0, 0, 0, 1.05, .85, .85);
+    p(l, Box(.1, .05, .02), 'mailDark', 0, -.44, .095, 0, 0, 0); p(l, Cyl(.098, .098, .018, 8), 'mailDark', 0, -.78, 0);
+    for (const y of [-.52, -.7]) { p(l, Cyl(.098, .098, .016, 8), 'leatherDark', 0, y, 0); p(l, Ico(.011), 'metal', .098, y, 0); } } },
   coins: { kind: 'free', build(p, g) {   // zlaťáky: stacked gold coins, each with a darker rim and a raised centre
     const coin = (x, y, z, rx = 0, rz = 0) => { const c = p(g, Cyl(.09, .09, .028, 12), 'coinEdge', x, y, z, rx, 0, rz);
       p(c, Cyl(.078, .078, .031, 12), 'coin'); p(c, Cyl(.04, .04, .034, 8), 'coin', 0, 0, 0, 0, .3, 0); };

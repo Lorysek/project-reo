@@ -1,11 +1,12 @@
 // Use-based skills with asymptotic growth: value = 100 × (1 − (1 − r)^n), where n counts successful uses.
 // The hero's counters live in gameState.skills (saved); enemies have fixed values in their type data.
-// Weapon skills (one per weapon class) count landed hits; Blocking counts successful blocks.
+// Weapon skills (one per weapon class: Dýky, Meče, Sekery, Palcáty; two-handed weapons use their class's skill, both daggers of
+// a dual-wield train Dýky) count landed hits; Blocking counts successful blocks.
 import { CONFIG } from '../config.js';
 import { gameState } from '../state/gameState.js';
 import { combatEvents } from '../utils/events.js';
 
-export const SKILL_KEYS = ['dagger', 'sword', 'axe', 'blocking'];
+export const SKILL_KEYS = ['dagger', 'sword', 'axe', 'mace', 'blocking'];
 export const skillName = key => CONFIG.skills.names[key] || key;
 export const skillRate = key => key === 'blocking' ? CONFIG.skills.blockingRate : CONFIG.skills.weaponRate;
 export const skillValue = (n, r) => 100 * (1 - Math.pow(1 - r, Math.max(0, n || 0)));

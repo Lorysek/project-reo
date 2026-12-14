@@ -1,5 +1,6 @@
 // Fighter: an entity with a character model, worn equipment and a swing timer (the Player and every Enemy).
-// Saved: position, rotation, health, dead, equipment { head, chest, legs, weapon, shield } (item instances).
+// Saved: position, rotation, health, dead, equipment { head, chest, legs, weapon, shield (the left hand: a shield or an off-hand
+// dualWield weapon) } (item instances).
 // Transient: swing timer, stride phase, knockback, hit flash, shield raise, weapon raise (the visible wind-up), the fight-stance
 // blend, and the sinking / fading of a body about to disappear (setVanish). The model is a skinned character animated by an
 // AnimationMixer (hero/animator.js); hits and blocks trigger its reactions and a short animation hit-stop.
@@ -8,7 +9,7 @@ import { Entity } from './Entity.js';
 import { animateCharacter, buildCharacterModel, setEquipmentModel, setFlash, setSilhouette } from '../hero/model.js';
 import { pBegin, pEnd } from '../debug/profiler.js';
 import { aimAngle, createCombat, getWeapon, setWeapon, updateCombat } from '../combat/swing.js';
-import { makeEquipment } from '../items/items.js';
+import { makeEquipment, offhandWeaponOf } from '../items/items.js';
 import { groundY } from '../nav/ground.js';
 import { cellOf, isFree } from '../nav/grid.js';
 
@@ -19,7 +20,7 @@ export class Fighter extends Entity {
     this.stats = stats; this.team = stats.team; this.hittable = true; this.radius = stats.radius ?? .4;
     this.parts = buildCharacterModel(scene, stats.look);
     this.mesh = this.parts.root; this.mesh.userData.entity = this;
-    this.combat = createCombat(this.weaponId);
+    this.combat = createCombat(this.weaponId, offhandWeaponOf(this.equipment));
     setEquipmentModel(this.parts, this.equipment);
     this.resetFighter();
   }
@@ -28,7 +29,7 @@ export class Fighter extends Entity {
     Object.assign(this, { speed: 0, phase: 0, flash: 0, knock: null, sinceHurt: 99, deadT: this.state.dead ? 99 : 0, aimYaw: 0, blockT: 0, raise: 0, guard: 0, snapAnim: true });
     this.parts.anim.reset();
     this.setVanish(0);
-    Object.assign(this.combat, createCombat(this.weaponId));
+    Object.assign(this.combat, createCombat(this.weaponId, offhandWeaponOf(this.equipment)));
   }
 
   // Replace the character model with one built from another look (the hero's sex, hair …), dressed in the same equipment.
@@ -44,11 +45,12 @@ export class Fighter extends Entity {
   get equipment() { return this.state.equipment; }
   get weaponId() { return this.state.equipment?.weapon?.id ?? null; }
   get weapon() { return getWeapon(this.weaponId); }
+  get offhandId() { return offhandWeaponOf(this.equipment); }   // the left hand's weapon when dual-wielding, else null
   skill() { return 0; }                                // 0–100 by skill key (weapon class or 'blocking')
 
   // After the equipment record changed: weapon timer, weapon mesh and worn armour follow it.
   refreshEquipment() {
-    if (this.combat.weapon !== this.weaponId) setWeapon(this.combat, this.weaponId);
+    if (this.combat.weapon !== this.weaponId || this.combat.offhand !== this.offhandId) setWeapon(this.combat, this.weaponId, this.offhandId);
     setEquipmentModel(this.parts, this.equipment);
   }
 

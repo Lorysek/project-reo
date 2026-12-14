@@ -176,7 +176,7 @@ setupHotkeys({ F5: () => { if (!creation.isOpen) saves.save(); }, F9: () => { if
   p: () => markFlash(), P: () => markFlash(),   // writes "FLASH SEEN" into the render event log (any time)
   k: () => { if (debug.enabled) clearanceCheck(); }, K: () => { if (debug.enabled) clearanceCheck(); },   // debug mode: shield clearance check
   r: debugReveal, R: debugReveal,   // debug mode: reveal the whole map
-  ...Object.fromEntries(CONFIG.combat.quickEquipKeys.map((cls, i) => [String(i + 1), () => quickEquip(cls)])) });   // 1 / 2 / 3: equip a dagger / sword / axe from the pack
+  ...Object.fromEntries(CONFIG.combat.quickEquipKeys.map((cls, i) => [String(i + 1), () => quickEquip(cls)])) });   // 1 / 2 / 3 / 4: equip a dagger / sword / axe / mace from the pack
 combatEvents.on('death', ({ entity, killer }) => {
   if (entity === player) {   // the death screen fades in (ui/deathScreen.js); every enemy forgets the hero
     closeWindows(); pendingLoot = pendingTalk = null;

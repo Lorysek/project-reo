@@ -59,7 +59,11 @@ After editing a file, reload the game (or `tables.html`).
 | column | meaning |
 |---|---|
 | id, name | unique id, Czech name |
-| weaponClass | `dagger` / `sword` / `axe`: the skill it trains and uses (keys 1 / 2 / 3 equip the first one of the class) |
+| weaponClass | `dagger` / `sword` / `axe` / `mace`: the skill it trains and uses (Dýky, Meče, Sekery, Palcáty; keys 1 / 2 / 3 / 4 equip the first one of the class). A two-handed weapon uses the skill of its class |
+| material | what it is made of: `cloth`, `wood`, `leather`, `bronze`, `iron`, `steel` (empty = none). It colours the metal (or wooden) parts of the model, the icon and the portrait: wood #8B6A45, bronze #B08D57, iron #6E7276, steel #C9D1D9 with a stronger shine (config.js `materials`) |
+| tier | material tier, a whole number: cloth 0, leather 1, bronze 2, iron 3, steel 4 (default 0). The tables viewer filters and groups by it |
+| hands | `1` one-handed (default), `2` two-handed: equipping it moves the shield (or the second dagger) into the pack, and a shield equipped with it moves the weapon into the pack. Its parryBonus works without a shield |
+| dualWield | `1` = it can also go into the left hand ("Štít / Levá ruka") while the right hand holds a dualWield weapon (default 0). Two such weapons strike alternately, right, left, right…, every config.json `combat.dualWield.interval` × the right weapon's swingTime, each strike dealing `combat.dualWield.damage` × its own weapon's damage. A two-handed weapon cannot have it |
 | damageMin, damageMax | raw damage of a hit, uniformly between them (max ≥ min) |
 | swingTime | seconds between swings |
 | reach | units from the attacker's centre to the target's edge |
@@ -67,12 +71,12 @@ After editing a file, reload the game (or `tables.html`).
 | price | base value in zlaťáky (default 0). The game uses it only for a merchant row without a price |
 | knockback | units the target is pushed back (default 0) |
 | shake | camera shake 0–1 when the hero is involved (default 0) |
-| model | generated 3D model / icon: `dagger`, `sword`, `axe`, `beardedAxe` (`src/items/models.js`) |
+| model | generated 3D model / icon: `dagger`, `sword`, `axe`, `beardedAxe`, `club`, `mace`, and two-handed `greatsword`, `greataxe`, `warhammer` (`src/items/models.js`, the portrait's in `src/hero/portraitGear.js`) |
 | heldMoveMult | movement speed × this while a charged swing is held in the fight stance (default 1 = no slowdown; 0.85 = 15 % slower). Heavy weapons cost speed while you carry the hit around |
 | holdLimit | seconds a charged swing can be held (default 0 = unlimited). Then the weapon is lowered and the charge drops to config.json `combat.holdDropCharge` (60 %), so it must recharge the rest |
 | recovery | seconds after a strike with movement × config.json `combat.recoverySlow` (0.7 = −30 %) and no blocking (default 0) |
-| armorPen | share of the target's AR ignored, 0–1 or "30 %" (default 0) |
-| blockedDamage | share of the damage that still goes through when the hit is blocked (shield or parry), 0–1 (default 0). Armour reduces it as usual |
+| armorPen | "průraz": share of the target's AR ignored, 0–1 or "30 %" (default 0). The hit is reduced by effAR / (effAR + armorK) with effAR = AR × (1 − armorPen) |
+| blockedDamage | share of the damage that still goes through when the hit is blocked (shield or parry), 0–1 (default 0). A shield's breakResist stops part of it: through = blockedDamage × (1 − breakResist). Armour reduces it as usual |
 | parryBonus | block chance added while wielding this weapon, 0–1 (default 0); it works also without a shield. The whole block chance is capped at config.json `combat.maxBlock` |
 
 ### armor.csv: armour pieces and shields
@@ -81,11 +85,13 @@ After editing a file, reload the game (or `tables.html`).
 |---|---|
 | id, name | unique id, Czech name |
 | slot | `head` / `chest` / `legs` / `shield` |
+| material, tier | as in weapons.csv: the colour of its metal (or wooden) parts, the material tier 0–4 |
 | AR | armour rating of its body location; a hit there is reduced by AR / (AR + armorK), and armorK is 10 in config.json. Leave empty for shields |
 | weight, price | kg, base value |
 | baseBlock | shields only: block chance at Blocking 0 (0–1) |
-| skillBonus | shields only: block chance added at Blocking 100 (0–1) |
-| model | `leatherCap`, `spangenhelm`, `gambeson`, `leatherArmor`, `mailShirt`, `legWraps`, `leatherGreaves`, `roundShield` |
+| skillBonus | shields only: block chance added at Blocking 100 (0–1). Block chance = baseBlock + Blocking / 100 × skillBonus + the weapon's parryBonus |
+| breakResist | shields only, "odolnost": the share of the attacker's blockedDamage the shield stops, 0–1 or "20 %" (default 0) |
+| model | `leatherCap`, `spangenhelm`, `bronzeHelm`, `steelHelm`, `gambeson`, `leatherArmor`, `mailShirt`, `bronzeScale`, `steelMail`, `legWraps`, `leatherGreaves`, `bronzeGreaves`, `ironGreaves`, `steelGreaves`, `roundShield`, `ironRimShield`, `steelBossShield` |
 
 ### foods.csv: food (always stackable, eaten by double-clicking it in the pack)
 
@@ -169,9 +175,11 @@ entry, and decimals use a point. Keys starting with `_` are comments.
   - `hero.speed`: the hero's walking speed.
   - `combat`: hit chance, skill damage bonus, hit locations, armorK, fists, recharge range and so on;
     `holdDropCharge` (charge left after a weapon's holdLimit, 0.6), `recoverySlow` (movement × this during a weapon's
-    recovery, 0.7), `maxBlock` (cap of the block chance, shield + parry, 0.9).
+    recovery, 0.7), `maxBlock` (cap of the block chance, shield + parry, 0.9), `dualWield` (`interval`: the time between the
+    alternating strikes of two daggers as a share of the right one's swingTime, 0.6; `damage`: each strike's share of
+    its weapon's damage, 0.75).
   - `enemy`: shared AI values.
-  - `skills`: rates and names.
+  - `skills`: rates and names (dagger Dýky, sword Meče, axe Sekery, mace Palcáty, blocking Blokování).
   - `inventory`: pack size, carry capacity and load factors.
   - `loot`, `food` (categories), `trade`, `death`, `spawning`, `npc` (talk ranges).
   - `testMerchant`: `true` / `false`, the development test merchant "Zkušební kupec" in Radim. With `false` he
@@ -203,7 +211,12 @@ entry, and decimals use a point. Keys starting with `_` are comments.
 2. To sell it, add a row to `merchants.csv`. To make an enemy carry it, put its id in that enemy's `weapon` cell.
    The test merchant sells every new item by itself, for 1 zlaťák.
 
-A new look needs a new model in `src/items/models.js`.
+A new look needs a new model in `src/items/models.js`. Two-handed weapons need `hands` 2; daggers that may go into the left hand `dualWield` 1.
+
+**Rename an item id**: change it everywhere in /data, then add `old: new` to `RENAMED_ITEMS` in
+`src/state/save.js` and bump `SAVE_VERSION` with a migration, so older saves keep the item. Save version 9 renamed
+sax → bronze_sax, sword → bronze_sword, axe → bronze_axe, bearded_axe → bronze_bearded_axe, spangenhelm → iron_helm
+and mail_shirt → iron_mail.
 
 **Add an enemy**
 1. Add a row to `enemies.csv`: a new id and kind, its gear, its stats, and an existing `lootTable` and `look`.

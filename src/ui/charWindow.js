@@ -8,6 +8,7 @@ import { SLOTS, SLOT_NAMES, getItem } from '../items/items.js';
 import { carriedWeight } from '../items/inventory.js';
 import { SKILL_KEYS, damageMultiplier, heroSkill, hitChanceAt, skillName } from '../combat/skills.js';
 import { armorAt, armorReduction, blockChance } from '../combat/defense.js';
+import { getWeapon } from '../combat/swing.js';
 import { clamp } from '../utils/math.js';
 import { baseMaxHealth, foodHpBonus, foodSlots, formatLeft } from '../items/food.js';
 import { esc, itemStatLines, itemTypeName } from './itemText.js';
@@ -57,8 +58,15 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
     for (let i = 0; i < n; i++) { const c = document.createElement('div'); c.className = 'cell'; if (i < items.length) { c.dataset.kind = 'loot'; c.dataset.i = i; } else c.dataset.kind = 'lootfree'; fill(c, items[i]); lootGrid.appendChild(c); }
   }
   // the weapon's niche (data/weapons.csv): armour piercing, damage through a block, parry
-  const weaponTraits = W => [W.armorPen && `průraz ${pct(W.armorPen)}`, W.blockedDamage && `přes blok ${pct(W.blockedDamage)}`, W.parryBonus && `kryt +${pct(W.parryBonus)}`]
-    .filter(Boolean).map(s => ` · ${s}`).join('');
+  const weaponTraits = W => [W.id && `průraz ${pct(W.armorPen || 0)}`, W.blockedDamage && `přes blok ${pct(W.blockedDamage)}`, W.parryBonus && `kryt +${pct(W.parryBonus)}`,
+    W.hands >= 2 && 'obouruční'].filter(Boolean).map(s => ` · ${s}`).join('');
+  // the weapon line: one weapon, or both daggers of a dual wield (alternating strikes, each a share of its own damage)
+  function weaponLine(W, sk) {
+    const off = player.offhandId, D = CONFIG.combat.dualWield;
+    if (!off) return `${esc(W.name)} ${W.damage[0]}–${W.damage[1]} ×${fmt(damageMultiplier(sk), 2)} · švih ${W.swingTime} s${weaponTraits(W)}`;
+    const O = getWeapon(off);
+    return `${esc(W.name)} ${W.damage[0]}–${W.damage[1]} + ${esc(O.name)} ${O.damage[0]}–${O.damage[1]} ×${fmt(damageMultiplier(sk), 2)} · střídavě po ${fmt(W.swingTime * D.interval, 2)} s, úder za ${pct(D.damage)}${weaponTraits(W)}`;
+  }
   function renderStats() {
     const W = player.weapon, sk = W.weaponClass ? heroSkill(W.weaponClass) : 0, bc = blockChance(player, false);
     const ar = loc => { const a = armorAt(player, loc); return `${a}${a ? ` <i>(−${pct(armorReduction(a))})</i>` : ''}`; };
@@ -67,7 +75,7 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
       <div class="row"><span>Zdraví</span><b>${Math.ceil(player.health)} / ${player.maxHealth} <i>(základ ${baseMaxHealth()} + jídlo ${foodHpBonus(player)})</i></b></div>
       <div class="foods">${foodSlots(player).map(({ category, effect: f }) => `<div class="${f ? '' : 'none'}"><span>${category.name}</span><b>${f ? `${esc(getItem(f.id).name)} <i>+${getItem(f.id).stats.food.hpBonus} · ${formatLeft(f.left)}</i>` : '—'}</b></div>`).join('')}</div>
       <div class="row"><span>Zbroj (AR)</span><b>Hlava ${ar('head')} · Hruď ${ar('chest')} · Nohy ${ar('legs')}</b></div>
-      <div class="row"><span>Zbraň</span><b>${esc(W.name)} ${W.damage[0]}–${W.damage[1]} ×${fmt(damageMultiplier(sk), 2)} · švih ${W.swingTime} s${weaponTraits(W)}</b></div>
+      <div class="row"><span>Zbraň</span><b>${weaponLine(W, sk)}</b></div>
       <div class="row"><span>Šance zásahu</span><b>${pct(hit)}</b><span>Šance bloku</span><b>${bc ? `${fmt(bc * 100)} %` : '—'}</b></div>
       <div class="skills">${SKILL_KEYS.map(k => `<div><span>${skillName(k)}</span><b>${fmt(heroSkill(k))}</b></div>`).join('')}</div>`;
   }
@@ -106,15 +114,17 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
   function compare(it, ref) {
     if (!it.slot || ref.kind === 'equip') return '';
     const cur = getItem(gameState.player.equipment[it.slot]?.id);
+    if (cur && cur.type !== it.type) return `<div class="cmp">${SLOT_NAMES[it.slot]}: ${esc(cur.name)}</div>`;   // a shield vs. an off-hand dagger
     if (!cur) return `<div class="cmp">${SLOT_NAMES[it.slot]}: nic nenošeno</div>`;
     if (cur.id === it.id) return `<div class="cmp">Stejné jako nošené</div>`;
     const a = it.stats, b = cur.stats, parts = [];
     if (it.type === 'weapon') {
       const avg = s => (s.damage[0] + s.damage[1]) / 2, dps = s => avg(s) / s.swingTime;
-      parts.push(`poškození ${sign(avg(a) - avg(b))}`, `za s ${sign(dps(a) - dps(b), 2)}`, `švih ${sign(a.swingTime - b.swingTime, 1, a.swingTime < b.swingTime)} s`, `dosah ${sign(a.reach - b.reach)}`);
+      parts.push(`poškození ${sign(avg(a) - avg(b))}`, `za s ${sign(dps(a) - dps(b), 2)}`, `švih ${sign(a.swingTime - b.swingTime, 1, a.swingTime < b.swingTime)} s`, `dosah ${sign(a.reach - b.reach)}`,
+        `průraz ${sign(((a.armorPen || 0) - (b.armorPen || 0)) * 100, 0)} %`);
     }
     if (it.type === 'armor') parts.push(`AR ${sign(a.ar - b.ar, 0)}`);
-    if (it.type === 'shield') parts.push(`blok ${sign((a.baseBlock - b.baseBlock) * 100, 0)} %`);
+    if (it.type === 'shield') parts.push(`blok ${sign((a.baseBlock - b.baseBlock) * 100, 0)} %`, `odolnost ${sign(((a.breakResist || 0) - (b.breakResist || 0)) * 100, 0)} %`);
     parts.push(`váha ${sign(it.weight - cur.weight, 1, it.weight < cur.weight)} kg`);
     return `<div class="cmp">Oproti <b>${esc(cur.name)}</b>: ${parts.join(' · ')}</div>`;
   }
