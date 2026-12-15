@@ -3,7 +3,8 @@
 // without a shield, e.g. a two-handed sword), at most combat.maxBlock; none during the recovery after the defender's own strike;
 // a blocked hit still lets the attacker's blockedDamage × (1 − shield.breakResist) through (a parry: breakResist 0);
 // location: chest 50 %, legs 30 %, head 20 % (head hits × 1.25 before reduction); reduction = effAR / (effAR + armorK) of that
-// location only, effAR = AR × (1 − the attacker weapon's armorPen).
+// location only, effAR = AR × (1 − the attacker weapon's armorPen). An animal's natural armour (enemies.csv naturalAR) adds to
+// the AR of every location; its toughness is then taken off every hit (a hit still does at least 1).
 import { CONFIG } from '../config.js';
 import { armorRating, getItem } from '../items/items.js';
 
@@ -26,10 +27,10 @@ export function rollLocation(r = Math.random()) {
   return 'chest';
 }
 
-export const armorAt = (fighter, location) => armorRating(fighter.equipment?.[location]);
+export const armorAt = (fighter, location) => armorRating(fighter.equipment?.[location]) + (fighter.stats?.naturalAR || 0);
 export const armorReduction = ar => ar / (ar + CONFIG.combat.armorK);
 
-export function damageAfterArmor(raw, location, ar) {
+export function damageAfterArmor(raw, location, ar, toughness = 0) {
   const head = location === 'head' ? CONFIG.combat.headDamage : 1;
-  return Math.max(1, Math.round(raw * head * (1 - armorReduction(ar))));
+  return Math.max(1, Math.round(raw * head * (1 - armorReduction(ar)) - toughness));
 }

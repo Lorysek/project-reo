@@ -21,7 +21,7 @@ const V = a => new THREE.Vector3(...a);
    rings: [{ c: [x, y, z], pts: [[across, up], …] }] (the same count each), placed across the path: `across` along x, `up`
    perpendicular to the path in the y-z plane. closed = the ring closes; caps = fan the first / last ring to a point pushed
    out along the path by capPush. The winding is turned outward afterwards. */
-function loft(rings, { closed = true, caps = true, capPush = 0 } = {}) {
+export function loft(rings, { closed = true, caps = true, capPush = 0 } = {}) {
   const pos = [], idx = [], n = rings[0].pts.length, C = rings.map(r => V(r.c));
   rings.forEach((r, i) => {
     const T = C[Math.min(i + 1, C.length - 1)].clone().sub(C[Math.max(i - 1, 0)]).normalize(), U = T.clone().cross(X).normalize();
@@ -44,7 +44,7 @@ function loft(rings, { closed = true, caps = true, capPush = 0 } = {}) {
   g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
-const ellipse = (w, h, n = 10, flat = 0) => Array.from({ length: n }, (_, j) => {   // flat: flattens the lower half (a belly)
+export const ellipse = (w, h, n = 10, flat = 0) => Array.from({ length: n }, (_, j) => {   // flat: flattens the lower half (a belly)
   const a = j / n * TAU - Math.PI / 2, s = Math.sin(a); return [w * Math.cos(a), h * s * (s < 0 ? 1 - flat : 1)];
 });
 

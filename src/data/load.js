@@ -7,7 +7,7 @@
 // row when the reference is required). Every problem is { file, where, msg, text } with the row and column (letter too).
 // fatal: data/config.json is missing or not valid JSON, so the game cannot start.
 import { parseCsv, parseNumber, columnLetter } from './csv.js';
-import { TABLES, TABLE_ORDER, JSON_FILES, CONFIG_SHAPE, SETTLEMENT_TYPES, NPC_ROLES, DIALOGUE_ACTIONS, QUEST_STATES, ITEM_TYPES, ITEM_SLOTS, SHOP_SORTS } from './schema.js';
+import { TABLES, TABLE_ORDER, JSON_FILES, CONFIG_SHAPE, SETTLEMENT_TYPES, NPC_ROLES, DIALOGUE_ACTIONS, QUEST_STATES, ITEM_TYPES, ITEM_SLOTS, SHOP_SORTS, HABITATS } from './schema.js';
 
 export const DATA_FILES = [...TABLE_ORDER.map(k => TABLES[k].file), ...JSON_FILES.map(k => `${k}.json`)];
 
@@ -92,14 +92,16 @@ export function readGameData(texts, failed = {}) {
     });
   }
   const lootIds = new Set(tables.loot.map(o => o.lootTableId));
-  const refOk = (ref, v) => ref === 'item' ? items.has(v) : ref === 'loot' ? lootIds.has(v)
+  // a natural attack (weapons.csv natural = 1) is a weapon only for enemies.csv weapon: never an item anywhere else
+  const isItem = v => items.has(v) && !items.get(v).row.natural;
+  const refOk = (ref, v) => ref === 'item' ? isItem(v) : ref === 'loot' ? lootIds.has(v)
     : ref === 'weapon' ? items.get(v)?.key === 'weapons' : ['head', 'chest', 'legs', 'shield'].includes(ref) ? items.get(v)?.key === 'armor' && items.get(v).row.slot === ref : true;
   for (const key of TABLE_ORDER) {
     const S = TABLES[key];
     tables[key] = tables[key].filter(o => {
       for (const c of S.columns) {
         if (c.type !== 'ref' || c.ref === 'category' || !o[c.name] || refOk(c.ref, o[c.name])) continue;
-        const what = c.ref === 'item' ? 'item' : c.ref === 'loot' ? 'loot table' : c.ref === 'weapon' ? 'weapon' : `${c.ref} item (armor.csv slot ${c.ref})`;
+        const what = c.ref === 'item' ? (items.has(o[c.name]) ? 'item (a natural attack is not an item)' : 'item') : c.ref === 'loot' ? 'loot table' : c.ref === 'weapon' ? 'weapon' : `${c.ref} item (armor.csv slot ${c.ref})`;
         const req = typeof c.req === 'function' ? c.req(o) : c.req;
         const L = colAt[key]?.[c.name];
         err(S.file, `row ${o._line}, column ${c.name}${L != null ? ` (${columnLetter(L)})` : ''}`, `unknown ${what} "${o[c.name]}"${req ? ' – the row is skipped' : ' – left empty'}`);
@@ -115,7 +117,7 @@ export function readGameData(texts, failed = {}) {
   const kinds = new Set(tables.enemies.map(o => o.kind));
   const isPair = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
   // the left hand: a shield, or a dualWield weapon while the right hand holds one too; nothing beside a two-handed weapon
-  const weaponRow = v => items.get(v)?.key === 'weapons' ? items.get(v).row : null;
+  const weaponRow = v => items.get(v)?.key === 'weapons' && !items.get(v).row.natural ? items.get(v).row : null;
   const offhandOk = (main, v) => { const w = weaponRow(v); return w ? !!(w.dualWield && weaponRow(main)?.dualWield) : items.get(v)?.key === 'armor' && items.get(v).row.slot === 'shield'; };
   for (const E of tables.enemies) {
     const where = c => `row ${E._line}, column ${c}${colAt.enemies?.[c] != null ? ` (${columnLetter(colAt.enemies[c])})` : ''}`;
@@ -124,11 +126,11 @@ export function readGameData(texts, failed = {}) {
   const eq = cfg.player?.equipment;
   if (eq && typeof eq === 'object') for (const [slot, v] of Object.entries(eq)) {
     if (v == null) continue;
-    const it = items.get(v), ok = it && (slot === 'weapon' ? it.key === 'weapons' : slot === 'shield' ? offhandOk(eq.weapon, v) : it.key === 'armor' && it.row.slot === slot);
+    const it = items.get(v), ok = it && (slot === 'weapon' ? !!weaponRow(v) : slot === 'shield' ? offhandOk(eq.weapon, v) : it.key === 'armor' && it.row.slot === slot);
     if (!ok) { J('config.json', `player.equipment.${slot}`, `"${v}" is not a ${slot === 'shield' ? 'shield (or a dualWield weapon beside a dualWield weapon)' : `${slot} item`} – left empty`); eq[slot] = null; }
   }
   if (eq?.shield && weaponRow(eq.weapon)?.hands === 2) { J('config.json', 'player.equipment.shield', `the two-handed weapon "${eq.weapon}" leaves no hand for "${eq.shield}" – left empty`); eq.shield = null; }
-  if (Array.isArray(cfg.player?.inventory)) cfg.player.inventory = cfg.player.inventory.filter(([v], k) => items.has(v) || (J('config.json', `player.inventory[${k}]`, `unknown item "${v}" – skipped`), false));
+  if (Array.isArray(cfg.player?.inventory)) cfg.player.inventory = cfg.player.inventory.filter(([v], k) => isItem(v) || (J('config.json', `player.inventory[${k}]`, `unknown item "${v}" – skipped`), false));
 
   const npcs = Array.isArray(json.npcs) ? json.npcs : (json.npcs && J('npcs.json', '', 'must be a list [ … ]'), json.npcs = []);
   const shops = new Set(tables.merchants.map(o => o.merchantId));
@@ -165,7 +167,7 @@ export function readGameData(texts, failed = {}) {
     });
     if (Q.reward?.items != null && !Array.isArray(Q.reward.items)) bad('.reward.items', 'must be a list of [item id, count]');
     else Q.reward = { ...Q.reward, items: (Q.reward?.items || []).filter(([v, n], k) => {
-      if (!items.has(v)) return bad(`.reward.items[${k}]`, `unknown item "${v}" – skipped`), false;
+      if (!isItem(v)) return bad(`.reward.items[${k}]`, `unknown item "${v}" – skipped`), false;
       if (!Number.isInteger(n) || n < 1) return bad(`.reward.items[${k}]`, 'the count must be a whole number ≥ 1 – skipped'), false;
       return true;
     }) };
@@ -204,6 +206,7 @@ export function readGameData(texts, failed = {}) {
     if (!Number.isInteger(S.count) || S.count < 1) return bad('count', 'must be a whole number ≥ 1 – skipped'), false;
     if (!isPair(S.near)) return bad('near', 'must be [x, z] – skipped'), false;
     for (const key of ['search', 'spread', 'wander']) if (!(S[key] >= 0)) bad(key, 'must be a number ≥ 0');
+    if (S.habitat != null && !HABITATS.includes(S.habitat)) { bad('habitat', `"${S.habitat}" is not one of ${HABITATS.join(', ')} – edge used`); delete S.habitat; }
     return true;
   });
   json.settlements = list('settlements', 'settlements.json').filter((S, k) => {

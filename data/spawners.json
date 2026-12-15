@@ -10,5 +10,239 @@
     "search": 8,
     "spread": 2.2,
     "wander": 6
+  },
+  {
+    "id": "sheep-west",
+    "type": "sheep",
+    "count": 3,
+    "near": [
+      -35,
+      8
+    ],
+    "habitat": "meadow",
+    "search": 10,
+    "spread": 1.6,
+    "wander": 3
+  },
+  {
+    "id": "sheep-south",
+    "type": "sheep",
+    "count": 2,
+    "near": [
+      20,
+      58
+    ],
+    "habitat": "meadow",
+    "search": 10,
+    "spread": 1.6,
+    "wander": 3
+  },
+  {
+    "id": "goat-west",
+    "type": "goat",
+    "count": 3,
+    "near": [
+      -70,
+      -12
+    ],
+    "habitat": "meadow",
+    "search": 10,
+    "spread": 1.6,
+    "wander": 4
+  },
+  {
+    "id": "goat-south",
+    "type": "goat",
+    "count": 2,
+    "near": [
+      40,
+      40
+    ],
+    "habitat": "meadow",
+    "search": 10,
+    "spread": 1.6,
+    "wander": 4
+  },
+  {
+    "id": "cow-river",
+    "type": "cow",
+    "count": 2,
+    "near": [
+      -45,
+      28
+    ],
+    "habitat": "meadow",
+    "search": 10,
+    "spread": 2.2,
+    "wander": 3
+  },
+  {
+    "id": "cow-east",
+    "type": "cow",
+    "count": 3,
+    "near": [
+      70,
+      -12
+    ],
+    "habitat": "meadow",
+    "search": 12,
+    "spread": 2.2,
+    "wander": 3
+  },
+  {
+    "id": "doe-south",
+    "type": "doe",
+    "count": 1,
+    "near": [
+      -60,
+      68
+    ],
+    "habitat": "forest",
+    "search": 10,
+    "spread": 2,
+    "wander": 12
+  },
+  {
+    "id": "doe-east",
+    "type": "doe",
+    "count": 2,
+    "near": [
+      65,
+      58
+    ],
+    "habitat": "forest",
+    "search": 10,
+    "spread": 2,
+    "wander": 12
+  },
+  {
+    "id": "stag-east",
+    "type": "stag",
+    "count": 1,
+    "near": [
+      80,
+      28
+    ],
+    "habitat": "forest",
+    "search": 10,
+    "spread": 2,
+    "wander": 14
+  },
+  {
+    "id": "stag-upland",
+    "type": "stag",
+    "count": 1,
+    "near": [
+      -30,
+      -72
+    ],
+    "habitat": "upland",
+    "search": 10,
+    "spread": 2,
+    "wander": 14
+  },
+  {
+    "id": "moose-southwest",
+    "type": "moose",
+    "count": 1,
+    "near": [
+      -120,
+      118
+    ],
+    "habitat": "deepForest",
+    "search": 12,
+    "spread": 2,
+    "wander": 14
+  },
+  {
+    "id": "moose-upland",
+    "type": "moose",
+    "count": 1,
+    "near": [
+      -115,
+      -62
+    ],
+    "habitat": "upland",
+    "search": 12,
+    "spread": 2,
+    "wander": 14
+  },
+  {
+    "id": "boar-east",
+    "type": "boar",
+    "count": 2,
+    "near": [
+      85,
+      88
+    ],
+    "habitat": "deepForest",
+    "search": 12,
+    "spread": 2,
+    "wander": 8
+  },
+  {
+    "id": "boar-south",
+    "type": "boar",
+    "count": 1,
+    "near": [
+      -55,
+      83
+    ],
+    "habitat": "deepForest",
+    "search": 10,
+    "spread": 2,
+    "wander": 8
+  },
+  {
+    "id": "wolves-upland",
+    "type": "wolf",
+    "count": 3,
+    "near": [
+      20,
+      -82
+    ],
+    "habitat": "upland",
+    "search": 12,
+    "spread": 1.8,
+    "wander": 10
+  },
+  {
+    "id": "wolves-east",
+    "type": "wolf",
+    "count": 2,
+    "near": [
+      95,
+      48
+    ],
+    "habitat": "deepForest",
+    "search": 12,
+    "spread": 1.8,
+    "wander": 10
+  },
+  {
+    "id": "bear-upland",
+    "type": "bear",
+    "count": 1,
+    "near": [
+      80,
+      -82
+    ],
+    "habitat": "upland",
+    "search": 12,
+    "spread": 2,
+    "wander": 8
+  },
+  {
+    "id": "spiders-rocktown",
+    "type": "spider",
+    "count": 3,
+    "near": [
+      -80,
+      -67
+    ],
+    "habitat": "rocks",
+    "search": 14,
+    "spread": 4,
+    "wander": 6
   }
 ]

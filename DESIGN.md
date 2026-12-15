@@ -64,7 +64,8 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `nav/grid.js`, `nav/ground.js` | Walk grid (`blocked`/`occupied`, `markRect`, `finalizeGrid`, `nearestFree`, `mountFree`: room for a riding animal, §15); walkable height (`groundY`, bridge deck, ford zone). |
 | `nav/astar.js`, `nav/pathfinding.js` | Generic grid A* with a min-heap; hero `findPath` with string pulling. |
 | `hero/` | `model.js` (the character model for the hero and enemies: `buildCharacterModel`, worn equipment `setEquipmentModel` (bakes body + equipment into one cached skinned geometry), silhouette, hit flash, `animateCharacter`), `rig.js` (the skeleton: `BONE_NAMES`, bind positions, the per-sex template cloned with `SkeletonUtils.clone`, `bakeFrames` and the skin rules), `clips.js` (`getClips`: every AnimationClip generated in code: gait with analytic leg IK, idle, stance, guard, wind-up, strike, death, additive hit and block), `animator.js` (`createAnimator`: AnimationMixer layers by bone group, cross-fades, stride sync, aim twist, hit-stop, CCD foot IK), `movement.js` (`updateHeroMovement`: walking, wading, slowed while swinging and by the load), `effects.js` (straw bursts, shield splinters, click marker); the **high-detail portrait** (§11.6): `portrait.js` (`createPortraitModel`: body, head, hair, clothing on named bones; the pose as mixer clips with breathing), `portraitGear.js` (the detailed equipment, by item `model`), `portraitGeo.js` (`ringBody` lofted shells, `tube` strands, small shape helpers), `textures.js` (`createHeroTextures`: canvas fabric, leather, wood, metal, mail, hair and trim textures with normal and roughness maps; the contact-shadow gradient). |
-| `mount/` | The riding animals (§30): `rig.js` (the quadruped skeleton: `MOUNT_BONES`, bind positions, `SADDLE`, `HOOF_SOLE`, `createMountRig`), `model.js` (`buildMountModel`: the lofted low-poly body, head, legs and tack of each look baked into one SkinnedMesh), `clips.js` (`getMountClips`: idle, graze, walk and run AnimationClips generated with analytic leg IK), `animator.js` (`createMountAnimator`: mixer weights, stride-synced gait, grazing, slope pitch), `riding.js` (`createRiding`: the E prompt, mounting and dismounting, the free side, hitching). |
+| `animals/` | Wildlife models and animation (§31): `index.js` (`buildAnimalModel`: picks the quadruped or the spider, attaches the animator), `model.js` (`buildQuadModel`: the species' lofted body, head, legs and features on the mount skeleton with the species' proportions), `clips.js` (`getAnimalClips`: idle, graze, walk, run, wind-up, strike and death per species, built on the mount gait kit), `spider.js` (its own 45-bone rig, model, IK tetrapod gait and clips), `animator.js` (`createAnimalAnimator`: the enemy animator interface on an AnimationMixer). |
+| `mount/` | The riding animals (§30): `rig.js` (the quadruped skeleton: `MOUNT_BONES`, bind positions, `SADDLE`, `HOOF_SOLE`, `createMountRig(build)`; the proportions object `build` lets the wildlife reuse it), `model.js` (`buildMountModel`: the lofted low-poly body, head, legs and tack of each look baked into one SkinnedMesh), `clips.js` (`quadKit(build)`: the gait kit for any proportions; `getMountClips`: idle, graze, walk and run AnimationClips generated with analytic leg IK), `animator.js` (`createMountAnimator`: mixer weights, stride-synced gait, grazing, slope pitch), `riding.js` (`createRiding`: the E prompt, mounting and dismounting, the free side, hitching). |
 | `combat/` | `swing.js` (swing-timer rules, reach, hit chance, hit resolution, free swings, weapon lookup by item id), `defense.js` (block chance, hit location, armour reduction), `skills.js` (skill values, effects, training, skill-gain events), `fx.js` (target ring, weapon trail, damage numbers, shield thunk, health bar, camera shake). |
 | `items/` | `items.js` (the items built from the data tables, lookups), `models.js` (low-poly item models for characters, icons and the loot bag), `icons.js` (offscreen renderer: item icons at startup; its renderer and canvas then draw the hero portrait), `inventory.js` (weight, carry capacity, every item move, eating, buying), `food.js` (food effects: max health bonus, timers, `eatFood`, `updateFood`), `shops.js` (a merchant's shop: `merchants.csv` goods or the test shop generated from every item, `getShop`). |
 | `audio/sfx.js` | Synthesized sound effects (Web Audio): the shield thunk. |
@@ -746,7 +747,7 @@ The hero and the enemies share one base: character model dressed from the equipm
 - **Hero death:** the hero tips over, the screen fades to black with "Padl jsi…", and the hero wakes up at the nearest settlement with 50% health, keeping equipment and pack (§24). Every enemy targeting the hero drops the hero as target and goes back to patrolling.
 
 ### 20.7 Enemies (`entities/Enemy.js`, `data/enemies.csv`)
-Enemies follow exactly the same swing rules (own weapon, recharge only within 2× reach of their target, the guard stance, raised wind-up shown only within 2× reach, held swing, instant strike in reach, the same hit chance formula), the same armour and block rules, and strike in motion. **They never flee:** they fight until they die or lose the target by distance. State machine:
+Enemies follow exactly the same swing rules (own weapon, recharge only within 2× reach of their target, the guard stance, raised wind-up shown only within 2× reach, held swing, instant strike in reach, the same hit chance formula), the same armour and block rules, and strike in motion. **They never flee:** they fight until they die or lose the target by distance. Behaviour (`behavior`): **aggressive** (chases the hero within `aggroRange`), **defensive** (never starts a fight; fights back when hit until the hero is farther than `loseRange`), **pack** (aggressive, and when one starts a chase every living member of its spawn point is provoked too). Every enemy is provoked by a hit (it chases until beyond loseRange). Animals (§31) use the same machine. State machine:
 
 | State | Behaviour | Leaves to |
 |---|---|---|
@@ -760,7 +761,7 @@ Enemies follow exactly the same swing rules (own weapon, recharge only within 2�
 - **Bandit** (kind `bandit`, the test kind; every row of `enemies.csv` has the same stats): health 45, damage × 0.6, fixed skills dagger 20 / sword 20 / axe 20 / blocking 20 (hit chance 94%), walk 2.2, run **4.4** (the hero walks 5.5, so the hero can always disengage), sight 9, lose 16, **respawn time 60 s**. Hood and cape (unless a head piece is worn), brown tunic.
 - **Variants** (one row each in `enemies.csv`; member i of a spawn point uses the i-th row of its kind, `i % 4`): `bandit_axe` Bronzová sekera, Prošívanice, Ovinky · `bandit_sax` Bronzový sax, Kožená čepice, Kožená zbroj, Ovinky · `bandit_sword` Bronzový meč, Kožená čepice, Prošívanice, Kožené chrániče, Dřevěný štít (block chance 15%) · `bandit_bearded` Bronzová bradatice, Bronzová přilba, Bronzová šupinová zbroj, Ovinky. An enemy row with a two-handed weapon and a shield is an error (the shield is dropped). Enemies wield a single weapon (no second dagger).
 - **Loot:** on death **each worn armour piece, shield and weapon has only a 10% chance** (`loot.equipmentChance`) to go into the bag, otherwise it is destroyed; plus its loot table `bandit` (`data/loot.csv`): 2–15 zlaťáků always and Chléb with 35% chance (§21.3).
-- **Spawn points** (`data/spawners.json`, `entities/spawners.js`): each entry is plain data `{ id, type (enemy kind), count, near, search, spread, wander }`. The only one, `bandit-camp`, places **4 bandits** near the village-relative point (28, −26): the free cell within 8 units whose forest density is closest to 0.45 (a forest edge) becomes the spawn point, and the members' places lie on a golden-angle spiral around it (2.2 units). Measured camp: about (48, −54), east of the village beyond the ring. This uses no `rand`, so the world is unchanged. Enemies are dynamic entities with ids `<spawner>-N` (e.g. `bandit-camp-5`); a respawned member gets a new id.
+- **Spawn points** (`data/spawners.json`, `entities/spawners.js`): each entry is plain data `{ id, type (enemy kind), count, near, search, spread, wander, habitat? }`. The point is the free cell within `search` of `near` that best fits `habitat`: `edge` (default: forest density closest to 0.45), `meadow` (no forest within 5 units, flat, lowland), `forest` (density near 0.75), `deepForest` (forest all round within 6 units), `upland` (on the ridge), `rocks` (inside the sandstone rock town); water cells are skipped. **Aggressive and pack animals** never get a point closer than `spawning.safeDistance` (30) + their wander radius to a settlement's edge (a console warning if the whole search square is too close). The wildlife spawn points are listed in §31.4. `bandit-camp` places **4 bandits** near the village-relative point (28, −26): the free cell within 8 units whose forest density is closest to 0.45 (a forest edge) becomes the spawn point, and the members' places lie on a golden-angle spiral around it (2.2 units). Measured camp: about (48, −54), east of the village beyond the ring. This uses no `rand`, so the world is unchanged. Enemies are dynamic entities with ids `<spawner>-N` (e.g. `bandit-camp-5`); a respawned member gets a new id.
 - **Respawn:** a member's timer starts at its death and lasts its row's `respawnTime`. When it is due, the member comes back at its place with full health only while the hero is **farther than 25 units** (`spawning.minHeroDistance`) from the spawn point **and** none of the members' places is on screen (projected through the camera, with a 0.15 margin); otherwise it **waits** until both hold. A body still lying there is removed at that moment. The state (`gameState.spawners`: each slot's enemy id and pending `respawnAt`) is saved, so timers survive save / load.
 - Saved per bandit (always, as dynamic entities): position, health, AI state (a fight in progress loads as `idle`), home point, wander radius, spawn point and slot, equipment, `dead` and `diedAt`.
 - **Paused AI:** while the character window, the full map or the trade window is open, enemies stand still (no AI, no swing timer, no regeneration).
@@ -818,8 +819,10 @@ the club and eight types in bronze, iron and steel).
 
 **Starter set** (`CONFIG.player`): Dřevěný kyj, Dřevěný štít, Prošívanice and Ovinky worn, **25 zlaťáků** (`CONFIG.player.startCoins`) in the pack.
 
+- **Animal products** (`items.csv`): **Syrové maso** (`raw_meat`, stackable, 0.4 kg, price 1; not edible yet) and **Kůže** (`hide`, stackable, 1.5 kg, price 3), models `meat` (a raw cut with a fat cap and marbling) and `hide` (a tied roll of skin with a loose flap). Animals' natural attacks are `weapons.csv` rows with `natural` 1 and are **not items** (`items.js` keeps them in `NATURAL_WEAPONS`; never in a shop, loot, the pack or an icon).
+
 ### 21.2 Armour
-Slots **head, chest, legs, shield** (the shield blocks, §20.9, and has no AR). Each hit picks a location (chest 50%, legs 30%, head 20%) and only that location's AR counts: reduction = **effAR / (effAR + 10)** with **effAR = AR × (1 − the weapon's armorPen)** (AR 2 → 17%, 5 → 33%, 7 → 41%, 12 → 55%, 17 → 63%); head hits deal × 1.25 before the reduction. Enemies use the same rules with the armour from their loadout. The armour is **visible** on the models (§11.1).
+Slots **head, chest, legs, shield** (the shield blocks, §20.9, and has no AR). Each hit picks a location (chest 50%, legs 30%, head 20%) and only that location's AR counts: reduction = **effAR / (effAR + 10)** with **effAR = AR × (1 − the weapon's armorPen)** (AR 2 → 17%, 5 → 33%, 7 → 41%, 12 → 55%, 17 → 63%); head hits deal × 1.25 before the reduction. Enemies use the same rules with the armour from their loadout; an animal adds its **natural armour** (`naturalAR`) to every location and its **toughness** is subtracted after the reduction: damage = max(1, round(raw × (1 − reduction) − toughness)) (§31). The armour is **visible** on the models (§11.1).
 
 ### 21.3 Loot bags
 - A dead enemy drops a **small sack** (`LootBag`, §19.2) 0.7 units beside its body with its rolled loot (equipment only 10% per piece, §20.7); drops within 1.2 units of an existing bag of the same kind join it.
@@ -1094,6 +1097,13 @@ loadout gets the same rolls.
   taken (`--trace`: hits taken / landed, blows through a block, lowered swings); the best loadout per scenario (win rate + ½
   health left + ¼ dealt); **flags**: a loadout that wins (≥ 90%) in every scenario and tactic, one that is best everywhere, and the
   loadouts that win every scenario of one tactic. `--proposal` simulates other weapon values as a second column (never written).
+- **Wildlife** (`--animals`, 100 fights per cell by default): every weapon of every tier (wood = the club, bronze, iron, steel) against
+  each animal with its natural attack, natural armour, toughness and **regeneration all the time**; livestock and forest game in the
+  starting armour, the boar, two and three wolves, the bear and the spider in each armour set (start, leather, bronze, iron: helmet,
+  body and legs of that material). A draw after 240 s. Reported per tier: mean win rate, mean kill time of the won fights, the
+  fastest–slowest weapon (or the share of health taken when nothing wins: regeneration outpacing the damage). `--detail` lists every
+  weapon, `--only bear,wolf` limits the scenarios, `--enemyProposal '{"bear":{"toughness":3}}'` and `--proposal` (also natural attacks,
+  `{"bear_claws":{"damage":[10,16]}}`) simulate other values as a second column set. Results: §31.6.
 - **Results (1000 fights per cell, 2026-12-14, the data as delivered with the material tiers):** win rate / health left:
 
   | Loadout | bandit stand | bandit h&r | 2 bandits stand | 2 bandits h&r | armored stand | armored h&r |
@@ -1139,7 +1149,7 @@ Right-click movement works as on foot. The speed is `hero.speed` × speedMult, w
 Exactly as on foot: targeting, the held swing, the wind-up range, dual daggers, two-handed weapons, blocking. The weapon's reach grows by `mount.reachBonus` (0.3; `reachOf`): the rider strikes from above. The upper body plays the wind-up and strike clips while the legs keep the riding pose and the animal keeps running. Enemies attack the rider (their reach counts to his larger body); the animal **cannot be damaged** (not hittable), and `damageReduction` lowers what reaches the rider.
 
 ### 30.5 Models and animation (`mount/rig.js`, `model.js`, `clips.js`, `animator.js`)
-- **One SkinnedMesh per animal** on a quadruped skeleton of 37 bones: root, hips, spine, chest, neck ×2, head, jaw, ears, tail ×3, and per leg the shoulder blade / hip, upper leg, knee / hock, cannon, fetlock and hoof. The body is lofted from rings (barrel, neck, head with muzzle, eyes, nostrils and cheeks), the legs are tapered segments with joint balls and hooves; flat-shaded Lambert primitives baked into one geometry with per-bone skinning (as the hero, `bakeFrames`), in the game's palette.
+- **One SkinnedMesh per animal** (the skeleton and gait kit take a proportions object `build` { wide, len, leg, body, neck, head }: the horse is `HORSE`, the wildlife pass their own, §31.5) on a quadruped skeleton of 37 bones: root, hips, spine, chest, neck ×2, head, jaw, ears, tail ×3, and per leg the shoulder blade / hip, upper leg, knee / hock, cannon, fetlock and hoof. The body is lofted from rings (barrel, neck, head with muzzle, eyes, nostrils and cheeks), the legs are tapered segments with joint balls and hooves; flat-shaded Lambert primitives baked into one geometry with per-bone skinning (as the hero, `bakeFrames`), in the game's palette.
 - **Looks** (`CONFIG.mountLooks`): Osel grey-brown with a light muzzle and belly, long dark-tipped ears, a short upright mane, a dorsal stripe, a thin tufted tail, a rope halter and a saddle pad. Valach brown with a dark mane and tail, a leather saddle with stirrups and a bridle with reins. Válečný oř bigger, dark bay / near-black, a decorated saddle with brass studs, a muted red **caparison** with an early Slavic trim (ochre lozenges on a dark band), a peytral with metal plaques and a bridle with metal fittings.
 - **Clips** generated in code (`getMountClips`) and played by one AnimationMixer: **Idle** (9 s loop: weight shift, breathing, head turns, tail swishes, ear flicks), **Graze** (the neck lowers until the muzzle reaches the grass, chewing; now and then while idle and riderless, `mountAnim.graze`), **Walk** (a four-beat lateral walk with a head nod) and **Run** (a transverse gallop: joints flexing, hooves folding, body bounce and neck rhythm). The legs are solved by an analytic two-bone IK from the shoulder / hip to the knee / hock with the cannon and fetlock following, from hoof targets: in stance the hoof stays planted and moves back by the stride; in swing it lifts and folds.
 - **No sliding:** walk and run are scrubbed by the distance moved (`phase += speed × dt / stride`, stride 1.5 / 3.0 × scale), blended by speed (`moveBlend`, `runBlend`) with eased weights (`fade`). Measured: planted hooves do not move against the ground; every leg stays within its reach (no overstretch).
@@ -1151,3 +1161,105 @@ The post (§8.6) has three slots; a tied animal stands in its slot, head to the 
 
 ### 30.7 Config
 `data/config.json` `mount`: `range` 2, `reachBonus` 0.3, `hitchRange` 3, `walkSpeed` 1.5. Code constants in `src/config.js`: `riding` (body radius, mount and dismount times, dismount side, hop, prompt height, push, turn speed), `mountAnim` (gait parameters per walk / run: stride, duty, footfall order, reach, lift, fold, shoulder swing, bob, pitch, nod, neck, tail; blends, fade, grazing, slope pitch, rider seat), `mountLooks` (colours and proportions per look), `hitching` (place, rail, slots, hay, trough, rope).
+
+## 31. Wildlife (`animals/`, `data/enemies.csv`, `CONFIG.animalLooks` / `animalAnim` / `animal`)
+
+Animals are enemies (`entities/Enemy.js`) whose `look` is an animal look: they use the enemy state machine, spawn points, respawn,
+loot bags and saving, with a natural attack instead of gear.
+
+### 31.1 The animals (`data/enemies.csv`, natural attacks in `data/weapons.csv`)
+
+| kind | name | HP | natAR | tough | regen / s | natural attack (damage, swing, reach) | run × hero | aggro | respawn | behaviour |
+|---|---|---|---|---|---|---|---|---|---|---|
+| sheep | Ovce | 15 | 0 | 0 | 0 | Úder hlavou 1–2, 1.8 s, 1.2 | 0.70 | – | 180 s | defensive |
+| goat | Koza | 18 | 0 | 0 | 0 | Rohy 1–2, 1.6 s, 1.3 | 0.80 | – | 180 s | defensive |
+| cow | Kráva | 40 | 1 | 0 | 0 | Rohy 3–5, 2.2 s, 1.6 | 0.60 | – | 180 s | defensive |
+| doe | Srnka | 40 | 3 | 3 | 0.5 | Kopyta 1–2, 1.5 s, 1.4 | 0.95 | – | 240 s | defensive |
+| stag | Jelen | 80 | 4 | 4 | 0.5 | Paroží 7–12, 2.0 s, 1.8 | 0.95 | – | 240 s | defensive |
+| moose | Los | 140 | 5 | 4 | 0.6 | Kopyta 10–16, 2.4 s, 1.9 | 0.90 | – | 300 s | defensive |
+| boar | Divočák | 70 | 5 | 4 | 0.5 | Kly 8–13, 2.0 s, 1.6 | 0.95 | 3 | 240 s | aggressive |
+| wolf | Vlk | 35 | 2 | 1 | 0.3 | Kousnutí 4–7, 1.3 s, 1.5 | 1.25 | 12 | 300 s | pack |
+| bear | Medvěd | 160 | 6 | 4 | 1.0 | Drápy 12–20, 2.4 s, 2.0 | 0.90 | 7 | 600 s | aggressive |
+| spider | Pavouk | 110 | 9 | 4 | 0.8 | Kusadla 9–14, 1.6 s, 1.8 | 0.95 | 10 | 400 s | aggressive |
+
+- Skill 20, no blocking, damage × 1; run speed = the hero's speed on foot × `runSpeedMult` (only the wolf outruns the hero), walk
+  speed 0.7–1.6. loseRange: livestock 12, game and boar 14, bear and spider 16, wolf 22.
+- **Natural armour** counts on every hit location; **toughness** is subtracted after the percentage reduction (a hit still does at
+  least 1), so light weapons suffer most (§21.2). **Regeneration runs also in a fight** (`regenDelay` 0, `Enemy.canRegen`).
+- **Behaviour** (§20.7): defensive animals graze and wander until hit; aggressive ones attack within `aggroRange`; wolves rally
+  their pack. Every animal fights back when hit; none flees. An animal idles `animal.idleTime` (5–14 s, config.json) between walks.
+
+### 31.2 Loot (`data/loot.csv`, the same bag and despawn rules as bandits, §21.3)
+Syrové maso / Kůže: sheep, goat, doe, wolf 1–2 / 1; boar, stag 2–3 / 1; cow 3–4 / 1–2; moose, bear 4–5 / 2; spider 1–2 / 1.
+
+### 31.3 Combat
+The natural attack is the enemy's weapon (`Enemy.weaponId` falls back to `stats.natural`; `getWeapon` finds it in
+`NATURAL_WEAPONS`, weapon class `natural`): the same swing timer, wind-up, hit chance and strike as any weapon. Animals have no
+gear, so they never drop equipment.
+
+### 31.4 Placement (`data/spawners.json`, habitats §20.7)
+| spawn point | kind × count | habitat | measured place (world) | wander |
+|---|---|---|---|---|
+| sheep-west, sheep-south | sheep × 3, × 2 | meadow | (−21, −17), (40, 29) | 3 |
+| goat-west, goat-south | goat × 3, × 2 | meadow | (−50, −40), (60, 12) | 4 |
+| cow-river, cow-east | cow × 2, × 3 | meadow | (−24, 0), (90, −40) | 3 |
+| doe-south, doe-east | doe × 1, × 2 | forest | (−41, 36), (76, 31) | 12 |
+| stag-east, stag-upland | stag × 1, × 1 | forest, upland | (100, 4), (−10, −100) | 14 |
+| moose-southwest, moose-upland | moose × 1, × 1 | deepForest, upland | (−107, 87), (−94, −94) | 14 |
+| boar-east, boar-south | boar × 2, × 1 | deepForest | (104, 60), (−32, 52) | 8 |
+| wolves-upland, wolves-east | wolf × 3, × 2 | upland, deepForest | (40, −110), (115, 20) | 10 |
+| bear-upland | bear × 1 | upland | (100, −111) | 8 |
+| spiders-rocktown | spider × 3 | rocks | (−60, −95), the rock town | 6 |
+
+Herds graze on the meadows round Radim (livestock may come close); every aggressive or pack animal is at least 30 units beyond
+Radim's radius (the nearest: wolves-upland, 52). The bandit camp's place is unchanged.
+
+### 31.5 Models and animation (`animals/`, `CONFIG.animalLooks`, `CONFIG.animalAnim`)
+- **Quadrupeds** reuse the mount system (§30.5): the same 37-bone skeleton and gait kit, built for each species' proportions
+  (`build` { wide, len, leg, body, neck, head }) and carriage (`carry`: neck and head angles), one flat-shaded SkinnedMesh per animal
+  (`buildQuadModel`): a lofted barrel (girth, depth, belly sag, hump), a neck of rings, a head lofted from skull to snout to tip, legs
+  scaled by `limb` with paws, cloven hooves or hooves, and the species' features (`CONFIG.animalLooks`): **Ovce** a woolly fleece of
+  tufts, dark face and legs; **Koza** horns, beard, piebald patches; **Kráva** brown with white patches (curved shells on the barrel),
+  horns, udder, tufted tail; **Srnka** slender, light brown, white rump, big ears; **Jelen** bigger, antlers with brow tines and a
+  crown, throat mane; **Los** dark, large, long pale legs, hump, dewlap, palmate antlers; **Divočák** dark, bristles along the spine,
+  tusks, low head; **Vlk** grey, bushy tail, fangs; **Medvěd** big, brown, round ears, heavy gait, rears up to attack.
+- **Pavouk** (`animals/spider.js`): its own 45-bone rig (body, abdomen, fangs, palps, 8 legs × 4 segments), about the size of a doe:
+  a lofted cephalothorax with furrows, eight glinting eyes, a dark chitin abdomen with a subtle chevron pattern, fangs, banded legs;
+  an alternating **tetrapod gait** solved by IK, the legs curling up in death.
+- **Clips** (`getAnimalClips`, `getSpiderClips`): idle, graze (head down; the boar roots), walk, run (scaled by leg length), wind-up
+  and strike per species (`attack`: butt, thrust, swipe, charge, lunge, maul, rear; the bear rears up, the spider raises its front
+  legs and pounces), and death (the legs buckle, the body rolls onto its side). A hit adds a short procedural flinch.
+- **Animator** (`createAnimalAnimator`): walk and run scrubbed by the stride phase (no sliding), the wind-up by the swing's charge, the
+  strike from the swing's start, death by the time since death; grazing now and then while standing out of a fight; the body
+  pitches with the slope. Fades `animalAnim.fade`; strike and death blend in fast.
+
+### 31.6 Balance (`node tools/simulate.js --animals`, 100 fights per cell, 2026-12-15)
+Mean over the tier's weapons: win rate / mean kill time (fastest–slowest weapon); "d" = share of the health taken when nothing wins.
+
+| scenario | club | bronze | iron | steel |
+|---|---|---|---|---|
+| sheep / goat / cow (stand) | 100% 5 / 6 / 14 s | 100% 2 / 3 / 7 s | 100% | 100% |
+| doe (stand) | 0% (d 54%) | 100% 15 s (8–38) | 100% 9 s | 100% 7 s |
+| stag (stand / hit&run) | 0% | 1% / 52% 46 s | 9% / 65% 29 s | 28% / 77% 21 s |
+| moose (stand / hit&run) | 0% | 0% / 39% 92 s (42–225) | 0% / 53% 59 s | 0% / 58% 43 s |
+| boar, starting armour (stand / h&r) | 0% | 1% / 54% 48 s | 7% / 71% | 29% / 81% |
+| 2 wolves, leather (stand / h&r) | 0% | 14% / 50% 18 s | 31% / 72% | 57% / 82% |
+| spider, bronze armour (stand / h&r) | 0% | 0% / 18% 79 s | 0% / 35% | 1% / 61% |
+| spider, starting armour (h&r) | 0% | 17% | 22% | 47% |
+| bear, iron armour (stand / h&r) | 0% | 0% / 35% 86 s | 0% / 37% 96 s | 0% / 50% |
+
+Targets: livestock with the club **met**; doe, stag, moose and boar beyond the club **met** (regeneration outpaces it); doe with
+bronze in 10–20 s **met** (15 s toe to toe); moose with bronze in 30–45 s **not met** (the moose kills the hero toe to toe, hit&run
+takes 92 s); two wolves a fair fight for bronze + leather: **roughly** (14% toe to toe, 50% hit&run); spider needs iron or bronze +
+bronze armour and bear needs iron + armour: **not met** (both are too strong: toughness 4 against a natural AR of 6–9 leaves a bronze
+sword 1–2 damage a hit, and armour barely changes the outcome). The toe-to-toe fights against the big animals are lost by every tier:
+the hero's 50 HP cannot trade blows with them; hit&run is the way to fight them.
+**Proposed and declined** (2026-12-15: the values above stay as delivered; kept here for a later rebalance): moose HP 90, toughness 2, regen 0.4, Kopyta 5–9 at 2.6 s → bronze hit&run 80% in
+39 s (22–66), club still 0%; Paroží 5–9 → stag bronze hit&run 62%; Kousnutí 3–6 → 2 wolves bronze + leather 27% / 64%; spider HP
+90, toughness 3, regen 0.5, Kusadla 8–12 at 1.7 s → iron 54%, bronze + bronze armour 46%, bronze + starting armour 33% (hit&run);
+bear toughness 3, regen 0.6 → iron + bronze / iron armour 48–50%, bronze 33–36% (hit&run).
+
+### 31.7 Config
+`src/config.js`: `animalLooks` (per species: body, scale, radius, carry, attack, build, shape, colours and features),
+`animalAnim` (fade, strike, death, hit flinch, the spider's strides and blends), `colors.animalSilhouette` and the meat and hide
+colours. `data/config.json`: `animal.idleTime`, `spawning.safeDistance`.

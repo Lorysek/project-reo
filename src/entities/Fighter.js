@@ -18,7 +18,7 @@ export class Fighter extends Entity {
   constructor(scene, type, id, state, stats) {
     super(type, id, { health: stats.maxHealth, maxHealth: stats.maxHealth, equipment: makeEquipment(), ...state });
     this.stats = stats; this.team = stats.team; this.hittable = true; this.radius = stats.radius ?? .4;
-    this.parts = buildCharacterModel(scene, stats.look);
+    this.parts = this.buildModel(scene, stats, id);
     this.mesh = this.parts.root; this.mesh.userData.entity = this;
     this.combat = createCombat(this.weaponId, offhandWeaponOf(this.equipment));
     setEquipmentModel(this.parts, this.equipment);
@@ -31,6 +31,8 @@ export class Fighter extends Entity {
     this.setVanish(0);
     Object.assign(this.combat, createCombat(this.weaponId, offhandWeaponOf(this.equipment)));
   }
+
+  buildModel(scene, stats) { return buildCharacterModel(scene, stats.look); }   // an Enemy may build an animal instead
 
   // Replace the character model with one built from another look (the hero's sex, hair …), dressed in the same equipment.
   rebuildModel(look) {

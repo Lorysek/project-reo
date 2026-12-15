@@ -50,8 +50,10 @@ const CODE = {
     pineBark: '#B5653A', pineBarkLow: '#6B5A4A', pineA: '#3E6B3A', pineB: '#2F5530', birchBark: '#E6E2D6', birchMark: '#2E2C2A', birchLeaf: '#9BC24A',
     flowers: ['#E8433A', '#FFFFFF', '#F5CF2E', '#5C7CE8', '#B266D6'],
     gambeson: '#CDBB8C', gambesonSeam: '#A8956A', leatherArmor: '#7A5233', leatherDark: '#553823', mail: '#9DA4AC', mailDark: '#767D85',   // armour
-    coin: '#E2B53E', coinEdge: '#A8781E', cabbage: '#7FA84A', cabbageLight: '#B4D37A', cabbageDark: '#5C8236', meat: '#94502A', sausage: '#8E3A22', sausageDark: '#6A2716', sausageFat: '#E8C9A8', meatCrust: '#6A3417', meatFat: '#D9A272', bone: '#EDE3CC', pouch: '#A0703F', pouchDark: '#6E4A2C', glint: '#FFF6CF', bread: '#B9824A', breadTop: '#D9A464', sack: '#B59A6A', sackTie: '#6B4A2F', linen: '#E9E0CB', splinter: '#B08050', boots: '#3E2C1E',   // items, loot bag
+    coin: '#E2B53E', coinEdge: '#A8781E', cabbage: '#7FA84A', cabbageLight: '#B4D37A', cabbageDark: '#5C8236', meat: '#94502A', sausage: '#8E3A22', sausageDark: '#6A2716', sausageFat: '#E8C9A8', meatCrust: '#6A3417', meatFat: '#D9A272', bone: '#EDE3CC',
+    meatRaw: '#B8473E', meatRawDark: '#8E3029', meatRawFat: '#EED8C4', hide: '#9A7048', hideDark: '#74522F', hideInner: '#D8C2A0', pouch: '#A0703F', pouchDark: '#6E4A2C', glint: '#FFF6CF', bread: '#B9824A', breadTop: '#D9A464', sack: '#B59A6A', sackTie: '#6B4A2F', linen: '#E9E0CB', splinter: '#B08050', boots: '#3E2C1E',   // items, loot bag
     banditTunic: '#6B6048', banditPants: '#4A4038', banditHood: '#4F5A3C', banditHair: '#3E2C1E', leather: '#7A5A3A', enemySilhouette: '#E0563A',   // bandit
+    animalSilhouette: '#E0B43A',   // the x-ray silhouette of the animals that only fight back (livestock, deer)
     // item materials (CODE.materials): the main colour of the metal / wooden parts and a darker one for fittings, rims, rivets
     matWood: '#8B6A45', matWoodDark: '#6A4E31', matBronze: '#B08D57', matBronzeDark: '#86693D', matIron: '#6E7276', matIronDark: '#4E5256',
     matSteel: '#C9D1D9', matSteelDark: '#98A3AE', woodDark: '#5A3E28',
@@ -266,6 +268,80 @@ const CODE = {
   enemyLooks: {
     bandit: { tunic: 'banditTunic', pants: 'banditPants', skin: 'skin', hair: 'banditHair', head: 'hood', hood: 'banditHood', silhouette: 'enemySilhouette' },
   },
+  // Wild and farm animals (animals/), named by the `look` column of data/enemies.csv (their stats, attacks and AI live there):
+  //   body: 'quad' (the riding animals' skeleton, mount/rig.js, with other proportions) | 'spider' (8 legs, animals/spider.js)
+  //   build: the proportions of the quadruped skeleton (mount/rig.js: the horse's joints × wide, len, leg (below the belly
+  //     line), body (above it), neck (its length), head (its size)); scale: the model's size at enemies.csv size 1 (a horse
+  //     of scale 1 is 1.55 at the withers); radius: the body radius at size 1 (collisions, reach); carry: [neck, head] tilt
+  //     (rad, + = lower) added to every pose; attack: the attack clip (butt | swipe | rear | thrust | charge | lunge | maul);
+  //     gait: walk / run values over CONFIG.mountAnim's (the strides scale with the leg length)
+  //   shape: girth (barrel width), depth (barrel height), neckW (neck thickness), limb (leg thickness), hump (withers hump
+  //     height), sag (belly), head: { skull, snout, tip: [width, height] of the head's rings at the poll, the snout and the
+  //     muzzle tip, len / drop: the muzzle's distance and fall from the head bone (× the horse's) }
+  //   colours (hex): coat, belly, points (lower legs), face, muzzle, nose, hoof, eye, and the features: ears { len, w, set:
+  //     'up' | 'side' | 'round' }, tail ('stub' | 'tuft' | 'bushy' | 'thin' | 'flag'), feet ('hoof' | 'cloven' | 'paw'),
+  //     horns ('goat' | 'cow'), antlers ('stag' | 'moose'), tusks, snoutDisc, beard, wool, patches (piebald spots), rump
+  //     (a white rump patch), saddle (a darker back), crest (bristles / a neck mane; crestTop: false = only the throat mane),
+  //     dewlap, udder
+  //   silhouette: the x-ray silhouette colour key (CONFIG.colors)
+  animalLooks: {
+    sheep: { body: 'quad', scale: .55, radius: .38, carry: [.37, -.19], attack: 'butt', silhouette: 'animalSilhouette',
+      build: { wide: 1.3, len: 1.0, leg: .74, body: 1.0, neck: .68, head: .85 },
+      shape: { girth: 1.55, depth: 1.3, neckW: 1.5, limb: .95, head: { skull: [.13, .14], snout: [.08, .1], tip: [.065, .07], len: .8, drop: 1.1 } },
+      coat: '#EDE5D0', belly: '#E2D8C0', wool: '#F2EBD9', woolDark: '#D9CFB8', points: '#2E2824', face: '#2E2824', muzzle: '#3A322C', nose: '#1A1614', hoof: '#1E1A18', eye: '#0E0C0A',
+      ears: { len: .13, w: .05, set: 'side' }, tail: 'stub', feet: 'cloven' },
+    goat: { body: 'quad', scale: .55, radius: .36, carry: [.19, -.07], attack: 'butt', silhouette: 'animalSilhouette',
+      build: { wide: 1.1, len: .98, leg: .76, body: .95, neck: .66, head: .8 },
+      shape: { girth: 1.1, depth: 1.1, neckW: 1.05, limb: .95, head: { skull: [.12, .13], snout: [.075, .09], tip: [.06, .06], len: .75, drop: 1.05 } },
+      coat: '#F0EBE0', patchColor: '#6E4A30', belly: '#F0EBE0', points: '#E6E0D2', face: '#F0EBE0', muzzle: '#D9CFC0', nose: '#3A2E28', hoof: '#3A322C', eye: '#2A1E10',
+      horns: 'goat', hornColor: '#8C7A62', beard: '#E6E0D2', patches: [[-.6, .9, .22], [-.2, 1.5, .26], [.3, .6, .2], [.1, 2.4, .24], [-.45, 2.9, .18], [.45, 1.9, .16]],
+      ears: { len: .16, w: .05, set: 'side' }, tail: 'flag', feet: 'cloven' },
+    cow: { body: 'quad', scale: .9, radius: .6, carry: [.63, -.28], attack: 'swipe', silhouette: 'animalSilhouette',
+      build: { wide: 1.35, len: 1.22, leg: .8, body: 1.1, neck: .55, head: .85 },
+      shape: { girth: 1.35, depth: 1.18, neckW: 1.45, limb: 1.25, sag: .06, head: { skull: [.13, .14], snout: [.1, .1], tip: [.1, .08], len: .85, drop: 1 } },
+      coat: '#8A5232', patchColor: '#F2ECE0', belly: '#E8DECC', points: '#7A4A2E', face: '#F2ECE0', muzzle: '#E3B5A0', nose: '#C98A7A', hoof: '#2A2420', eye: '#120E0C',
+      horns: 'cow', hornColor: '#E6DCC4', hornTip: '#3A3028', udder: '#E3A898', patches: [[-.5, 1.1, .2], [0, .35, .22], [.42, 1.45, .17], [-.2, 2.3, .2], [.25, 2.85, .15], [-.68, 2.6, .13]],
+      ears: { len: .16, w: .07, set: 'side' }, tail: 'tuft', tuft: '#3A2418', feet: 'cloven' },
+    doe: { body: 'quad', scale: .55, radius: .36, carry: [0, .14], attack: 'rear', silhouette: 'animalSilhouette',
+      build: { wide: .95, len: .95, leg: 1.06, body: .85, neck: .85, head: .72 },
+      shape: { girth: .92, depth: .95, neckW: .82, limb: .7, head: { skull: [.11, .12], snout: [.07, .08], tip: [.05, .055], len: .95, drop: 1 } },
+      coat: '#A8754A', belly: '#D8C2A0', points: '#8E6240', face: '#9A6A42', muzzle: '#2A221E', nose: '#1A1412', hoof: '#26201C', eye: '#0E0A08', rump: '#F2EBDD',
+      ears: { len: .2, w: .065, set: 'up' }, tail: 'stub', feet: 'cloven' },
+    stag: { body: 'quad', scale: .85, radius: .5, carry: [.1, -.05], attack: 'thrust', silhouette: 'animalSilhouette',
+      build: { wide: 1.0, len: 1.0, leg: 1.0, body: .9, neck: .85, head: .8 },
+      shape: { girth: 1.0, depth: 1.0, neckW: 1.08, limb: .78, head: { skull: [.11, .12], snout: [.075, .085], tip: [.055, .06], len: .95, drop: 1 } },
+      coat: '#8A4E2C', belly: '#C9A47A', points: '#6A3E24', face: '#7E4A2A', muzzle: '#2A221E', nose: '#1A1412', hoof: '#26201C', eye: '#0E0A08', rump: '#E8D8BC',
+      crest: '#4E3020', crestTop: false, antlers: 'stag', antlerColor: '#CDBB98', antlerTip: '#F0E8D4',
+      ears: { len: .17, w: .065, set: 'up' }, tail: 'stub', feet: 'cloven' },
+    moose: { body: 'quad', scale: 1.1, radius: .7, carry: [.54, -.12], attack: 'rear', silhouette: 'animalSilhouette',
+      build: { wide: 1.05, len: 1.0, leg: 1.2, body: 1.0, neck: .62, head: 1.08 },
+      shape: { girth: 1.12, depth: 1.08, neckW: 1.3, limb: .9, hump: .16, head: { skull: [.12, .14], snout: [.11, .12], tip: [.1, .1], len: 1.05, drop: 1.25 } },
+      coat: '#3A2A20', belly: '#4E3A2C', points: '#9A8E7E', face: '#33241A', muzzle: '#2A1E16', nose: '#1A1210', hoof: '#26201C', eye: '#0E0A08',
+      antlers: 'moose', antlerColor: '#C2AE88', antlerTip: '#E0D2B4', dewlap: '#2E2018', crest: '#241A12',
+      ears: { len: .2, w: .08, set: 'side' }, tail: 'stub', feet: 'cloven' },
+    boar: { body: 'quad', scale: .6, radius: .45, carry: [.98, -.66], attack: 'charge', silhouette: 'enemySilhouette',
+      build: { wide: 1.22, len: 1.22, leg: .6, body: 1.22, neck: .42, head: 1.15 },
+      shape: { girth: 1.2, depth: 1.25, neckW: 1.7, limb: 1.05, head: { skull: [.13, .16], snout: [.085, .1], tip: [.07, .075], len: 1.0, drop: .7 } },
+      coat: '#3A3028', belly: '#4A3E34', points: '#2A2420', face: '#3A3028', muzzle: '#4A3E36', nose: '#8A6A5A', hoof: '#1A1614', eye: '#0E0A08',
+      crest: '#1E1A16', tusks: '#EDE5D0', snoutDisc: '#9A7464',
+      ears: { len: .12, w: .055, set: 'up' }, tail: 'thin', tuft: '#1E1A16', feet: 'cloven' },
+    wolf: { body: 'quad', scale: .55, radius: .38, carry: [.45, -.46], attack: 'lunge', silhouette: 'enemySilhouette',
+      build: { wide: .92, len: 1.1, leg: .95, body: .95, neck: .62, head: .9 },
+      shape: { girth: .9, depth: 1.0, neckW: 1.35, limb: .8, head: { skull: [.13, .13], snout: [.06, .07], tip: [.045, .05], len: 1.05, drop: .7 } },
+      coat: '#7E7A72', belly: '#C8C2B6', points: '#A8A296', face: '#8A857C', muzzle: '#C8C2B6', nose: '#141210', hoof: '#2A2622', eye: '#C9A040', saddle: '#4E4A44',
+      ears: { len: .15, w: .07, set: 'up' }, tail: 'bushy', feet: 'paw' },
+    bear: { body: 'quad', scale: .8, radius: .65, carry: [.8, -.8], attack: 'maul', silhouette: 'enemySilhouette',
+      build: { wide: 1.4, len: 1.2, leg: .72, body: 1.2, neck: .5, head: 1.0 },
+      shape: { girth: 1.5, depth: 1.3, neckW: 1.8, limb: 1.65, hump: .14, head: { skull: [.16, .16], snout: [.085, .09], tip: [.065, .065], len: .78, drop: .75 } },
+      coat: '#5A3C26', belly: '#4E3420', points: '#3E2A1C', face: '#5A3C26', muzzle: '#8A6A4C', nose: '#141010', hoof: '#2A2622', eye: '#0E0A08', claws: '#D9CFB8',
+      ears: { len: .07, w: .07, set: 'round' }, tail: 'stub', feet: 'paw' },
+    spider: { body: 'spider', scale: .62, radius: .55, attack: 'pounce', silhouette: 'enemySilhouette',
+      chitin: '#2A2420', chitinDark: '#16120F', joint: '#4A3A2C', pattern: '#7A5A30', fang: '#1A1210', fangTip: '#C9B89A', eye: '#E03A2A', hair: '#3A3028' },
+  },
+  // animal animation (animals/animator.js): cross-fade time (s), the wind-up / strike / death clip lengths (s), the hit
+  // reaction's length (s) and strength, the stride lengths and gait blend speeds of the spider (at scale 1)
+  animalAnim: { fade: .14, strike: .75, death: 1.3, hit: { time: .35, jerk: .35 },
+    spider: { walk: { stride: 1.1 }, run: { stride: 1.9 }, moveBlend: [.08, .4], runBlend: [1.6, 3.4] } },
   // spawn points, settlements, NPCs and merchants' goods: data/spawners.json, settlements.json, npcs.json, merchants.csv
   // npc (entities/NPC.js): turning toward the hero (within faceRange, rad/s), the screen-space pick radius (px) and the
   // merchant's floating coin pouch (height above the feet, bob amplitude (units) and speed (rad/s), spin (rad/s), size);
@@ -351,15 +427,21 @@ function merge(target, src) {
 export const CONFIG = merge(CODE, DATA.json.config);
 const T = DATA.tables;
 CONFIG.enemies = {}; CONFIG.enemyKinds = {};
+const naturalIds = new Set(T.weapons.filter(w => w.natural).map(w => w.id));   // animals' natural attacks (never items)
 for (const r of T.enemies) {
-  let look = CONFIG.enemyLooks[r.look];
-  if (!look) { dataError('enemies.csv', `row ${r._line}, column look`, `unknown look "${r.look}" (CONFIG.enemyLooks in src/config.js: ${Object.keys(CONFIG.enemyLooks).join(', ')}) – the first one is used`); look = Object.values(CONFIG.enemyLooks)[0]; }
+  // a person's look (enemyLooks) or an animal's (animalLooks: then `animal` holds it and the model is an animal's)
+  const animal = CONFIG.animalLooks[r.look] || null;
+  let look = animal ? { silhouette: animal.silhouette } : CONFIG.enemyLooks[r.look];
+  if (!look) { dataError('enemies.csv', `row ${r._line}, column look`, `unknown look "${r.look}" (CONFIG.enemyLooks / animalLooks in src/config.js: ${[...Object.keys(CONFIG.enemyLooks), ...Object.keys(CONFIG.animalLooks)].join(', ')}) – the first one is used`); look = Object.values(CONFIG.enemyLooks)[0]; }
+  const natural = naturalIds.has(r.weapon) ? r.weapon : null, size = r.size ?? 1;
   CONFIG.enemies[r.id] = {
-    id: r.id, kind: r.kind, name: r.name, maxHealth: r.health, damageScale: r.damageScale, radius: CONFIG.enemy.radius,
-    skills: { dagger: r.skill, sword: r.skill, axe: r.skill, mace: r.skill, blocking: r.blocking },
-    walkSpeed: r.walkSpeed, runSpeed: r.runSpeed, sightRange: r.aggroRange, loseRange: r.loseRange, idleTime: CONFIG.enemy.idleTime,
+    id: r.id, kind: r.kind, name: r.name, maxHealth: r.health, damageScale: r.damageScale, radius: animal ? animal.radius * size : CONFIG.enemy.radius,
+    skills: { dagger: r.skill, sword: r.skill, axe: r.skill, mace: r.skill, natural: r.skill, blocking: r.blocking },
+    walkSpeed: r.walkSpeed, runSpeed: r.runSpeedMult != null ? CONFIG.hero.speed * r.runSpeedMult : r.runSpeed,
+    sightRange: r.aggroRange, loseRange: r.loseRange, idleTime: animal ? CONFIG.animal.idleTime : CONFIG.enemy.idleTime,
     regen: r.regen, regenDelay: r.regenDelay, repathInterval: CONFIG.enemy.repathInterval, respawnTime: r.respawnTime, behavior: r.behavior,
-    loadout: { weapon: r.weapon, head: r.head, chest: r.chest, legs: r.legs, shield: r.shield }, lootTable: r.lootTable, look,
+    naturalAR: r.naturalAR || 0, toughness: r.toughness || 0, size, animal, species: animal ? r.look : null, natural,
+    loadout: { weapon: natural ? null : r.weapon, head: r.head, chest: r.chest, legs: r.legs, shield: r.shield }, lootTable: r.lootTable, look,
   };
   (CONFIG.enemyKinds[r.kind] ||= []).push(r.id);
 }

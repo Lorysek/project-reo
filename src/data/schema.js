@@ -14,7 +14,11 @@ export const WEAPON_CLASSES = ['dagger', 'sword', 'axe', 'mace'];
 // colors.materials); the usual tier: cloth 0, wood 0–1, leather 1, bronze 2, iron 3, steel 4 (the tier is its own column)
 export const MATERIALS = ['cloth', 'wood', 'leather', 'bronze', 'iron', 'steel'];
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'shield'];
-export const BEHAVIORS = ['aggressive'];
+// enemy AI (enemies.csv behavior): aggressive = attacks the hero within aggroRange; defensive = never starts a fight, fights
+// back when hit (until the hero is beyond loseRange); pack = aggressive, and its whole spawn group joins when one aggros
+export const BEHAVIORS = ['aggressive', 'defensive', 'pack'];
+// spawners.json habitat: where in the search square the spawn point goes (entities/spawners.js); default edge
+export const HABITATS = ['edge', 'meadow', 'forest', 'deepForest', 'upland', 'rocks'];
 export const GENDERS = ['m', 'f', 'n'];
 export const MISC_TYPES = ['misc'];
 export const SETTLEMENT_TYPES = ['village', 'town'];
@@ -39,7 +43,7 @@ const tier = { name: 'tier', type: 'int', def: 0, min: 0, max: 9, desc: 'materia
 export const TABLES = {
   weapons: { file: 'weapons.csv', title: 'Weapons', desc: 'Weapons: one row per weapon item.', columns: [
     id, name,
-    { name: 'weaponClass', type: 'enum', values: WEAPON_CLASSES, req: true, desc: 'the skill it trains and uses (a two-handed weapon uses the skill of its class)' },
+    { name: 'weaponClass', type: 'enum', values: WEAPON_CLASSES, def: null, desc: 'the skill it trains and uses (a two-handed weapon uses the skill of its class); empty for natural attacks' },
     material, tier,
     { name: 'hands', type: 'int', def: 1, min: 1, max: 2, desc: '1 = one-handed; 2 = two-handed: no shield and no off-hand weapon with it' },
     { name: 'dualWield', type: 'bool', def: false, desc: '1 = it can also go into the left hand (the off-hand slot) while the right hand holds a dualWield weapon too' },
@@ -50,14 +54,18 @@ export const TABLES = {
     weight, price,
     { name: 'knockback', type: 'num', def: 0, min: 0, desc: 'units the target is pushed back by a hit' },
     { name: 'shake', type: 'num', def: 0, min: 0, max: 1, desc: 'camera shake (trauma) when the hero is involved' },
-    model,
+    { ...model, req: false, def: '', desc: 'generated 3D model / icon key (src/items/models.js); empty for natural attacks' },
     { name: 'heldMoveMult', type: 'num', def: 1, min: .1, max: 1, desc: 'movement speed × this while a charged swing is held in the fight stance (1 = no slowdown)' },
     { name: 'holdLimit', type: 'num', def: 0, min: 0, desc: 's a charged swing can be held (0 = unlimited); then the weapon is lowered and the charge drops (config.json combat.holdDropCharge)' },
     { name: 'recovery', type: 'num', def: 0, min: 0, desc: 's after a strike with slower movement (config.json combat.recoverySlow) and no blocking' },
     { name: 'armorPen', type: 'num', def: 0, min: 0, max: 1, percent: true, desc: 'share of the target’s AR ignored (0–1)' },
     { name: 'blockedDamage', type: 'num', def: 0, min: 0, max: 1, percent: true, desc: 'share of the damage that still goes through a blocked hit (0–1)' },
     { name: 'parryBonus', type: 'num', def: 0, min: 0, max: 1, percent: true, desc: 'block chance added while wielding it, also without a shield (0–1)' },
+    { name: 'natural', type: 'bool', def: false, desc: '1 = an animal’s natural attack (bite, horns, claws …): only enemies.csv weapon may name it; never an item (no shop, loot or pack)' },
   ], check: (r, bad) => {
+    if (!r.natural && !r.weaponClass) bad('weaponClass', 'is empty (only a natural attack has no class)');
+    if (!r.natural && !r.model) bad('model', 'is empty (only a natural attack has no model)');
+    if (r.natural && (r.hands === 2 || r.dualWield)) bad('natural', 'a natural attack is neither two-handed nor dual-wielded');
     if (r.damageMax < r.damageMin) bad('damageMax', 'is smaller than damageMin');
     if (r.dualWield && r.hands === 2) bad('dualWield', 'a two-handed weapon (hands 2) cannot be dual-wielded');
   } },
@@ -112,16 +120,22 @@ export const TABLES = {
     { name: 'blocking', type: 'num', def: 0, min: 0, max: 100, desc: 'Blocking skill 0–100 (with a shield)' },
     { name: 'damageScale', type: 'num', def: 1, min: 0, desc: 'its damage × this' },
     { name: 'walkSpeed', type: 'num', req: true, min: .1, desc: 'units / s on patrol' },
-    { name: 'runSpeed', type: 'num', req: true, min: .1, desc: 'units / s in a chase' },
+    { name: 'runSpeed', type: 'num', def: null, min: .1, desc: 'units / s in a chase (or give runSpeedMult instead)' },
     { name: 'aggroRange', type: 'num', req: true, min: 0, desc: 'units: it attacks the hero this close' },
     { name: 'loseRange', type: 'num', req: true, min: 0, desc: 'units: it gives up a chase beyond this' },
     { name: 'regen', type: 'num', def: 0, min: 0, desc: 'health / s out of combat' },
     { name: 'regenDelay', type: 'num', def: 0, min: 0, desc: 's after a hit before it regenerates' },
     { name: 'respawnTime', type: 'num', req: true, min: 0, desc: 's of game time after death before it comes back' },
-    { name: 'behavior', type: 'enum', values: BEHAVIORS, def: 'aggressive', desc: 'AI: aggressive = attacks the hero on sight' },
+    { name: 'behavior', type: 'enum', values: BEHAVIORS, def: 'aggressive', desc: 'AI: aggressive = attacks the hero within aggroRange; defensive = only fights back when hit; pack = aggressive, and its spawn group joins in' },
     { name: 'lootTable', type: 'ref', ref: 'loot', def: '', desc: 'loot.csv table it drops (empty = nothing but worn gear)' },
-    { name: 'look', type: 'text', req: true, desc: 'appearance key (CONFIG.enemyLooks in src/config.js)' },
-  ] },
+    { name: 'look', type: 'text', req: true, desc: 'appearance key: a person (CONFIG.enemyLooks) or an animal (CONFIG.animalLooks, src/config.js)' },
+    { name: 'naturalAR', type: 'num', def: 0, min: 0, desc: 'natural armour (hide, fur, chitin): AR added at every hit location' },
+    { name: 'toughness', type: 'num', def: 0, min: 0, desc: 'flat damage taken off every hit after the armour (a hit still does at least 1)' },
+    { name: 'size', type: 'num', def: 1, min: .1, desc: 'model scale (1 = the animal’s usual size)' },
+    { name: 'runSpeedMult', type: 'num', def: null, min: .1, desc: 'run speed × the hero’s on-foot run speed (config.json hero.speed); replaces runSpeed' },
+  ], check: (r, bad) => {
+    if (r.runSpeed == null && r.runSpeedMult == null) bad('runSpeed', 'is empty: give runSpeed or runSpeedMult');
+  } },
 
   loot: { file: 'loot.csv', title: 'Loot', desc: 'Loot tables: every row is rolled on its own.', key: 'lootTableId', columns: [
     { name: 'lootTableId', type: 'id', req: true, unique: false, desc: 'loot table id (enemies.csv lootTable)' },
@@ -163,13 +177,14 @@ export const CONFIG_SHAPE = {
             holdDropCharge: '0..1', recoverySlow: '0..1', maxBlock: '0..1', dualWield: { interval: P, damage: N },
             unarmed: { id: 'any', name: 'text', model: 'text', weaponClass: 'any', swingTime: P, reach: P, damage: 'range', knockback: N, shake: N } },
   enemy: { radius: P, idleTime: 'range', repathInterval: P },
+  animal: { idleTime: 'range' },
   skills: { weaponRate: '0..1', blockingRate: '0..1', dummyCap: N, messageTime: N, names: { dagger: 'text', sword: 'text', axe: 'text', mace: 'text', blocking: 'text' } },
   inventory: { cols: 'int>0', rows: 'int>0', capacity: P, slowAt: N, slowFactor: '0..1', overFactor: '0..1', refuseAt: P, lootRange: P, bagMerge: N },
   loot: { equipmentChance: '0..1', corpseTime: N, sinkTime: N },
   food: { blinkAt: N, categories: 'categories' },
   trade: { buyMany: 'int>0' },
   death: { fadeDelay: N, fadeTime: N, holdTime: N, wakeFade: N, health: '0..1', message: 'text' },
-  spawning: { minHeroDistance: N, screenMargin: N },
+  spawning: { minHeroDistance: N, screenMargin: N, safeDistance: N },
   npc: { talkRange: P, leaveRange: P },
   mount: { range: P, reachBonus: N, hitchRange: N, walkSpeed: P },
   testMerchant: 'bool',

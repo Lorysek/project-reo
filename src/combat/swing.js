@@ -19,16 +19,17 @@
 import { CONFIG } from '../config.js';
 import { angDiff, clamp } from '../utils/math.js';
 import { combatEvents } from '../utils/events.js';
-import { getItem } from '../items/items.js';
+import { NATURAL_WEAPONS, getItem } from '../items/items.js';
 import { damageMultiplier, hitChanceAt, trainSkill } from './skills.js';
 import { armorAt, blockChance, damageAfterArmor, effectiveAR, hasShield, rollLocation, throughBlock } from './defense.js';
 
-// Weapon stats by item id (cached); no item / not a weapon → bare hands (CONFIG.combat.unarmed).
+// Weapon stats by item id (cached); an animal's natural attack (items.js NATURAL_WEAPONS); no item / not a weapon → bare
+// hands (CONFIG.combat.unarmed).
 const weaponCache = {};
 export function getWeapon(id) {
   if (weaponCache[id]) return weaponCache[id];
   const it = getItem(id);
-  const W = it && it.type === 'weapon' ? { id, name: it.name, model: it.model, ...it.stats } : CONFIG.combat.unarmed;
+  const W = it && it.type === 'weapon' ? { id, name: it.name, model: it.model, ...it.stats } : NATURAL_WEAPONS[id] || CONFIG.combat.unarmed;
   return (weaponCache[id] = W);
 }
 
@@ -167,7 +168,7 @@ function tryHit(e, t, W, mult = 1) {
   const raw = (W.damage[0] + Math.random() * (W.damage[1] - W.damage[0])) * scale * damageMultiplier(skill) * through * mult;
   const location = rollLocation(), worn = armorAt(t, location), armor = effectiveAR(worn, W.armorPen || 0);
   const dr = t.damageReduction || 0;   // a riding animal's protection (data/mounts.csv), after the armour
-  let damage = through > 0 ? damageAfterArmor(raw, location, armor) : 0; const pierced = worn > 0 && armor < worn;
+  let damage = through > 0 ? damageAfterArmor(raw, location, armor, t.stats?.toughness || 0) : 0; const pierced = worn > 0 && armor < worn;
   if (damage && dr) damage = Math.max(1, Math.round(damage * (1 - dr)));
   if (blocked) combatEvents.emit('block', { attacker: e, target: t, weapon: W, parry, damage });   // damage > 0: it went through
   if (!damage) return;

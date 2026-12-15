@@ -11,9 +11,12 @@
 // twice per stride; run = a transverse gallop, right lead (left hind, right hind, left fore, right fore, then a suspension),
 // with the body bouncing and see-sawing and the neck moving with it. Idle = weight shifts with one hind leg resting, tail
 // swishes, ear flicks, slow head turns, breathing; graze = the head down at the grass, chewing.
+// Everything that depends on the skeleton's proportions lives in a KIT (quadKit(build, opts)): the riding animals use the
+// horse's (HORSE), the wild and farm animals (animals/clips.js) their own, with the gait lengths scaled by their leg length,
+// their own muzzle point and a neck carry (a constant tilt of the neck and head added to every pose: the boar's low head).
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { HOOF_SOLE, LEGS, MOUNT_BONES, buildMountBones, legBones, mountBonePositions } from './rig.js';
+import { HORSE, LEGS, MOUNT_BONES, buildKey, buildMountBones, hoofSole, legBones, mountBonePositions } from './rig.js';
 
 const TAU = Math.PI * 2;
 const clamp01 = t => Math.min(1, Math.max(0, t)), smooth = t => { t = clamp01(t); return t * t * (3 - 2 * t); };
@@ -22,22 +25,17 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const pulse = (t, t0, len) => { const u = (t - t0) / len; return u <= 0 || u >= 1 ? 0 : Math.sin(Math.PI * u) ** 2; };
 const plateau = (t, t0, t1, ramp) => smooth((t - t0) / ramp) * (1 - smooth((t - t1 + ramp) / ramp));
 
-/* ---------- leg geometry (bind) ---------- */
-const BP = mountBonePositions();
 const V = (a) => new THREE.Vector3(...a);
-const LEG = Object.fromEntries(LEGS.map(l => {
-  const b = legBones(l), J = b.map(n => V(BP[n])), S = J[5].clone().add(V(HOOF_SOLE)).setX(J[5].x);
-  return [l, { bones: b, J, S, L1: J[2].distanceTo(J[1]), L2: J[3].distanceTo(J[2]),
-    c: J[4].clone().sub(J[3]), p: J[5].clone().sub(J[4]), h: S.clone().sub(J[5]),
-    bind: [J[1].clone().sub(J[0]), J[2].clone().sub(J[1]), J[3].clone().sub(J[2]), J[4].clone().sub(J[3]), J[5].clone().sub(J[4])],
-    front: l[0] === 'f', side: l[1] === 'l' ? 1 : -1 }];
-}));
 const _x = new THREE.Vector3(1, 0, 0), rotX = (v, a) => v.clone().applyAxisAngle(_x, a);
+// gait lengths of the horse scaled to another leg length k (stride, reach, lift, the fetlock's sink, the leg length used for
+// the lower leg's tilt and the swinging hoof's clearance)
+export const scaleGait = (G, k) => k === 1 ? G : { ...G, stride: G.stride * k, reachF: G.reachF * k, reachH: G.reachH * k, liftF: G.liftF * k, liftH: G.liftH * k,
+  bob: G.bob * k, legLen: 1.1 * k, clear: .035 * k };
 
 // The leg's targets for a gait phase q (0 = touch-down): stance → the sole on the ground; swing → the knee / hock on its arc.
 // The lower leg's angles (rad about x, + = its lower end backward): aC cannon, aP pastern, aH hoof.
 function legTargets(L, q, G) {
-  const D = G.stride * G.duty, z0 = L.S.z + (L.front ? G.reachF : G.reachH), tilt = G.tilt * Math.atan(D / 2 / 1.1);
+  const D = G.stride * G.duty, z0 = L.S.z + (L.front ? G.reachF : G.reachH), tilt = G.tilt * Math.atan(D / 2 / (G.legLen ?? 1.1));
   const stance = u => {   // u 0 … 1 over the stance: the sole from D/2 ahead to D/2 behind; the lower leg tilts with the leg
     const aC = lerp(-tilt, tilt, u) * (L.front ? 1 : .6), sink = G.sink * Math.sin(Math.PI * u);   // the fetlock sinks under load
     return { S: new THREE.Vector3(L.S.x, L.S.y, z0 + D / 2 - u * D), aC, aP: aC - sink * (L.front ? 1 : .8), aH: 0 };
@@ -50,19 +48,40 @@ function legTargets(L, q, G) {
   const aC = lerp(off.aC, on.aC, e) + (L.front ? G.foldF : G.foldH) * fold;
   const aP = aC + G.fetFold * Math.sin(Math.PI * Math.min(1, u * 1.15)), aH = aP + G.fetFold * .3 * fold;
   // keep the swinging hoof off the ground until the touch-down (raise the knee / hock by what is missing)
-  const sy = K.y + rotX(L.c, aC).y + rotX(L.p, aP).y + rotX(L.h, aH).y, need = .035 * Math.sin(Math.PI * Math.min(1, u * 1.05)) ** .5;
+  const sy = K.y + rotX(L.c, aC).y + rotX(L.p, aP).y + rotX(L.h, aH).y, need = (G.clear ?? .035) * Math.sin(Math.PI * Math.min(1, u * 1.05)) ** .5;
   if (sy < need) K.y += need - sy;
   return { mode: 'swing', K, aC, aP, aH };
 }
 
-/* ---------- the sampler ---------- */
-export const stretch = { max: 0, by: {} }; let curClip = '';   // debug: the largest hip-to-knee distance / leg length met while sampling (over 1 = the hoof cannot reach)
-const bones = buildMountBones(), bindPos = Object.fromEntries(MOUNT_BONES.map(n => [n, bones[n].position.clone()]));
+export const stretch = { max: 0, by: {} };   // debug: the largest hip-to-knee distance / leg length met while sampling (over 1 = the hoof cannot reach)
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler(), _P = new THREE.Vector3(), _E = new THREE.Vector3(),
-  _d = new THREE.Vector3(), _pole = new THREE.Vector3(), _w = [];
-const setE = (b, r) => { if (r) bones[b].quaternion.setFromEuler(_e.set(r[0], r[1], r[2])); };
+  _d = new THREE.Vector3(), _pole = new THREE.Vector3();
 // world (model) rotation that turns the bind segment `from` onto `to`
 const _a = new THREE.Vector3(), aim = (from, to) => new THREE.Quaternion().setFromUnitVectors(_a.copy(from).normalize(), to.clone().normalize());
+
+// the muzzle's tip in the head bone's frame (bind; mount/model.js builds the head to end here)
+export const MUZZLE = [0, -.36, .5];
+
+/* =====================================================================
+   The kit of one skeleton proportion: build = proportions (mount/rig.js HORSE or an animal's), opts = { muzzle (in the head
+   frame), carry: [neck1, head] (rad added to every pose), name (clip name prefix) }. Cached by its proportions.
+   ===================================================================== */
+const kits = new Map();
+export function quadKit(build = HORSE, opts = {}) {
+  const key = buildKey(build) + '|' + (opts.name || '');
+  if (kits.has(key)) return kits.get(key);
+  const BP = mountBonePositions(build), SOLE = V(hoofSole(build)), MZ = opts.muzzle || MUZZLE, carry = opts.carry || [0, 0], prefix = opts.name || 'mount';
+  const legK = build.leg ?? 1;
+  const LEG = Object.fromEntries(LEGS.map(l => {
+  const b = legBones(l), J = b.map(n => V(BP[n])), S = J[5].clone().add(SOLE).setX(J[5].x);
+  return [l, { bones: b, J, S, L1: J[2].distanceTo(J[1]), L2: J[3].distanceTo(J[2]),
+    c: J[4].clone().sub(J[3]), p: J[5].clone().sub(J[4]), h: S.clone().sub(J[5]),
+    bind: [J[1].clone().sub(J[0]), J[2].clone().sub(J[1]), J[3].clone().sub(J[2]), J[4].clone().sub(J[3]), J[5].clone().sub(J[4])],
+    front: l[0] === 'f', side: l[1] === 'l' ? 1 : -1 }];
+}));
+let curClip = '';
+const bones = buildMountBones(build), bindPos = Object.fromEntries(MOUNT_BONES.map(n => [n, bones[n].position.clone()]));
+const setE = (b, r) => { if (r) bones[b].quaternion.setFromEuler(_e.set(r[0], r[1], r[2])); };
 
 // Pose one leg: its top bone already placed by the body pose; P = the upper bone's pivot after the body FK.
 function solveLeg(L, T) {
@@ -83,17 +102,20 @@ function solveLeg(L, T) {
   for (let i = 0; i < 5; i++) { const b = bones[L.bones[i + 1]]; b.quaternion.copy(_q2.clone().invert().multiply(world[i])); _q2.copy(world[i]); }
 }
 
-// pose(t) → { spineY, spine, hips, chest, neck1, neck2, head, jaw, earL, earR, tail1…3, tops: { fl: rad … }, legs: { fl: targets … } }
+// pose(t) → { spineY, spineZ, spine, hips, chest, neck1, neck2, head, jaw, earL, earR, tail1…3, tops: { fl: rad … },
+// legs: { fl: targets … } } (a leg's targets may instead be { fk: [x rad of its 5 lower bones] }: set directly, no IK)
 function applyPose(P) {
   for (const n of MOUNT_BONES) { bones[n].position.copy(bindPos[n]); bones[n].quaternion.identity(); }
   bones.spine.position.y += P.spineY || 0; bones.spine.position.z += P.spineZ || 0;
   for (const n of ['spine', 'hips', 'chest', 'neck1', 'neck2', 'head', 'jaw', 'earL', 'earR', 'tail1', 'tail2', 'tail3']) setE(n, P[n]);
+  if (carry[0]) bones.neck1.quaternion.premultiply(_q.setFromAxisAngle(_x, carry[0]));
+  if (carry[1]) bones.head.quaternion.premultiply(_q.setFromAxisAngle(_x, carry[1]));
   for (const l of LEGS) bones[l + (l[0] === 'f' ? 'Shoulder' : 'Hip')].quaternion.setFromAxisAngle(_x, P.tops?.[l] || 0);
   bones.root.updateMatrixWorld(true);
-  for (const l of LEGS) solveLeg(LEG[l], P.legs[l]);
+  for (const l of LEGS) { const T = P.legs[l]; if (T.fk) T.fk.forEach((a, i) => bones[LEG[l].bones[i + 1]].quaternion.setFromAxisAngle(_x, a)); else solveLeg(LEG[l], T); }
 }
 function sample(name, duration, n, pose) {
-  curClip = name;
+  name = prefix + ':' + name; curClip = name;
   const times = [], q = Object.fromEntries(MOUNT_BONES.map(b => [b, []])), sp = [], last = {};
   for (let i = 0; i <= n; i++) {
     const t = duration * i / n; times.push(t); applyPose(pose(t));
@@ -119,6 +141,7 @@ const standLegs = (mod = {}) => Object.fromEntries(LEGS.map(l => {
 }));
 
 function gaitPose(G, run) {
+  G = scaleGait(G, legK);
   return p => {
     const legs = {}, tops = {};
     for (const l of LEGS) { const q = ((p - G.order[l]) % 1 + 1) % 1; legs[l] = legTargets(LEG[l], q, G);
@@ -147,7 +170,7 @@ function idlePose() {
     const restR = plateau(t, .4, 4.3, .7), restL = plateau(t, 4.9, 8.7, .7), br = Math.sin(TAU * t / 3);
     const swish = Math.sin(TAU * t * 1.6) * (pulse(t, 1.8, 1.1) + pulse(t, 6.2, 1.3)), look = Math.sin(TAU * t / T + 1);
     const flickL = pulse(t, 1.1, .35) + pulse(t, 7.0, .3), flickR = pulse(t, 3.3, .35) + pulse(t, 7.05, .3);
-    const rest = { hr: { y: .035 * restR, z: .07 * restR, fold: .55 * restR }, hl: { y: .035 * restL, z: .07 * restL, fold: .55 * restL } };
+    const rest = { hr: { y: .035 * legK * restR, z: .07 * legK * restR, fold: .55 * restR }, hl: { y: .035 * legK * restL, z: .07 * legK * restL, fold: .55 * restL } };
     return { spineY: .004 * br - .025 * (restR + restL), spine: [0, 0, .022 * (restL - restR)], hips: [0, 0, .02 * (restR - restL)], chest: [-.006 * br, 0, 0],
       neck1: [.08 + .03 * Math.sin(TAU * t / T * 2), .18 * look, 0], neck2: [.02, .08 * look, 0], head: [-.04, .12 * Math.sin(TAU * t / T + 1.6), 0], jaw: [.02, 0, 0],
       earL: [-.15 - .55 * flickL, .2 * look, -.12 - .4 * flickL], earR: [-.15 - .5 * flickR, .2 * look, .12 + .4 * flickR],
@@ -158,10 +181,10 @@ function idlePose() {
 // Graze (6 s loop): the neck lowered until the muzzle reaches the grass, chewing, a front leg a step forward, an idle tail.
 let grazeK = null;
 function grazePose() {
-  if (grazeK === null) {   // how far to lower the neck so the muzzle (in the head frame: MUZZLE) touches y ≈ 0.07
-    const at = k => { applyPose({ neck1: [1.0 * k, 0, 0], neck2: [.5 * k, 0, 0], head: [.3 * k, 0, 0], legs: standLegs({ fl: { z: .15 } }), tops: {} });
-      bones.head.updateMatrixWorld(true); return bones.head.localToWorld(V(MUZZLE)).y; };
-    let lo = 0, hi = 1.6; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (at(m) > .07) lo = m; else hi = m; }
+  if (grazeK === null) {   // how far to lower the neck so the muzzle (in the head frame: MZ) touches y ≈ 0.07 × leg
+    const at = k => { applyPose({ neck1: [1.0 * k, 0, 0], neck2: [.5 * k, 0, 0], head: [.3 * k, 0, 0], legs: standLegs({ fl: { z: .15 * legK } }), tops: {} });
+      bones.head.updateMatrixWorld(true); return bones.head.localToWorld(V(MZ)).y; };
+    let lo = 0, hi = 1.6; for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (at(m) > .07 * legK) lo = m; else hi = m; }
     grazeK = lo;
   }
   const k = grazeK;
@@ -169,22 +192,25 @@ function grazePose() {
     const chew = Math.max(0, Math.sin(TAU * t * 1.4)), swish = Math.sin(TAU * t * 1.5) * pulse(t, 2.5, 1.2), step = Math.sin(TAU * t / 6);
     return { spineY: -.01, spine: [.03, 0, 0], neck1: [1.0 * k, .05 * step, 0], neck2: [.5 * k, 0, 0], head: [.3 * k + .03 * step, .06 * step, 0], jaw: [.06 + .12 * chew, 0, 0],
       earL: [.1, .3, -.3], earR: [.1, -.3, .3], tail1: [.05, .45 * swish, 0], tail2: [.05, .3 * swish, 0], tail3: [0, .2 * swish, 0],
-      tops: { fl: .08 }, legs: standLegs({ fl: { z: .15 } }) };
+      tops: { fl: .08 }, legs: standLegs({ fl: { z: .15 * legK } }) };
   };
 }
-// the muzzle's tip in the head bone's frame (bind; mount/model.js builds the head to end here)
-export const MUZZLE = [0, -.36, .5];
 
-// All clips: { idle, graze, walk, run } (walk and run: duration 1, scrubbed by the stride phase); strides for the animator.
+  const kit = { build, BP, LEG, bones, legK, muzzle: MZ, applyPose, sample, standLegs, gaitPose, idlePose, grazePose, legTargets, rotX };
+  kits.set(key, kit);
+  return kit;
+}
+
+// The riding animals' clips: { idle, graze, walk, run } (walk and run: duration 1, scrubbed by the stride phase).
 let cache = null;
 export function getMountClips() {
   if (cache) return cache;
-  const A = CONFIG.mountAnim, W = A.walk, R = A.run;
+  const A = CONFIG.mountAnim, K = quadKit(HORSE);
   cache = {
-    idle: sample('mount:idle', 9, 72, idlePose()),
-    graze: sample('mount:graze', 6, 48, grazePose()),
-    walk: sample('mount:walk', 1, 32, gaitPose(W, false)),
-    run: sample('mount:run', 1, 32, gaitPose(R, true)),
+    idle: K.sample('idle', 9, 72, K.idlePose()),
+    graze: K.sample('graze', 6, 48, K.grazePose()),
+    walk: K.sample('walk', 1, 32, K.gaitPose(A.walk, false)),
+    run: K.sample('run', 1, 32, K.gaitPose(A.run, true)),
   };
   return cache;
 }

@@ -73,6 +73,13 @@
     ],
     "repathInterval": 0.4
   },
+  "animal": {
+    "_": "Wild and farm animals (enemies.csv rows with an animal look): idleTime = s an animal stands (grazing) between two wandering walks [min, max]. Animals regenerate (regen) also in a fight, never flee, and every one fights back when the hero hits it.",
+    "idleTime": [
+      5,
+      14
+    ]
+  },
   "skills": {
     "weaponRate": 0.0015,
     "blockingRate": 0.006,
@@ -132,7 +139,8 @@
   },
   "spawning": {
     "minHeroDistance": 25,
-    "screenMargin": 0.15
+    "screenMargin": 0.15,
+    "safeDistance": 30
   },
   "npc": {
     "talkRange": 2.5,

@@ -1,6 +1,16 @@
-﻿id;kind;name;health;weapon;head;chest;legs;shield;skill;blocking;damageScale;walkSpeed;runSpeed;aggroRange;loseRange;regen;regenDelay;respawnTime;behavior;lootTable;look;note
-bandit_axe;bandit;Bandit;45;bronze_axe;;gambeson;leg_wraps;;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;spawn point member i uses the i-th row of its kind (repeating)
-bandit_sax;bandit;Bandit;45;bronze_sax;leather_cap;leather_armor;leg_wraps;;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;
-bandit_sword;bandit;Bandit;45;bronze_sword;leather_cap;gambeson;leather_greaves;round_shield;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;
-bandit_bearded;bandit;Bandit;45;bronze_bearded_axe;bronze_helm;bronze_scale;leg_wraps;;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;
-armored_bandit;armored;Obrněný bandita;45;bronze_sword;iron_helm;iron_mail;leather_greaves;round_shield;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;test enemy for tools/simulate.js and the tables viewer (no spawn point uses the kind)
+﻿id;kind;name;health;weapon;head;chest;legs;shield;skill;blocking;damageScale;walkSpeed;runSpeed;aggroRange;loseRange;regen;regenDelay;respawnTime;behavior;lootTable;look;naturalAR;toughness;size;runSpeedMult;note
+bandit_axe;bandit;Bandit;45;bronze_axe;;gambeson;leg_wraps;;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;;;;;spawn point member i uses the i-th row of its kind (repeating)
+bandit_sax;bandit;Bandit;45;bronze_sax;leather_cap;leather_armor;leg_wraps;;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;;;;;
+bandit_sword;bandit;Bandit;45;bronze_sword;leather_cap;gambeson;leather_greaves;round_shield;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;;;;;
+bandit_bearded;bandit;Bandit;45;bronze_bearded_axe;bronze_helm;bronze_scale;leg_wraps;;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;;;;;
+armored_bandit;armored;Obrněný bandita;45;bronze_sword;iron_helm;iron_mail;leather_greaves;round_shield;20;20;0,6;2,2;4,4;9;16;2;6;60;aggressive;bandit;bandit;;;;;test enemy for tools/simulate.js and the tables viewer (no spawn point uses the kind)
+sheep;sheep;Ovce;15;sheep_headbutt;;;;;20;0;1;0,8;;0;12;0;0;180;defensive;sheep;sheep;0;0;1;0,7;livestock
+goat;goat;Koza;18;goat_horns;;;;;20;0;1;0,9;;0;12;0;0;180;defensive;goat;goat;0;0;1;0,8;livestock
+cow;cow;Kráva;40;cow_horns;;;;;20;0;1;0,7;;0;12;0;0;180;defensive;cow;cow;1;0;1;0,6;livestock
+doe;doe;Srnka;40;doe_hooves;;;;;20;0;1;1,3;;0;14;0,5;0;240;defensive;doe;doe;2;1;1;0,95;forest game
+stag;stag;Jelen;60;stag_antlers;;;;;20;0;1;1,3;;0;14;0,5;0;240;defensive;stag;stag;2;2;1;0,95;forest game
+moose;moose;Los;100;moose_hooves;;;;;20;0;1;1,2;;0;14;0,6;0;300;defensive;moose;moose;4;3;1;0,9;forest game
+boar;boar;Divočák;50;boar_tusks;;;;;20;0;1;1,2;;3;14;0,5;0;240;aggressive;boar;boar;2;2;1;0,95;
+wolf;wolf;Vlk;35;wolf_bite;;;;;20;0;1;1,6;;12;22;0,3;0;300;pack;wolf;wolf;2;1;1;1,25;the only animal faster than the hero
+bear;bear;Medvěd;160;bear_claws;;;;;20;0;1;1,2;;7;16;1;0;600;aggressive;bear;bear;5;4;1;0,9;
+spider;spider;Pavouk;110;spider_fangs;;;;;20;0;1;1;;10;16;0,8;0;400;aggressive;spider;spider;9;4;1;0,95;lurks in the sandstone rock town

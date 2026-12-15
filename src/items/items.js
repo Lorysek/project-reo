@@ -29,11 +29,16 @@ export const MATERIAL_NAMES = { cloth: 'látka', wood: 'dřevo', leather: 'kůž
 
 // Built from the data tables (data/weapons.csv, armor.csv, foods.csv, items.csv; read by data/load.js), in that order.
 export const ITEMS = {};
-for (const r of DATA.tables.weapons) ITEMS[r.id] = { name: r.name, type: 'weapon', slot: 'weapon', weight: r.weight, price: r.price, model: r.model,
+// Animals' natural attacks (weapons.csv natural = 1): weapon stats only, kept OUT of ITEMS, so no shop, loot, pack, icon or
+// debug list ever sees them; combat/swing.js getWeapon falls back to them. weaponClass 'natural' (the enemy's skill).
+export const NATURAL_WEAPONS = {};
+const weaponStats = r => ({ weaponClass: r.weaponClass ?? 'natural', damage: [r.damageMin, r.damageMax], swingTime: r.swingTime, reach: r.reach, knockback: r.knockback, shake: r.shake,
+  hands: r.hands ?? 1, dualWield: !!r.dualWield,
+  heldMoveMult: r.heldMoveMult, holdLimit: r.holdLimit, recovery: r.recovery, armorPen: r.armorPen, blockedDamage: r.blockedDamage, parryBonus: r.parryBonus });
+for (const r of DATA.tables.weapons) if (r.natural) NATURAL_WEAPONS[r.id] = { id: r.id, name: r.name, model: null, natural: true, ...weaponStats(r), weaponClass: 'natural' };
+for (const r of DATA.tables.weapons.filter(r => !r.natural)) ITEMS[r.id] = { name: r.name, type: 'weapon', slot: 'weapon', weight: r.weight, price: r.price, model: r.model,
   material: r.material ?? null, tier: r.tier ?? 0,
-  stats: { weaponClass: r.weaponClass, damage: [r.damageMin, r.damageMax], swingTime: r.swingTime, reach: r.reach, knockback: r.knockback, shake: r.shake,
-    hands: r.hands ?? 1, dualWield: !!r.dualWield,
-    heldMoveMult: r.heldMoveMult, holdLimit: r.holdLimit, recovery: r.recovery, armorPen: r.armorPen, blockedDamage: r.blockedDamage, parryBonus: r.parryBonus } };
+  stats: weaponStats(r) };
 for (const r of DATA.tables.armor) ITEMS[r.id] = r.slot === 'shield'
   ? { name: r.name, type: 'shield', slot: 'shield', weight: r.weight, price: r.price, model: r.model, material: r.material ?? null, tier: r.tier ?? 0,
       stats: { baseBlock: r.baseBlock, skillBonus: r.skillBonus, breakResist: r.breakResist || 0 } }

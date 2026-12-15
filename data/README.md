@@ -59,7 +59,7 @@ After editing a file, reload the game (or `tables.html`).
 | column | meaning |
 |---|---|
 | id, name | unique id, Czech name |
-| weaponClass | `dagger` / `sword` / `axe` / `mace`: the skill it trains and uses (Dýky, Meče, Sekery, Palcáty; keys 1 / 2 / 3 / 4 equip the first one of the class). A two-handed weapon uses the skill of its class |
+| weaponClass | `dagger` / `sword` / `axe` / `mace`: the skill it trains and uses (Dýky, Meče, Sekery, Palcáty; keys 1 / 2 / 3 / 4 equip the first one of the class). A two-handed weapon uses the skill of its class. Required except for natural attacks |
 | material | what it is made of: `cloth`, `wood`, `leather`, `bronze`, `iron`, `steel` (empty = none). It colours the metal (or wooden) parts of the model, the icon and the portrait: wood #8B6A45, bronze #B08D57, iron #6E7276, steel #C9D1D9 with a stronger shine (config.js `materials`) |
 | tier | material tier, a whole number: cloth 0, leather 1, bronze 2, iron 3, steel 4 (default 0). The tables viewer filters and groups by it |
 | hands | `1` one-handed (default), `2` two-handed: equipping it moves the shield (or the second dagger) into the pack, and a shield equipped with it moves the weapon into the pack. Its parryBonus works without a shield |
@@ -78,6 +78,7 @@ After editing a file, reload the game (or `tables.html`).
 | armorPen | "průraz": share of the target's AR ignored, 0–1 or "30 %" (default 0). The hit is reduced by effAR / (effAR + armorK) with effAR = AR × (1 − armorPen) |
 | blockedDamage | share of the damage that still goes through when the hit is blocked (shield or parry), 0–1 (default 0). A shield's breakResist stops part of it: through = blockedDamage × (1 − breakResist). Armour reduces it as usual |
 | parryBonus | block chance added while wielding this weapon, 0–1 (default 0); it works also without a shield. The whole block chance is capped at config.json `combat.maxBlock` |
+| natural | `1` = an animal's **natural attack** (bite, claws, horns…), not an item: it is never in a shop (the test merchant's included), a loot bag, the pack or an icon. Only the enemies.csv `weapon` cell names it. Leave weaponClass, material, tier and model empty (it trains no skill and has no model); it cannot be two-handed or dualWield. Default 0 |
 
 ### armor.csv: armour pieces and shields
 
@@ -119,7 +120,7 @@ After editing a file, reload the game (or `tables.html`).
 | model | e.g. `coins` |
 | forms | Czech count forms "1 \| 2–4 \| 5+", e.g. `zlaťák\|zlaťáky\|zlaťáků` (optional) |
 
-`zlatak` is the currency: keep that id.
+`zlatak` is the currency: keep that id. `raw_meat` (Syrové maso, not edible yet) and `hide` (Kůže) are what animals drop (models `meat`, `hide`).
 
 ### enemies.csv: one row per enemy variant
 
@@ -133,19 +134,23 @@ order and repeating, so the 4 bandits of the camp wear 4 different sets of gear.
 | kind | the group (e.g. `bandit`). The kind `armored` (Obrněný bandita: mail, helmet, shield) is a test enemy for `tools/simulate.js` and the tables viewer; no spawn point uses it |
 | name | Czech name |
 | health | max health |
-| weapon | weapons.csv id (empty = fists, config.json `combat.unarmed`) |
+| weapon | weapons.csv id (empty = fists, config.json `combat.unarmed`); for an animal its natural attack (weapons.csv `natural` 1) |
 | head, chest, legs, shield | armor.csv ids for those slots (empty = none). Each worn piece drops with config.json `loot.equipmentChance` |
 | skill | weapon skill 0–100, for every weapon class: hit chance and damage bonus as for the hero |
 | blocking | Blocking skill 0–100, used with a shield (default 0) |
 | damageScale | its damage × this (default 1) |
-| walkSpeed, runSpeed | units / s on patrol / in a chase (the hero walks at config.json `hero.speed`) |
+| walkSpeed, runSpeed | units / s on patrol / in a chase (the hero walks at config.json `hero.speed`). runSpeed may be empty when runSpeedMult is given |
+| runSpeedMult | run speed as a multiple of the hero's speed on foot (e.g. 1,25 = faster than the hero); used when runSpeed is empty |
+| naturalAR | natural armour (hide, chitin) added to the AR of **every** hit location (default 0) |
+| toughness | flat reduction after the armour's percentage: damage = max(1, round(raw × (1 − reduction) − toughness)) (default 0). It hurts light weapons most |
+| size | model scale × this (and the body radius), default 1 |
 | aggroRange | it attacks the hero within this many units |
 | loseRange | it gives up the chase beyond this many units |
-| regen, regenDelay | health / s out of combat, starting this many seconds after a hit (default 0) |
+| regen, regenDelay | health / s out of combat, starting this many seconds after a hit (default 0). Animals regenerate all the time, also in a fight |
 | respawnTime | seconds of game time after death before it comes back (only while the hero is away and cannot see the spot) |
-| behavior | `aggressive` (attacks the hero on sight; the only behaviour so far) |
+| behavior | `aggressive`: attacks the hero within aggroRange · `defensive`: never starts a fight, fights back when hit until the hero is farther than loseRange · `pack`: aggressive, and when one starts a chase every living member of its spawn point joins in. Every enemy fights back when hit; none flees |
 | lootTable | loot.csv table it drops (empty = only worn gear) |
-| look | appearance: `bandit` (`CONFIG.enemyLooks` in `src/config.js`) |
+| look | appearance: `bandit` (`CONFIG.enemyLooks`) or an animal: `sheep`, `goat`, `cow`, `doe`, `stag`, `moose`, `boar`, `wolf`, `bear`, `spider` (`CONFIG.animalLooks` in `src/config.js`). An animal look makes the enemy an animal: a quadruped (or the spider) model, no gear |
 
 ### loot.csv: loot tables, one row per possible drop
 
@@ -194,10 +199,12 @@ entry, and decimals use a point. Keys starting with `_` are comments.
     recovery, 0.7), `maxBlock` (cap of the block chance, shield + parry, 0.9), `dualWield` (`interval`: the time between the
     alternating strikes of two daggers as a share of the right one's swingTime, 0.6; `damage`: each strike's share of
     its weapon's damage, 0.75).
-  - `enemy`: shared AI values.
+  - `enemy`: shared AI values. `animal.idleTime`: [min, max] seconds an animal stands (grazing) before it wanders on.
   - `skills`: rates and names (dagger Dýky, sword Meče, axe Sekery, mace Palcáty, blocking Blokování).
   - `inventory`: pack size, carry capacity and load factors.
-  - `loot`, `food` (categories), `trade`, `death`, `spawning`, `npc` (talk ranges).
+  - `loot`, `food` (categories), `trade`, `death`, `spawning`, `npc` (talk ranges). `spawning.safeDistance` (30): an
+    aggressive or pack animal's spawn point stays at least this many units (plus its wander radius) outside every
+    settlement's radius.
   - `mount`: riding. `range` (units from an animal within which E mounts it, 2), `reachBonus` (added to the weapon's
     reach while mounted, 0.3), `hitchRange` (an animal left within this many units of the hitching post's tie line
     walks to a free place there and is tied, 3), `walkSpeed` (units / s of a riderless animal walking to the post, 1.5).
@@ -217,8 +224,11 @@ entry, and decimals use a point. Keys starting with `_` are comments.
   described in `src/quests/quests.js`.
 - **dialogues.json**: dialogue trees (entry rules, nodes, choices with actions `acceptQuest` / `turnInQuest` /
   `close`). The format is described in `src/quests/dialogues.js`.
-- **spawners.json**: enemy spawn points. Each has `type` (the enemy kind), `count` and `near` (units from the
-  village centre).
+- **spawners.json**: enemy spawn points. Each has `id`, `type` (the enemy kind), `count`, `near` (units from the
+  village centre), `search` (the point is picked within this many units of `near`), `spread` (members' spacing),
+  `wander` (patrol radius) and optionally `habitat`: where in the search square the point goes. `edge` (default: the
+  forest edge), `meadow` (open flat lowland), `forest`, `deepForest` (forest all round), `upland` (on the ridge),
+  `rocks` (in the sandstone rock town).
 - **settlements.json**: villages and towns (type `village` / `town`, centre, radius, respawn point).
 - **npcs.json**: friendly NPCs (role `merchant` / `elder`, `shop`, `dialogue`, position, facing, look; `look.pouch`
   colours a merchant's coin pouch). `"flag": "testMerchant"` shows the NPC only while that config.json key is `true`.
@@ -242,10 +252,15 @@ and mail_shirt → iron_mail.
 2. To make it appear, add a spawn point to `spawners.json`:
 
    ```json
-   { "id": "wolf-den", "type": "wolf", "count": 3, "near": [-40, 30], "search": 8, "spread": 2.2, "wander": 6 }
+   { "id": "wolf-den", "type": "wolf", "count": 3, "near": [-40, 30], "habitat": "deepForest", "search": 8, "spread": 2.2, "wander": 6 }
    ```
 
 To give the kind more gear variants, add more rows with the same kind.
+
+**Add an animal**: a row in `enemies.csv` whose `look` is an animal look and whose `weapon` is a natural attack (a
+`weapons.csv` row with `natural` 1), with `naturalAR`, `toughness`, `runSpeedMult` and a loot table of meat and hides;
+then a spawn point with a `habitat`. A new species needs an `animalLooks` entry in `src/config.js` (proportions,
+colours, features).
 
 **Add a food**
 1. Add a row to `foods.csv` with a category from `config.json` `food.categories`, its effect and an existing

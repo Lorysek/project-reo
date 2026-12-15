@@ -77,8 +77,8 @@ function revalidate() {
   for (const k of TABLE_ORDER) if (M[k]) work[TABLES[k].file] = modelText(M[k]);
   L = readGameData(work, failed);
   problems = [...L.errors.map(e => ({ ...e, level: 'error' })), ...L.warnings.map(w => ({ ...w, level: 'warning' }))];
-  if (G) for (const r of L.tables.enemies) if (!G.CONFIG.enemyLooks[r.look])   // checked by config.js in the game
-    problems.push({ level: 'error', file: 'enemies.csv', text: `data/enemies.csv – row ${r._line}, column look: unknown look "${r.look}" (CONFIG.enemyLooks in src/config.js: ${Object.keys(G.CONFIG.enemyLooks).join(', ')}) – the first one is used` });
+  if (G) for (const r of L.tables.enemies) if (!G.CONFIG.enemyLooks[r.look] && !G.CONFIG.animalLooks[r.look])   // checked by config.js in the game
+    problems.push({ level: 'error', file: 'enemies.csv', text: `data/enemies.csv – row ${r._line}, column look: unknown look "${r.look}" (CONFIG.enemyLooks / animalLooks in src/config.js: ${[...Object.keys(G.CONFIG.enemyLooks), ...Object.keys(G.CONFIG.animalLooks)].join(', ')}) – the first one is used` });
 }
 const problemsOf = file => problems.filter(p => p.file === file || p.text.startsWith(`data/${file}`));
 function badCells(file) {   // Excel row → Map(column name → message); '' = the row as a whole
@@ -99,18 +99,19 @@ function lookups() {
 }
 const weaponOf = (X, id) => { const w = X.W.get(id);
   return w ? { damage: [w.damageMin, w.damageMax], swingTime: w.swingTime, armorPen: w.armorPen, blockedDamage: w.blockedDamage, parryBonus: w.parryBonus } : G.CONFIG.combat.unarmed; };
-const armorOf = (X, lo) => Object.fromEntries(['head', 'chest', 'legs'].map(s => { const a = X.A.get(lo?.[s]); return [s, a?.slot === s ? a.AR ?? 0 : 0]; }));
+// AR by location of a loadout, plus an animal's natural armour (nat) on every location
+const armorOf = (X, lo, nat = 0) => Object.fromEntries(['head', 'chest', 'legs'].map(s => { const a = X.A.get(lo?.[s]); return [s, (a?.slot === s ? a.AR ?? 0 : 0) + nat]; }));
 // block chance as in combat/defense.js: shield (at the Blocking skill) + the wielded weapon's parryBonus, capped at combat.maxBlock;
 // resistOf = the shield's breakResist (a blocked hit deals the attacker's blockedDamage × (1 − breakResist))
 const blockOf = (X, lo, blocking) => { const s = X.A.get(lo?.shield), w = X.W.get(lo?.weapon);
   return Math.min(G.CONFIG.combat.maxBlock, (s?.slot === 'shield' ? s.baseBlock + blocking / 100 * s.skillBonus : 0) + (w?.parryBonus || 0)); };
 const resistOf = (X, lo) => { const s = X.A.get(lo?.shield); return s?.slot === 'shield' ? s.breakResist || 0 : 0; };
 const loadoutOf = E => ({ weapon: E.weapon, head: E.head, chest: E.chest, legs: E.legs, shield: E.shield });
-function hitDamage(W, scale, skill, arBy) {   // expected damage of one landed hit: raw uniform in [min, max], hit location, armour less armorPen, rounding
+function hitDamage(W, scale, skill, arBy, tough = 0) {   // expected damage of one landed hit: raw uniform in [min, max], hit location, armour less armorPen, toughness, rounding
   const { CONFIG: C, damageMultiplier, damageAfterArmor } = G; let s = 0; const keep = 1 - (W.armorPen || 0);
   for (let i = 0; i < SAMPLES; i++) {
     const raw = (W.damage[0] + (W.damage[1] - W.damage[0]) * i / (SAMPLES - 1)) * scale * damageMultiplier(skill);
-    for (const [loc, p] of C.combat.hitLocations) s += p * damageAfterArmor(raw, loc, (arBy[loc] || 0) * keep);
+    for (const [loc, p] of C.combat.hitLocations) s += p * damageAfterArmor(raw, loc, (arBy[loc] || 0) * keep, tough);
   }
   return s / SAMPLES;
 }
@@ -147,8 +148,8 @@ function computed(key) {
         f: r => r2(hitDamage(weaponOf(X, r.id), 1, 0, armorOf(X, T.set))) })),
       ...shields.map(S => ({ name: `through ${S.id}`, desc: `expected damage of a hit blocked by ${S.name} (${S.id}, odolnost ${pct(S.breakResist || 0)} %), no armour, skill 0: average × blockedDamage × (1 − breakResist)`,
         f: r => { const W = weaponOf(X, r.id); return W.blockedDamage > 0 ? r2(hitDamage(W, W.blockedDamage * (1 - (S.breakResist || 0)), 0, {})) : 0; } })),
-      ...enemies.map(E => ({ name: `hits: ${E.id}`, desc: `landed hits (skill 0) to kill ${E.name} (${E.id}, ${E.health} health), with its armour by hit location, head hits × ${C.combat.headDamage}`,
-        f: r => Math.ceil(E.health / hitDamage(weaponOf(X, r.id), 1, 0, armorOf(X, loadoutOf(E)))) })),
+      ...enemies.filter((E, i) => enemies.findIndex(o => o.kind === E.kind) === i).map(E => ({ name: `hits: ${E.kind}`, desc: `landed hits (skill 0) to kill ${E.name} (${E.id}, the first row of kind ${E.kind}, ${E.health} health), with its armour (and natural armour, toughness) by hit location, head hits × ${C.combat.headDamage}; no regeneration`,
+        f: r => Math.ceil(E.health / hitDamage(weaponOf(X, r.id), 1, 0, armorOf(X, loadoutOf(E), E.naturalAR || 0), E.toughness || 0)) })),
       ...(armored ? [
         { name: 'dmg vs armored', desc: `expected damage of a swing that hits (skill 0) against the armored test enemy ${armored.name} (${armored.id}: AR ${armoredAr.head} / ${armoredAr.chest} / ${armoredAr.legs}, block ${pct(armoredBlock)} %): armour less armorPen, a blocked hit deals blockedDamage`,
           f: r => r2(swingDamage(weaponOf(X, r.id), 1, 0, armoredAr, armoredBlock, armoredResist)) },
@@ -166,7 +167,8 @@ function computed(key) {
       { name: 'damage per hit', desc: 'expected damage of one landed hit on the hero (starting gear)', f: E => r2(vsHero(E).hit) },
       { name: 'hits hero survives', desc: `landed hits the hero survives at base health ${heroHp}: ⌈${heroHp} / damage per hit⌉ − 1`, f: E => Math.ceil(heroHp / vsHero(E).hit) - 1 },
       { name: 'time to kill hero (s)', desc: `${heroHp} / DPS vs hero`, f: E => { const { W, swing } = vsHero(E); return r2(heroHp / (G.hitChanceAt(E.skill) * swing / W.swingTime)); } },
-      { name: 'armour (H/C/L)', desc: 'its AR on head / chest / legs', f: E => { const a = armorOf(X, loadoutOf(E)); return `${a.head} / ${a.chest} / ${a.legs}`; } },
+      { name: 'armour (H/C/L)', desc: 'its AR on head / chest / legs (worn armour + naturalAR)', f: E => { const a = armorOf(X, loadoutOf(E), E.naturalAR || 0); return `${a.head} / ${a.chest} / ${a.legs}`; } },
+      { name: 'run speed', desc: `units / s in a chase: runSpeed, or runSpeedMult × the hero's run speed (${C.hero.speed})`, f: E => r2(E.runSpeedMult != null ? E.runSpeedMult * C.hero.speed : E.runSpeed) },
     ];
     case 'foods': {
       const own = id => (X.W.get(id) || X.A.get(id) || X.F.get(id) || X.I.get(id))?.price;

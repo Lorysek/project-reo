@@ -5,6 +5,10 @@
 //   --detail adds a table per single enemy row (each bandit variant on its own); --trace adds per fight: hits the hero took,
 //   hits he landed, his blows through a block, his swings lowered at the holdLimit.
 //   --proposal '{"bronze_sword":{"swingTime":1.7}}' simulates other weapon values as a second column set (never written).
+//   --animals runs the wildlife report instead (see "Animals" below); --enemyProposal '{"bear":{"toughness":5}}' simulates
+//   other animal values (enemies.csv columns maxHealth, regen, naturalAR, toughness) as a second column set there, and
+//   --proposal there may also change natural attacks ('{"bear_claws":{"damageMin":10}}'); --only bear,wolf limits the
+//   scenarios to those whose name contains one of the words.
 //
 // The hero (config.json starting armour: gambeson + leg wraps, no helmet) with:
 //   every weapon type at the bronze tier (sax, two saxes, sword, axe, bearded axe, mace, and the two-handed greatsword,
@@ -25,6 +29,14 @@
 // Simplified: open flat ground (no obstacles, no pathfinding), no regeneration, no skill training, knockback is instant.
 // A fight is lost when the hero dies, a draw after 90 s. A loadout is flagged when it wins (≥ 90 % of the fights) in every
 // scenario and tactic (nothing then counters it); the report also lists the loadouts that win every scenario of one tactic.
+//
+// Animals (--animals; --runs defaults to 100 there): every weapon of each tier (wood = the club, bronze, iron, steel; one-handed
+// with the starting shield, two-handed without) against each wild animal of enemies.csv (natural attack, natural armour,
+// toughness, regeneration all the time). Livestock and forest game are fought in the starting armour; the boar, two and
+// three wolves, the spider and the bear in each armour set (start, leather, bronze, iron: helmet, body and legs of that
+// material). A fight is a draw after 240 s (regeneration outpacing the damage shows as dealt < 100 % with no win).
+// The table per tier: win rate and mean kill time (of the won fights) averaged over the tier's weapons, the slowest and the
+// fastest weapon's kill time. --detail adds every weapon.
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -59,7 +71,7 @@ let seed = 1;
 Math.random = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
 /* ---------- weapon sets: patch the item stats and the cached weapon records in place ---------- */
-const WEAPON_IDS = DATA.tables.weapons.map(r => r.id);
+const WEAPON_IDS = DATA.tables.weapons.filter(r => !r.natural).map(r => r.id);   // natural attacks are no items
 const original = Object.fromEntries(WEAPON_IDS.map(id => [id, { ...getItem(id).stats }]));
 function applySet(name) {
   for (const id of WEAPON_IDS) {
@@ -83,7 +95,7 @@ const LOADOUTS = [
 const SHIELD_KITS = ['round_shield', 'iron_rim_shield', 'steel_boss_shield'].filter(has).map(s => kit('bronze_sword', s, `${getItem('bronze_sword').name} + ${getItem(s).name}`));
 
 /* ---------- fighters ---------- */
-function fighter({ team, x, z, radius, health, loadout, skill, blocking, damageScale = 1, def = null }) {
+function fighter({ team, x, z, radius, health, loadout, skill, blocking, damageScale = 1, def = null, natural = null }) {
   const f = {
     type: 'sim', team, x, z, radius, alive: true, hittable: true, health, maxHealth: health, def, ai: 'chase',
     equipment: makeEquipment(loadout), stats: { damageScale }, raise: 1, manager: { near: () => [] },
@@ -97,12 +109,17 @@ function fighter({ team, x, z, radius, health, loadout, skill, blocking, damageS
     },
     onBlock() {},
   };
-  f.combat = createCombat(loadout.weapon || null, offhandWeaponOf(f.equipment));
+  f.combat = createCombat(natural || loadout.weapon || null, offhandWeaponOf(f.equipment));
   return f;
 }
-const hero = K => fighter({ team: 'hero', x: 0, z: 0, radius: .35, health: CONFIG.player.maxHealth, loadout: { ...armour, weapon: K.weapon, shield: K.shield },
+const hero = (K, arm = armour) => fighter({ team: 'hero', x: 0, z: 0, radius: .35, health: CONFIG.player.maxHealth, loadout: { ...arm, weapon: K.weapon, shield: K.shield },
   skill: SKILL, blocking: BLOCKING });
 const enemy = (id, x, z) => { const d = CONFIG.enemies[id];
+  if (d.natural) {   // an animal: its natural attack, natural armour and toughness, regeneration all the time
+    const f = fighter({ team: 'enemies', x, z, radius: d.radius, health: d.maxHealth, loadout: {}, natural: d.natural, skill: d.skills.natural ?? 20, blocking: 0, damageScale: d.damageScale, def: d });
+    Object.assign(f.stats, { naturalAR: d.naturalAR || 0, toughness: d.toughness || 0 }); f.regen = d.regen || 0;
+    return f;
+  }
   return fighter({ team: 'enemies', x, z, radius: d.radius, health: d.maxHealth, loadout: d.loadout, skill: d.skills[getWeapon(d.loadout.weapon).weaponClass] ?? d.skills.sword, blocking: d.skills.blocking, damageScale: d.damageScale, def: d }); };
 
 function step(f, tx, tz, speed, dt, away = false) {   // move toward (or away from) a point
@@ -149,19 +166,21 @@ function separate(all) {
 
 const dealt = foes => foes.reduce((s, f) => s + f.maxHealth - f.health, 0) / foes.reduce((s, f) => s + f.maxHealth, 0);   // share of the enemies' health taken
 
-function fight(K, foeIds, tactic) {
-  const h = hero(K), foes = foeIds.map((id, i) => enemy(id, 9, (i - (foeIds.length - 1) / 2) * 1.6)), all = [h, ...foes];
-  for (let t = 0; t < MAX_T; t += DT) {
+function fight(K, foeIds, tactic, { arm = armour, maxT = MAX_T, dt: DT = 1 / 60 } = {}) {
+  const h = hero(K, arm), foes = foeIds.map((id, i) => enemy(id, 9, (i - (foeIds.length - 1) / 2) * 1.6)), all = [h, ...foes];
+  for (let t = 0; t < maxT; t += DT) {
     heroAI(h, foes, tactic, DT);
     for (const e of foes) if (e.alive) enemyAI(e, h, DT);
     separate(all);
     if (Math.random() < .5) all.reverse();   // random order (fair ties)
     for (const f of all) if (f.alive) updateCombat(f, DT);
+    for (const e of foes) if (e.alive && e.regen) e.health = Math.min(e.maxHealth, e.health + e.regen * DT);
     if (!h.alive) return { win: 0, loss: 1, t, hp: 0, dealt: dealt(foes) };
     if (foes.every(f => !f.alive)) return { win: 1, loss: 0, t, hp: h.health / h.maxHealth, dealt: 1 };
   }
-  return { win: 0, loss: 0, t: MAX_T, hp: h.health / h.maxHealth, dealt: dealt(foes) };
+  return { win: 0, loss: 0, t: maxT, hp: h.health / h.maxHealth, dealt: dealt(foes) };
 }
+if (args.animals) { await animalReport(); process.exit(0); }
 
 /* ---------- scenarios ---------- */
 const bandits = CONFIG.enemyKinds.bandit || [], armored = CONFIG.enemyKinds.armored || [];
@@ -226,3 +245,66 @@ for (const s of SET_NAMES) {
   for (const t of TACTICS) log(`  wins every ${t} scenario (≥ ${DOMINANT * 100} %): ${perTactic[t].join(', ') || 'none'}`);
 }
 if (jsonOut) console.log(JSON.stringify({ results, shieldResults, flags: FLAGS }));
+
+/* ---------- animals (--animals) ---------- */
+async function animalReport() {
+  const runs = +(args.runs || 100), A_DT = 1 / 30, A_MAX = 240, TACTICS = ['stand', 'hit&run'];
+  const EP = args.enemyProposal ? JSON.parse(args.enemyProposal) : null, sets = ['data', ...(EP || Object.keys(SETS.proposal).length ? ['proposal'] : [])];
+  const origDefs = Object.fromEntries(Object.entries(CONFIG.enemies).map(([id, d]) => [id, { ...d }]));
+  const naturalIds = DATA.tables.weapons.filter(r => r.natural).map(r => r.id), origNat = Object.fromEntries(naturalIds.map(id => [id, { ...getWeapon(id) }]));
+  const applyEnemies = s => {
+    for (const [id, d] of Object.entries(CONFIG.enemies)) Object.assign(d, origDefs[id], s === 'proposal' ? EP?.[id] || {} : {});
+    for (const id of naturalIds) Object.assign(getWeapon(id), origNat[id], s === 'proposal' ? SETS.proposal[id] || {} : {});
+  };
+  const tierOf = id => getItem(id).material || 'wood', TIERS = ['wood', 'bronze', 'iron', 'steel'];
+  const KITS = WEAPON_IDS.filter(id => getItem(id).stats.weaponClass).map(oneOrTwo).sort((a, b) => TIERS.indexOf(tierOf(a.weapon)) - TIERS.indexOf(tierOf(b.weapon)));
+  const set = m => ({ head: m === 'start' ? armour.head : { leather: 'leather_cap', bronze: 'bronze_helm', iron: 'iron_helm' }[m],
+    chest: m === 'start' ? armour.chest : { leather: 'leather_armor', bronze: 'bronze_scale', iron: 'iron_mail' }[m],
+    legs: m === 'start' ? armour.legs : { leather: 'leather_greaves', bronze: 'bronze_greaves', iron: 'iron_greaves' }[m] });
+  const ARMS = ['start', 'leather', 'bronze', 'iron'], animalIds = Object.keys(CONFIG.enemies).filter(id => CONFIG.enemies[id].natural);
+  const dangerous = id => CONFIG.enemies[id].behavior !== 'defensive';
+  const SC = [];
+  for (const id of animalIds) {
+    if (!dangerous(id)) { SC.push({ label: `${id}`, foes: [id], arm: 'start' }); continue; }
+    const groups = id === 'wolf' ? [[id, id], [id, id, id]] : [[id]];
+    for (const g of groups) for (const m of ARMS) SC.push({ label: `${g.length > 1 ? g.length + ' ' : ''}${id}${g.length > 1 ? 's' : ''}, ${m}`, foes: g, arm: m });
+  }
+  const only = typeof args.only === 'string' ? args.only.split(',') : null;
+  if (only) SC.splice(0, SC.length, ...SC.filter(sc => only.some(w => sc.label.includes(w))));
+  const res = {};
+  for (const s of sets) {
+    applyEnemies(s); applySet('data');
+    for (const [si, sc] of SC.entries()) for (const tactic of TACTICS) for (const [ki, K] of KITS.entries()) {
+      seed = SEED * 7919 + si * 104729 + ki * 1299709 + (tactic === 'stand' ? 0 : 15485863);
+      let win = 0, tw = 0, hp = 0, dl = 0;
+      for (let i = 0; i < runs; i++) { const r = fight(K, sc.foes, tactic, { arm: { ...armour, ...set(sc.arm) }, maxT: A_MAX, dt: A_DT }); win += r.win; if (r.win) tw += r.t; hp += r.hp; dl += r.dealt; }
+      res[[s, sc.label, tactic, K.key].join('|')] = { win: win / runs, t: win ? tw / win : null, hp: hp / runs, dealt: dl / runs };
+    }
+  }
+  applyEnemies('data');
+  const pct = v => `${Math.round(v * 100)}%`.padStart(4), tm = v => v == null ? '   – ' : `${v.toFixed(0)}s`.padStart(5);
+  console.log(`Wildlife simulation: ${runs} fights per cell, hero skill ${SKILL}, blocking ${BLOCKING}, ${CONFIG.player.maxHealth} HP; draw after ${A_MAX} s`);
+  console.log('per tier: win = mean win rate of its weapons · kill = mean time of the won fights · range = fastest–slowest weapon · dealt = share of the health taken (draws: regeneration)\n');
+  for (const tactic of TACTICS) {
+    console.log(`== ${tactic} ==`);
+    console.log('scenario'.padEnd(22) + sets.map(s => TIERS.map(t => `| ${(s === 'data' ? '' : 'P ') + t}`.padEnd(24)).join('')).join(''));
+    for (const sc of SC) {
+      let line = sc.label.padEnd(22);
+      for (const s of sets) for (const t of TIERS) {
+        const R = KITS.filter(K => tierOf(K.weapon) === t).map(K => res[[s, sc.label, tactic, K.key].join('|')]);
+        const win = R.reduce((a, r) => a + r.win, 0) / R.length, ts = R.map(r => r.t).filter(v => v != null), dealtM = R.reduce((a, r) => a + r.dealt, 0) / R.length;
+        const kill = ts.length ? ts.reduce((a, b) => a + b, 0) / ts.length : null;
+        line += `| ${pct(win)} ${tm(kill)} ${ts.length ? `${Math.min(...ts).toFixed(0)}–${Math.max(...ts).toFixed(0)}` : `d${pct(dealtM).trim()}`}`.padEnd(24);
+      }
+      console.log(line);
+    }
+    console.log('');
+  }
+  if (args.detail) for (const tactic of TACTICS) {
+    console.log(`== ${tactic}, every weapon (win kill HP-left) ==`);
+    for (const sc of SC) {
+      console.log(sc.label);
+      for (const K of KITS) console.log('  ' + K.label.padEnd(34) + sets.map(s => { const r = res[[s, sc.label, tactic, K.key].join('|')]; return `| ${pct(r.win)} ${tm(r.t)} ${pct(r.hp)} d${pct(r.dealt)} `; }).join(''));
+    }
+  }
+}

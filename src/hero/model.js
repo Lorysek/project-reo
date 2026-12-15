@@ -120,6 +120,7 @@ export function buildCharacterModel(scene, look) {
 // Dress the model from an equipment record { head, chest, legs, weapon, shield } (item instances or null): swaps in the
 // (cached) skinned geometry of that set. With no head gear the look's default shows (a hood for bandits, bare for the hero).
 export function setEquipmentModel(parts, eq = {}) {
+  if (parts.animal) return;   // an animal (animals/) wears nothing
   const key = equipKey(eq); if (key === parts.key) return; parts.key = key;
   const geo = characterGeometry(parts.look, eq); parts.body.geometry = geo; parts.silMesh.geometry = geo;
 }

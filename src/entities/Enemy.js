@@ -2,6 +2,11 @@
 // ranges, loot table, look). state.enemyType is its kind (enemies.csv kind); member i of a spawn point uses the i-th row of the kind.
 // It follows the same swing-timer rules as the hero: it recharges only within rechargeRange × reach of its target, its
 // held swing strikes the moment the target is in reach, and it strikes while moving. It fights until it dies or loses the target by distance (no fleeing).
+// Behaviour (enemies.csv behavior): aggressive = attacks the hero within aggroRange; defensive = never starts a fight;
+// pack = aggressive, and when one member of a spawn point starts a fight the rest of it joins in. Every enemy fights back when
+// the hero hits it (provoked: it chases until the hero is farther than loseRange).
+// Animals (an animal look, CONFIG.animalLooks): an animal model (animals/) instead of a character, a natural attack
+// (weapons.csv natural, not an item: no gear to drop) as its weapon, and their regeneration runs also in a fight.
 // State machine: idle / patrol / chase / attack / dead. Enemies are spawned by spawn points (entities/spawners.js) as dynamic
 // entities. Saved: position, health, AI state, home, wander radius, spawner, slot and member, equipment, time of death (diedAt,
 // game time). A body sinks into the ground and is removed CONFIG.loot.corpseTime s after death.
@@ -15,6 +20,7 @@ import { angDiff, lerp } from '../utils/math.js';
 import { gap, moveFactor } from '../combat/swing.js';
 import { makeEquipment } from '../items/items.js';
 import { animateCharacter } from '../hero/model.js';
+import { buildAnimalModel } from '../animals/index.js';
 
 export const ENEMY_STATES = ['idle', 'patrol', 'chase', 'attack', 'dead'];
 const rnd = (a, b) => a + Math.random() * (b - a);   // AI choices are runtime randomness, never the world stream
@@ -29,7 +35,10 @@ export class Enemy extends Fighter {
     this.resetAI();
   }
 
-  resetAI() { this.stateTime = 0; this.idleFor = rnd(...this.def.idleTime); this.goal = null; this.path = null; this.repathT = 0; this.targetRot = this.rot; }
+  buildModel(scene, stats, id) { return stats.animal ? buildAnimalModel(scene, stats.species, stats.size, id) : super.buildModel(scene, stats); }
+  get weaponId() { return super.weaponId ?? this.stats?.natural ?? null; }   // an animal's natural attack
+
+  resetAI() { this.provoked = false; this.stateTime = 0; this.idleFor = rnd(...this.def.idleTime); this.goal = null; this.path = null; this.repathT = 0; this.targetRot = this.rot; }
 
   skill(key) { return this.def.skills?.[key] ?? 0; }
 
@@ -52,10 +61,10 @@ export class Enemy extends Fighter {
       update(dt) { if (this.wantsFight()) return this.setAI('chase'); return this.moveToward(this.goal, this.def.walkSpeed, dt) ? (this.setAI('idle'), 0) : 0; },
     },
     chase: {   // run at the target; the held swing fires on its own as soon as it is in reach
-      enter() { this.combat.target = this.player(); },
+      enter() { this.combat.target = this.player(); if (this.def.behavior === 'pack') this.rallyPack(); },
       update(dt) {
         const p = this.combat.target;
-        if (!p || !p.alive || this.distTo(p) > this.def.loseRange) return this.setAI('patrol');
+        if (!p || !p.alive || this.distTo(p) > this.def.loseRange) { this.provoked = false; return this.setAI('patrol'); }
         if (gap(this, p) <= this.reach()) return this.setAI('attack');
         this.moveToward(p, this.def.runSpeed, dt, .5);
         return 0;
@@ -64,7 +73,7 @@ export class Enemy extends Fighter {
     attack: {   // stay in reach and keep facing the target; keep stepping in if it backs off
       update(dt) {
         const p = this.combat.target;
-        if (!p || !p.alive) return this.setAI('patrol');
+        if (!p || !p.alive) { this.provoked = false; return this.setAI('patrol'); }
         const g = gap(this, p);
         if (g > this.reach() + 1.2) return this.setAI('chase');
         if (g > this.reach() * .75) this.moveToward(p, this.def.walkSpeed * 1.4, dt, .5); else this.targetRot = Math.atan2(p.x - this.x, p.z - this.z);
@@ -91,6 +100,21 @@ export class Enemy extends Fighter {
 
   die() { super.die(); this.state.diedAt = gameState.time; this.setAI('dead'); }
 
+  // hit by the hero: every enemy fights back (a defensive animal too), until the hero gets beyond its loseRange
+  onHit(hit) {
+    const landed = super.onHit(hit);
+    if (landed && this.alive && hit.source && hit.source.team !== this.team) this.provoke();
+    return landed;
+  }
+  provoke() {
+    this.provoked = true;
+    if (this.state.ai !== 'chase' && this.state.ai !== 'attack' && this.state.ai !== 'dead') this.setAI('chase');
+  }
+  // a pack member starts a fight: the living rest of its spawn point joins in
+  rallyPack() {
+    for (const o of this.manager?.byType('enemy') || []) if (o !== this && o.alive && o.state.spawner && o.state.spawner === this.state.spawner) o.provoke();
+  }
+
   // The body sinks and fades for the last sinkTime s, then the entity is removed (corpseTime s after death). → removed?
   updateCorpse() {
     const L = CONFIG.loot, age = gameState.time - (this.state.diedAt ?? gameState.time);
@@ -101,16 +125,20 @@ export class Enemy extends Fighter {
 
   // The target died or is gone (the hero fell): forget it and walk back home.
   loseTarget() {
-    this.combat.target = null;
+    this.combat.target = null; this.provoked = false;
     if (this.state.ai === 'chase' || this.state.ai === 'attack') this.setAI('patrol');
   }
-  canRegen() { const a = this.state.ai; return a === 'idle' || a === 'patrol'; }
+  canRegen() { const a = this.state.ai; return !!this.def.animal || a === 'idle' || a === 'patrol'; }   // animals: also in a fight
 
   /* ---------- helpers for the states ---------- */
   player() { return this.manager?.player || null; }
   reach() { return this.weapon.reach; }
   distTo(p) { return p ? Math.hypot(p.x - this.x, p.z - this.z) : Infinity; }
-  wantsFight() { const p = this.player(); return !!p && p.alive && this.distTo(p) <= this.def.sightRange; }
+  wantsFight() {
+    const p = this.player(); if (!p || !p.alive) return false;
+    if (this.provoked) return this.distTo(p) <= this.def.loseRange;
+    return this.def.behavior !== 'defensive' && this.distTo(p) <= this.def.sightRange;
+  }
   freePoint(x, z) { const s = nearestFree(cellOf(x), cellOf(z), 8); return s ? { x: cellCenter(s[0]), z: cellCenter(s[1]) } : { x: this.x, z: this.z }; }
 
   // Walk toward p along an A* path (re-planned every repathInterval s), slowed while swinging; true once within `stop` units.

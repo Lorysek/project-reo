@@ -1,2 +1,4 @@
 ﻿id;name;type;weight;stackable;price;model;forms;note
 zlatak;Zlaťák;misc;0,01;1;1;coins;zlaťák|zlaťáky|zlaťáků;the currency
+raw_meat;Syrové maso;misc;0,4;1;1;meat;;from hunted animals, not edible yet (cooking comes later)
+hide;Kůže;misc;1,5;1;3;hide;;from hunted animals

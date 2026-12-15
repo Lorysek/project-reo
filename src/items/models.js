@@ -209,6 +209,17 @@ export const ITEM_MODELS = {
     p(g, Cyl(.1, .1, .02, 8), 'meatFat', .2, .16, 0, 0, 0, Math.PI / 2, 1, 1, .8);
     p(g, Cyl(.03, .03, .2, 6), 'bone', .27, .17, 0, 0, 0, Math.PI / 2);
     p(g, Ico(.042), 'bone', .38, .19, .02); p(g, Ico(.04), 'bone', .38, .15, -.02); } },
+  meat: { kind: 'free', build(p, g) {   // syrové maso: a raw red cut, a white fat cap along one side, marbling, a darker cut face
+    p(g, Ico(.17, 1), 'meatRaw', 0, .1, 0, 0, .3, 0, 1.3, .55, 1);
+    p(g, Ico(.15, 1), 'meatRawFat', -.06, .13, -.05, 0, .3, 0, 1.25, .45, .55);
+    for (const [x, z, r] of [[.06, .05, .03], [-.03, .09, .022], [.12, -.04, .02], [-.1, .02, .018]]) p(g, Ico(r), 'meatRawFat', x, .17, z, 0, 0, 0, 1.6, .35, 1);
+    p(g, Cyl(.12, .13, .03, 9), 'meatRawDark', .17, .1, .05, 0, .3, Math.PI / 2 - .2, 1, 1, .55); } },
+  hide: { kind: 'free', build(p, g) {   // kůže: a rolled-up animal skin, fur outside, the pale flesh side showing at the ends, tied
+    p(g, Cyl(.12, .12, .42, 9), 'hide', 0, .12, 0, 0, 0, Math.PI / 2);
+    for (const s of [1, -1]) { p(g, Cyl(.1, .1, .02, 9), 'hideInner', .21 * s, .12, 0, 0, 0, Math.PI / 2); p(g, Cyl(.05, .05, .025, 7), 'hideDark', .212 * s, .12, 0, 0, 0, Math.PI / 2); }
+    p(g, Box(.3, .02, .16), 'hide', .08, .015, .13, 0, .25, 0);   // a loose flap on the ground
+    for (const x of [-.11, .11]) p(g, Cyl(.125, .125, .03, 9), 'sackTie', x, .12, 0, 0, 0, Math.PI / 2);
+    for (let i = 0; i < 6; i++) p(g, Box(.04, .015, .03), 'hideDark', -.15 + i * .06, .24, (i % 2 - .5) * .05, 0, i, 0); } },
   bread: { kind: 'free', build(p, g) {
     p(g, Ico(.2, 1), 'bread', 0, .12, 0, 0, 0, 0, 1.35, .62, 1);
     for (const x of [-.1, 0, .1]) p(g, Box(.025, .02, .18), 'breadTop', x, .235, 0, 0, .35, 0); } },
