@@ -6,11 +6,12 @@ import { defaultHero, gameState, starterInventory } from './gameState.js';
 import { CURRENCY, makeEquipment, makeItem } from '../items/items.js';
 
 /* =====================================================================
-   SAVE FORMAT (version 9)
-   { format: 'bohemian-diorama-save', version: 9, savedAt: ISO time,
+   SAVE FORMAT (version 10)
+   { format: 'bohemian-diorama-save', version: 10, savedAt: ISO time,
      state: { seed, time, player: { x, y, z, rot, health, maxHealth, equipment: { head, chest, legs, weapon, shield },
                                     food: [{ id, left }] (active food effects, s of game time left),
-                                    sex: 'male' | 'female', name, appearance: { hairColor, hairStyle, beard } },
+                                    sex: 'male' | 'female', name, appearance: { hairColor, hairStyle, beard },
+                                    mount: the id of the ridden animal ('mount-…') | null },
               inventory: [cols × rows cells: { id, n } | null], skills: { dagger, sword, axe, mace, blocking } (use counters),
               quests: { [quest id]: { state, progress: [count per objective] } } (quests/questSystem.js), entities: { id: record } (changed world entities and every dynamic one: enemies, loot bags),
               spawners: { id: { slots: [{ enemy, respawnAt }] } }, stats: { dummyHits, kills },
@@ -29,11 +30,14 @@ import { CURRENCY, makeEquipment, makeItem } from '../items/items.js';
        bearded_axe → bronze_bearded_axe, spangenhelm → iron_helm, mail_shirt → iron_mail) in the equipment, the pack, enemy
        equipment and loot bags; the mace skill (skills.mace = 0). The equipment's 'shield' slot is the left hand (a shield or an
        off-hand dualWield weapon).
+   10 = riding animals: player.mount (the ridden animal's id or null); the animals' records (place, facing, tied at a slot of the
+       hitching post, walking to one) are mount entity records { x, y, z, rot, tied, walkTo } in entities (older saves: on foot,
+       every animal tied at the post).
    Older versions are upgraded step by step through MIGRATIONS[v] (v → v + 1); a newer version,
    a different seed or a broken file is rejected with a reason and the running game is left untouched.
    ===================================================================== */
 export const SAVE_FORMAT = 'bohemian-diorama-save';
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 // item ids renamed by version 9 (data/weapons.csv, armor.csv material tiers); round_shield kept its id (now "Dřevěný štít")
 export const RENAMED_ITEMS = { sax: 'bronze_sax', sword: 'bronze_sword', axe: 'bronze_axe', bearded_axe: 'bronze_bearded_axe', spangenhelm: 'iron_helm', mail_shirt: 'iron_mail' };
 const OLD_WEAPONS = { dagger: 'bronze_sax', sword: 'bronze_sword', axe: 'bronze_axe' };   // version 2 weapon ids → item ids (already the version 9 ids: makeItem knows only those)
@@ -101,6 +105,10 @@ const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 
     }
     s.skills = { mace: 0, ...s.skills };
     save.version = 9; return save;
+  },
+  9: save => {   // riding animals: the hero is on foot, the animals stand at the hitching post (their spawn records)
+    if (save.state?.player) save.state.player.mount = null;
+    save.version = 10; return save;
   },
 };
 

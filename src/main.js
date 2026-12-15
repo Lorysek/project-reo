@@ -16,6 +16,7 @@ import { groundY } from './nav/ground.js';
 import { findPath } from './nav/pathfinding.js';
 import { buildRocks } from './world/rocks.js';
 import { buildVillage, dummySpawns, fire, updateSmoke, vanes } from './world/village.js';
+import { buildHitching } from './world/hitching.js';
 import { buildBridge } from './world/bridge.js';
 import { banners } from './world/court.js';
 import { buildFord, updateFord } from './world/ford.js';
@@ -52,6 +53,8 @@ import { createJournal } from './ui/journal.js';
 import { createQuestSystem } from './quests/questSystem.js';
 import { createHealthHud } from './ui/healthHud.js';
 import { createNpcs } from './entities/NPC.js';
+import { createMounts } from './entities/Mount.js';
+import { createRiding } from './mount/riding.js';
 import { updateFood } from './items/food.js';
 import { buildMapImage } from './map/mapImage.js';
 import { createMapRenderer } from './map/mapView.js';
@@ -96,6 +99,7 @@ await step('Painting the terrain…'); computeTerrainColors(); computeRockFaces(
 await step('Raising the rocks…'); tagSystem(scene, 'rocks', () => buildRocks(scene)); tagSystem(scene, 'village', () => buildVillage(scene));
 const bridgeMesh = tagSystem(scene, 'village', () => buildBridge(scene)), fordMesh = tagSystem(scene, 'water', () => buildFord(scene)); tagSystem(scene, 'vegetation', () => buildReeds(scene));
 await step('Planting the forests…'); tagSystem(scene, 'vegetation', () => buildVegetation(scene)); finalizeGrid();
+tagSystem(scene, 'village', () => buildHitching(scene));   // the hitching post in Radim (no rand; blocks its cells)
 sortDrawOrder(scene);   // static meshes front to back along the fixed view direction: less overdraw, same image
 tagSystem(scene, 'clouds', () => buildSkyLife(scene)); const player = new Player(scene); tagSystem(scene, 'combat', () => scene.add(strawMesh, splinterMesh, marker));   // the Player builds the hero model
 const pickTargets = [...terrainChunks, ...rockChunks, bridgeMesh, fordMesh];
@@ -103,6 +107,7 @@ const pickTargets = [...terrainChunks, ...rockChunks, bridgeMesh, fordMesh];
 entities.add(player); player.applyAppearance();   // the hero's sex and looks (rebuilt again when a save is loaded)
 dummySpawns.forEach((d, i) => entities.add(new Dummy('dummy-' + i, d)));   // world entities: ids follow the config order
 createNpcs(scene, entities);                                               // friendly villagers (CONFIG.npcs): the merchant Bořek in Radim
+const mounts = createMounts(scene, entities);                              // riding animals (data/mounts.csv), tied at the hitching post
 const spawners = createSpawners(ctx); spawners.sync();                      // spawn points (CONFIG.spawners): the bandit camp at the forest edge
 
 await step('Drawing the map…'); const mapRenderer = createMapRenderer(buildMapImage());   // the map image, painted once from the world data
@@ -110,7 +115,7 @@ await step('Drawing the map…'); const mapRenderer = createMapRenderer(buildMap
 // UI, save system, debug mode. Loading a save replaces gameState; entities re-bind to it and the camera snaps to the hero.
 const focus = new THREE.Vector3();
 const snapCamera = () => { focus.set(player.x, player.y, player.z); updateCamera(rig, 0, focus, true); marker.material.opacity = 0; };
-const notify = createMessages(), skillGain = createSkillLog(), placeName = createPlaceName(), deathScreen = createDeathScreen(player);
+const notify = createMessages(), riding = createRiding(ctx, { notify: (t, k) => notify(t, k), isPaused: () => paused() }), skillGain = createSkillLog(), placeName = createPlaceName(), deathScreen = createDeathScreen(player);
 // items: the pack and equipment (items/inventory.js); a thrown-away item lands in a bag just behind the hero
 const dropToGround = inst => { const a = player.rot + Math.PI; dropIntoBag(scene, entities, player.x + Math.sin(a) * .5, player.z + Math.cos(a) * .5, [inst]); };
 const inventory = createInventory({ entities, notify, dropToGround });
@@ -170,6 +175,7 @@ const markFlash = () => { logEvent('mark', 'FLASH SEEN', true); notify('FLASH SE
 const debugReveal = () => { if (debug.enabled) { revealAll(); notify('Debug: the whole map revealed'); } };
 setupHotkeys({ F5: () => { if (!creation.isOpen) saves.save(); }, F9: () => { if (!creation.isOpen) saves.load(); }, F3: () => debug.toggle(),
   Escape: () => { if (creation.isOpen) { if (creation.cancellable) creation.close(); } else if (fullMap.isOpen) fullMap.close(); else if (dialogueWin.isOpen) dialogueWin.close(); else if (journal.isOpen) journal.close(); else if (tradeWin.isOpen) tradeWin.close(); else if (charWin.isOpen) charWin.close(); else if (!menu.isOpen && player.target) player.setTarget(null); else menu.toggle(); },   // Esc closes the window, then clears the target
+  e: () => riding.toggle(), E: () => riding.toggle(),   // climb on a riding animal in reach / step down
   c: toggleChar, C: toggleChar, i: toggleChar, I: toggleChar, m: toggleMap, M: toggleMap, q: toggleJournal, Q: toggleJournal,
   g: () => { if (debug.enabled) giveAll(); }, G: () => { if (debug.enabled) giveAll(); },
   h: () => debug.toggleHalfRes(), H: () => debug.toggleHalfRes(),   // debug mode: half resolution (CPU / GPU test)
@@ -198,7 +204,7 @@ watchOverlays({ hidden: ['creation', 'menu', 'deathfade', 'fullmap', 'trade', 'd
 loading.remove();
 const gpuWatch = createGpuWatch(renderer, scene);
 Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
-  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, tradeWin, dialogueWin, journal, quests, healthHud, creation, portrait, portraitModel, profiler, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer } });   // console debugging & smoke checks
+  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, tradeWin, dialogueWin, journal, quests, healthHud, creation, portrait, portraitModel, profiler, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer, mounts, riding } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);
 const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
@@ -227,7 +233,7 @@ renderer.setAnimationLoop(() => {
   if (pendingTalk && (!pendingTalk.manager || !player.alive || paused())) pendingTalk = null;
   if (pendingTalk && inTalkRange(pendingTalk)) talkTo(pendingTalk);
   else if (pendingTalk && !player.path.length) pendingTalk = null;
-  tradeWin.update(); dialogueWin.update(); healthHud.update(dt);
+  tradeWin.update(); dialogueWin.update(); healthHud.update(dt); riding.update();
   revealAround(player.x, player.z); syncExploration(dt);   // fog of war on the maps (only re-checked after moving)
   minimap.update(dt); fullMap.update(dt);
   saves.update(dt);

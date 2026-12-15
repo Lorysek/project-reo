@@ -81,11 +81,16 @@ export const ITEM_MODELS = {
     p(g, Cyl(.022, .022, .38, 5), 'leather', 0, .1, 0); p(g, Ico(.042), 'metal', 0, .31, 0);
     p(g, Box(.05, .045, .36), 'metal', 0, -.11, 0); p(g, Box(.028, 1.0, .085), 'metal', 0, -.63, 0);
     p(g, Box(.031, .7, .022), 'mailDark', 0, -.52, 0); p(g, Cone(.043, .12, 4), 'metal', 0, -1.19, 0, Math.PI, Math.PI / 4, 0, 1, 1, .6); } },
-  greataxe: { kind: 'hand', build(p, g) {   // obouruční sekera: a wide blade with long horns on a long haft, held low with both hands
+  greataxe: { kind: 'hand', build(p, g) {   // obouruční sekera: a double-bitted head (two symmetrical wide blades on both sides of
+    // the haft's head, each flaring into horns) on a long haft, held low with both hands
     p(g, Cyl(.027, .033, 1.42, 6), 'woodLight', 0, -.4, 0); p(g, Cyl(.031, .031, .2, 6), 'leather', 0, .08, 0);
-    p(g, Box(.05, .17, .1), 'metal', 0, -1.0, -.05); p(g, Box(.038, .4, .2), 'metal', 0, -1.0, -.17);
-    p(g, Box(.034, .15, .12), 'metal', 0, -.82, -.25, .55, 0, 0); p(g, Box(.034, .15, .12), 'metal', 0, -1.18, -.25, -.55, 0, 0);
-    p(g, Box(.04, .1, .06), 'mailDark', 0, -1.0, .06); } },
+    p(g, Box(.06, .2, .09), 'mailDark', 0, -1.0, 0); p(g, Cyl(.034, .034, .05, 6), 'mailDark', 0, -1.13, 0);   // the eye round the haft, its top
+    for (const s of [-1, 1]) {   // a blade on each side (−z and +z), mirrored
+      p(g, Box(.03, .18, .1), 'metal', 0, -1.0, .09 * s);                                    // the cheek, narrow by the eye
+      p(g, Box(.026, .38, .08), 'metal', 0, -1.0, .17 * s);                                  // the wide bit
+      p(g, Box(.024, .13, .09), 'metal', 0, -.83, .19 * s, -.6 * s, 0, 0); p(g, Box(.024, .13, .09), 'metal', 0, -1.17, .19 * s, .6 * s, 0, 0);   // its horns
+      p(g, Box(.014, .4, .02), 'mailDark', 0, -1.0, .215 * s);                               // the honed edge
+    } } },
   warhammer: { kind: 'hand', build(p, g) {   // válečné kladivo: a long haft, a heavy square head, a spike at the back
     p(g, Cyl(.026, .031, 1.32, 6), 'woodLight', 0, -.38, 0); p(g, Cyl(.031, .031, .2, 6), 'leather', 0, .08, 0);
     p(g, Box(.13, .13, .3), 'metal', 0, -1.0, -.04); p(g, Box(.15, .15, .045), 'mailDark', 0, -1.0, -.2);

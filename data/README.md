@@ -165,6 +165,22 @@ order and repeating, so the 4 bandits of the camp wear 4 different sets of gear.
 | price | zlaťáky per piece (empty = the item's price) |
 | stock | pieces for sale per session (empty = unlimited) |
 
+### mounts.csv: riding animals, one row each
+
+Every row is one animal in the world: a new game starts with all of them tied at the hitching post in Radim
+(the post has three places, so at most three animals stand there).
+
+| column | meaning |
+|---|---|
+| id | unique id (the animal's entity is `mount-<id>`) |
+| name | Czech display name (the character window's Jízda row) |
+| speedMult | mounted speed = the hero's on-foot run speed × this (load and wading slow it as on foot) |
+| damageReduction | share of every blow that reaches the rider taken off after armour: damage × (1 − this); 0,1 = 10 % |
+| model | the look: donkey / gelding / warhorse (colours and tack in `src/config.js` `mountLooks`) |
+| scale | size of the model (1 = a horse); also scales its stride and its room |
+| clearance | the gap the animal needs, in units: mounted paths avoid gaps narrower than this (the gates, paths, bridge and ford always pass) |
+| note | designer comment (ignored) |
+
 ## The JSON files
 
 You can edit them in any text editor. In JSON, text goes in double quotes, there is no comma after the last
@@ -182,6 +198,9 @@ entry, and decimals use a point. Keys starting with `_` are comments.
   - `skills`: rates and names (dagger Dýky, sword Meče, axe Sekery, mace Palcáty, blocking Blokování).
   - `inventory`: pack size, carry capacity and load factors.
   - `loot`, `food` (categories), `trade`, `death`, `spawning`, `npc` (talk ranges).
+  - `mount`: riding. `range` (units from an animal within which E mounts it, 2), `reachBonus` (added to the weapon's
+    reach while mounted, 0.3), `hitchRange` (an animal left within this many units of the hitching post's tie line
+    walks to a free place there and is tied, 3), `walkSpeed` (units / s of a riderless animal walking to the post, 1.5).
   - `testMerchant`: `true` / `false`, the development test merchant "Zkušební kupec" in Radim. With `false` he
     is not in the world at all.
   - `testShop`: his shop. `id` (the `shop` of his entry in npcs.json), `price` (zlaťáky per item) and `sections`.
@@ -232,6 +251,10 @@ To give the kind more gear variants, add more rows with the same kind.
 1. Add a row to `foods.csv` with a category from `config.json` `food.categories`, its effect and an existing
    `model`.
 2. To sell it, add a row to `merchants.csv`. To make enemies drop it, add a row to `loot.csv`.
+
+**Change a riding animal**: edit its row in `mounts.csv`. A new row adds an animal (a fourth one would stand beside
+the post, since it has three places); a new look needs a `mountLooks` entry in `src/config.js` and the model in
+`src/data/schema.js` `MOUNT_MODELS`.
 
 **Add a loot table**: add rows with a new `lootTableId` to `loot.csv` and put that id in the enemy's
 `lootTable` cell.

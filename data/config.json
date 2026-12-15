@@ -138,6 +138,13 @@
     "talkRange": 2.5,
     "leaveRange": 4
   },
+  "mount": {
+    "_": "Riding animals (mounts.csv). range = units from a mount within which E mounts it; reachBonus = added to the weapon's reach while mounted (the rider strikes from above); hitchRange = a mount left within this many units of the hitching post in Radim (of the line where tied animals stand) walks to a free place at the post and is tied there; walkSpeed = units / s of a riderless mount walking to the post (× its scale)",
+    "range": 2,
+    "reachBonus": 0.3,
+    "hitchRange": 3,
+    "walkSpeed": 1.5
+  },
   "testMerchant": true,
   "testShop": {
     "_": "The dev test merchant (npcs.json flag testMerchant): sells every item except the currency for price zlaťáky, unlimited, grouped into sections in this order. A section takes the items whose type (and slot, when given) match; a section with neither takes everything no other section took (Ostatní). sort: keys in order (weaponClass, damage, ar, block, foodCategory, hpBonus, price, weight, name; a leading - sorts high to low); ties by name.",

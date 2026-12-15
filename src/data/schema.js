@@ -25,6 +25,8 @@ export const QUEST_STATES = ['available', 'active', 'readyToTurnIn', 'completed'
 export const ITEM_TYPES = ['weapon', 'shield', 'armor', 'food', ...MISC_TYPES];
 export const ITEM_SLOTS = ['weapon', 'shield', 'head', 'chest', 'legs'];
 export const SHOP_SORTS = ['weaponClass', 'damage', 'ar', 'block', 'foodCategory', 'hpBonus', 'price', 'weight', 'name'];
+// the generated riding-animal models (data/mounts.csv model; src/mount/model.js MOUNT_LOOKS)
+export const MOUNT_MODELS = ['donkey', 'gelding', 'warhorse'];
 
 const id = { name: 'id', type: 'id', req: true, desc: 'unique id used by the code, saves and other tables (a–z, 0–9, _)' };
 const name = { name: 'name', type: 'text', req: true, desc: 'Czech display name' };
@@ -135,8 +137,17 @@ export const TABLES = {
     { name: 'price', type: 'int', def: null, min: 0, desc: 'zlaťáky per piece (empty = the item’s price)' },
     { name: 'stock', type: 'int', def: null, min: 0, desc: 'pieces for sale per session (empty = unlimited)' },
   ] },
+
+  mounts: { file: 'mounts.csv', title: 'Mounts', desc: 'Riding animals: one row per animal in the world (all stand tied at the hitching post in Radim at the start).', columns: [
+    id, name,
+    { name: 'speedMult', type: 'num', req: true, min: .1, max: 5, desc: 'riding speed × the hero’s on-foot running speed (config.json hero.speed); the load and wading slowdowns still apply' },
+    { name: 'damageReduction', type: 'num', def: 0, min: 0, max: .9, percent: true, desc: 'share of the damage the rider takes that the mount stops, after armour: damage × (1 − damageReduction)' },
+    { name: 'model', type: 'enum', values: MOUNT_MODELS, req: true, desc: 'generated animal model (src/mount/model.js): donkey, gelding, warhorse' },
+    { name: 'scale', type: 'num', def: 1, min: .5, max: 1.6, desc: 'size of the model (1 = a riding horse, 1.55 at the withers); stride and speed of the animation scale with it' },
+    { name: 'clearance', type: 'num', req: true, min: .5, max: 3, desc: 'units: the narrowest passage it fits through; its path finding inflates obstacles by half of it (gates, the bridge and the ford stay passable)' },
+  ] },
 };
-export const TABLE_ORDER = ['weapons', 'armor', 'enemies', 'foods', 'items', 'loot', 'merchants'];
+export const TABLE_ORDER = ['weapons', 'armor', 'enemies', 'foods', 'items', 'loot', 'merchants', 'mounts'];
 export const JSON_FILES = ['config', 'quests', 'dialogues', 'spawners', 'settlements', 'npcs'];
 
 /* ---------- data/config.json ----------
@@ -160,6 +171,7 @@ export const CONFIG_SHAPE = {
   death: { fadeDelay: N, fadeTime: N, holdTime: N, wakeFade: N, health: '0..1', message: 'text' },
   spawning: { minHeroDistance: N, screenMargin: N },
   npc: { talkRange: P, leaveRange: P },
+  mount: { range: P, reachBonus: N, hitchRange: N, walkSpeed: P },
   testMerchant: 'bool',
   testShop: { id: 'text', price: 'int>=0', sections: 'shopSections' },
 };

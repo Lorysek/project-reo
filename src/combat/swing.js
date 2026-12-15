@@ -70,9 +70,11 @@ export const holdStrain = c => { const L = getWeapon(c.weapon).holdLimit || 0; r
 
 // Distance from the attacker's centre to the target's edge.
 export const gap = (a, t) => Math.hypot(t.x - a.x, t.z - a.z) - (t.radius || 0);
-export const inReach = (a, t, W) => gap(a, t) <= W.reach;
+// the weapon's reach of a fighter: + data/config.json mount.reachBonus for a rider (he strikes from above)
+export const reachOf = (a, W) => W.reach + (a.riding ? CONFIG.mount.reachBonus : 0);
+export const inReach = (a, t, W) => gap(a, t) <= reachOf(a, W);
 // Within rechargeRange × reach of the target (or no target): the timer recharges and the wind-up may show.
-export const inRechargeRange = (e, W = getWeapon(e.combat.weapon)) => !e.combat.target || gap(e, e.combat.target) <= W.reach * CONFIG.combat.rechargeRange;
+export const inRechargeRange = (e, W = getWeapon(e.combat.weapon)) => !e.combat.target || gap(e, e.combat.target) <= reachOf(e, W) * CONFIG.combat.rechargeRange;
 
 // The hit chance depends only on the attacker's skill in the weapon's class (baseHit … 100 % at fullHitSkill); the target's
 // shield block and armour are the only defences.
@@ -144,7 +146,7 @@ function resolveSwing(e, W, mult = 1) {
   combatEvents.emit('swing', { attacker: e, angle: c.swingAngle, weapon: W, hand: c.lastHand });
   if (c.swingTarget) return tryHit(e, c.swingTarget, W, mult);
   // free swing: everything hittable in reach and within the arc in front (none: a swing at the air)
-  const list = e.manager.near(e.x, e.z, W.reach + 1, { exclude: e, filter: o => o.hittable && o !== e && o.team !== e.team && o.alive })
+  const list = e.manager.near(e.x, e.z, reachOf(e, W) + 1, { exclude: e, filter: o => o.hittable && o !== e && o.team !== e.team && o.alive })
     .filter(o => inReach(e, o, W) && Math.abs(angDiff(c.swingAngle, Math.atan2(o.x - e.x, o.z - e.z))) <= CONFIG.combat.freeSwingArc);
   if (!list.length) return combatEvents.emit('miss', { attacker: e, target: null, reason: 'air' });
   for (const o of list) tryHit(e, o, W, mult);
@@ -164,7 +166,9 @@ function tryHit(e, t, W, mult = 1) {
   const skill = e.skill?.(W.weaponClass) ?? 0, scale = e.stats?.damageScale ?? 1;
   const raw = (W.damage[0] + Math.random() * (W.damage[1] - W.damage[0])) * scale * damageMultiplier(skill) * through * mult;
   const location = rollLocation(), worn = armorAt(t, location), armor = effectiveAR(worn, W.armorPen || 0);
-  const damage = through > 0 ? damageAfterArmor(raw, location, armor) : 0, pierced = worn > 0 && armor < worn;
+  const dr = t.damageReduction || 0;   // a riding animal's protection (data/mounts.csv), after the armour
+  let damage = through > 0 ? damageAfterArmor(raw, location, armor) : 0; const pierced = worn > 0 && armor < worn;
+  if (damage && dr) damage = Math.max(1, Math.round(damage * (1 - dr)));
   if (blocked) combatEvents.emit('block', { attacker: e, target: t, weapon: W, parry, damage });   // damage > 0: it went through
   if (!damage) return;
   const wasAlive = t.alive;

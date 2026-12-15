@@ -59,7 +59,7 @@ export const ARM_LD = {
 };
 // Two-handed weapons: no clips for the arms but keys of the grip, solved by IK in hero/animator.js. G = the right fist's grip
 // centre (model bind space; the chest's frame turns it with the body), D = the direction of the blade or head from the grip,
-// pole = where the right elbow points (the left one mirrored). GUARD holds the weapon up and forward across the body; the
+// pole = where the right elbow points (the left one mirrored). CARRY = out of a fight, the weapon over the right shoulder. GUARD holds the weapon up and forward across the body; the
 // wind-up (MID, TOP) lifts it over the right shoulder until it hangs back behind the head, ANTIC drops it further down the
 // back (a wider wind-up than one hand can make), APEX = the weapon passing upright over the head, END is the chop's end in front and below, OVER its overshoot; PARRY lifts
 // the weapon across in front of the face to catch a blow (a parry without a shield).
@@ -72,6 +72,9 @@ export const TWO_HAND = {
   end: { G: [-.03, 1.1, .36], D: [0, -.45, 1], pole: [-.5, -1, -.2] },
   over: { G: [-.02, 1.08, .36], D: [0, -.75, .65], pole: [-.5, -1, -.2] },
   parry: { G: [0, 1.36, .3], D: [-.95, .3, .1], pole: [-.6, -.8, 0] },
+  // out of a fight: resting over the right shoulder, the right fist in front of the shoulder, the haft over its top (clear of
+  // the head and the shoulder armour), the head or blade behind the shoulder and the back; reached through MID (carryKey)
+  carry: { G: [-.25, 1.5, .2], D: [-.09, .5, -.86], pole: [-.55, -1, .05] },
 };
 const mixKey = (a, b, t) => ({ G: mixE(a.G, b.G, t), D: mixE(a.D, b.D, t), pole: mixE(a.pole, b.pole, t) });
 // the two-handed grip key: the wind-up by the raise 0…1, the strike by its clock t (or null)
@@ -85,6 +88,9 @@ export function twoHandKey(raise, t) {
   return mixKey(K.over, K.guard, smooth((t - s - .05) / (f - .05)));
 }
 export const mixTwoHand = mixKey;
+// the grip between the shoulder rest (k = 0) and the fight key `fight` (k = 1), passing MID (the wind-up's way over the right
+// shoulder), so the weapon never sweeps through the head
+export const carryKey = (k, fight) => k < .5 ? mixKey(TWO_HAND.carry, TWO_HAND.mid, smooth(k * 2)) : mixKey(TWO_HAND.mid, fight, smooth(k * 2 - 1));
 
 /* ---------- analytic two-bone leg IK (used to build the leg keyframes) ---------- */
 const _q = new THREE.Quaternion(), _qi = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _e = new THREE.Euler(), _d = new THREE.Vector3(), _x = new THREE.Vector3(1, 0, 0), _z = new THREE.Vector3(0, 0, 1);

@@ -109,11 +109,12 @@ export class Fighter extends Entity {
     if ((k.t -= dt) <= 0) this.knock = null;
   }
 
-  // Living fighters keep a small distance from each other (no stacking on one spot).
+  // Living fighters keep a small distance from each other (no stacking on one spot); off a rider by his animal's size.
   separate() {
-    const min = CONFIG.combat.separation;
-    for (const o of this.manager.near(this.x, this.z, min, { exclude: this, filter: o => o instanceof Fighter })) {
-      const dx = this.x - o.x, dz = this.z - o.z, d = Math.hypot(dx, dz) || .01, push = (min - d) * .5;
+    const sep = CONFIG.combat.separation;
+    for (const o of this.manager.near(this.x, this.z, sep + CONFIG.riding.radius * 1.2, { exclude: this, filter: o => o instanceof Fighter })) {
+      const min = o.riding ? Math.max(sep, o.radius + this.radius) : sep;
+      const dx = this.x - o.x, dz = this.z - o.z, d = Math.hypot(dx, dz) || .01, push = (min - d) * (o.riding ? 1 : .5);   // a rider is not pushed back
       if (push > 0) this.tryMove(dx / d * push, dz / d * push);
     }
   }

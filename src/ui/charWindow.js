@@ -67,6 +67,12 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
     const O = getWeapon(off);
     return `${esc(W.name)} ${W.damage[0]}–${W.damage[1]} + ${esc(O.name)} ${O.damage[0]}–${O.damage[1]} ×${fmt(damageMultiplier(sk), 2)} · střídavě po ${fmt(W.swingTime * D.interval, 2)} s, úder za ${pct(D.damage)}${weaponTraits(W)}`;
   }
+  // mounted: the animal and what it gives (speed × its speedMult, the reach bonus, its protection after the armour)
+  function rideLine() {
+    const M = player.riding; if (!M) return '';
+    const D = M.def, dr = D.damageReduction;
+    return `<div class="row"><span>Jízda</span><b>${esc(D.name)} <i>· rychlost ×${fmt(D.speedMult)} · dosah +${fmt(CONFIG.mount.reachBonus)}${dr ? ` · ochrana −${pct(dr)}` : ''}</i></b></div>`;
+  }
   function renderStats() {
     const W = player.weapon, sk = W.weaponClass ? heroSkill(W.weaponClass) : 0, bc = blockChance(player, false);
     const ar = loc => { const a = armorAt(player, loc); return `${a}${a ? ` <i>(−${pct(armorReduction(a))})</i>` : ''}`; };
@@ -76,6 +82,7 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
       <div class="foods">${foodSlots(player).map(({ category, effect: f }) => `<div class="${f ? '' : 'none'}"><span>${category.name}</span><b>${f ? `${esc(getItem(f.id).name)} <i>+${getItem(f.id).stats.food.hpBonus} · ${formatLeft(f.left)}</i>` : '—'}</b></div>`).join('')}</div>
       <div class="row"><span>Zbroj (AR)</span><b>Hlava ${ar('head')} · Hruď ${ar('chest')} · Nohy ${ar('legs')}</b></div>
       <div class="row"><span>Zbraň</span><b>${weaponLine(W, sk)}</b></div>
+      ${rideLine()}
       <div class="row"><span>Šance zásahu</span><b>${pct(hit)}</b><span>Šance bloku</span><b>${bc ? `${fmt(bc * 100)} %` : '—'}</b></div>
       <div class="skills">${SKILL_KEYS.map(k => `<div><span>${skillName(k)}</span><b>${fmt(heroSkill(k))}</b></div>`).join('')}</div>`;
   }

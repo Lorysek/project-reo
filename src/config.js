@@ -153,9 +153,10 @@ const CODE = {
               // `pole` = where the elbow points, `wrist` = how far the hand follows the forearm (0) or the shield's facing (1),
               // `breathe` = the shoulder's breathing swing (rad); chosen so the right arm and the weapon keep ≥ debug.minShieldGap
               // from the shield (K in debug mode checks it)
-              // twoHandDir = a two-handed weapon's direction (resting on the ground: point or head down by the right foot); a second dagger
-              // in the left hand takes the right arm's guard mirrored
-              guard: { armR: [-.22, 0, -.32], foreR: [-1.3, 0, .12], weaponDir: [-.46, 1, .3], twoHandDir: [-.3, -1, .3],
+              // carry = a two-handed weapon rested on the right shoulder (the arm rotations and the weapon's head direction from the
+              // fist: up, back and a little out, over the shoulder); a second dagger in the left hand takes the right arm's guard mirrored
+              guard: { armR: [-.22, 0, -.32], foreR: [-1.3, 0, .12], weaponDir: [-.46, 1, .3],
+                       carry: { armR: [-.55, 0, -.1], foreR: [-2.35, 0, .35], dir: [-.35, .6, -.72] },
                        shieldArm: { grip: [.165, -.3, .48], face: [0, .06, 1], pole: [.8, -1, -.1], wrist: .5, breathe: .008 } },
               // the round shield (hero/portraitGear.js; shield frame: y = out of the face, x = along the handgrip): board radius,
               // face profile [radius, height], board thickness, the central hole, the iron boss (base height, outer / inner radius)
@@ -214,9 +215,52 @@ const CODE = {
     recovery: { lean: .3, full: .6 },
     // two-handed weapons (hero/animator.js): both arms by IK onto the grip, the left fist gripGap m toward the pommel; the
     // chest's wind-up / chop twist × twist (a wider wind-up, a heavier chop); the grip's keys are TWO_HAND in hero/clips.js
-    twoHand: { gripGap: .1, twist: 1.6 },
+    twoHand: { gripGap: .1, twist: 1.6, carryRate: 12 },   // carryRate: how fast (1/s) the shoulder rest blends into the fight keys and back
     ik: { maxStep: .35, iterations: 24 },          // foot IK: the largest ground height difference a foot follows, CCD iterations
   },
+  /* ---------- riding animals (src/mount/; the table data/mounts.csv, the rules data/config.json `mount`) ----------
+     Gaits (mount/clips.js) at scale 1 (they scale with the animal): stride = distance per full cycle, duty = share of the cycle
+     a hoof is on the ground, order = each leg's touch-down phase (walk: a lateral 4-beat; run: a transverse gallop, right lead),
+     reachF / reachH = the stance range shifted ahead of the shoulder / hip, tilt = how far the lower leg follows the stance,
+     sink = the fetlock's give under load, liftF / liftH = knee / hock lift in the swing, foldF / foldH = the cannon folding back,
+     fetFold = the hoof folding under, scap = the shoulder blade's swing, bob / pitch = body bounce (units) and see-saw (rad),
+     nod = head nod, neck = neck lowered, tail = tail raised, flex = the back's flexing. The playback follows the speed
+     (phase += distance / (stride × scale)), so the planted hooves do not slide. moveBlend / runBlend: speeds (units/s at scale
+     1) standing → walking and walking → galloping; fade = cross-fade time constant (s); graze: every `every` s of standing
+     (± jitter) the idle animal grazes for `time` s; slopePitch = how far the body pitches with the ground (share of the slope).
+     rider (hero/animator.js): the hero's seat above the saddle (the hips bone), how far the knees point out and forward, the
+     lean back at a gallop, the bounce following the animal's spine. */
+  mountAnim: {
+    walk: { stride: 1.5, duty: .62, order: { hl: 0, fl: .25, hr: .5, fr: .75 }, reachF: .03, reachH: -.02, tilt: 1, sink: .1,
+            liftF: .1, liftH: .08, foldF: .8, foldH: .45, fetFold: 1.1, scap: .36, bob: .025, pitch: .012, nod: .08, neck: .1, tail: .05 },
+    run: { stride: 3.0, duty: .34, order: { hl: 0, hr: .11, fl: .32, fr: .42 }, reachF: .05, reachH: 0, tilt: 1.1, sink: .18,
+           liftF: .2, liftH: .14, foldF: 1.5, foldH: .9, fetFold: 1.4, scap: .42, bob: .06, pitch: .06, nod: .14, neck: .28, tail: .35, flex: .05 },
+    moveBlend: [.08, .5], runBlend: [2.2, 4.2], fade: .12, graze: { every: 14, jitter: 6, time: 6 }, slopePitch: .8,
+    rider: { seat: .09, knee: [.55, .55], lean: .12, bounce: 1 },
+  },
+  // looks of the riding animals by the `model` column of data/mounts.csv: coat, light belly / muzzle, darker lower legs
+  // (points), mane and tail, hooves, ear length, the mane's style (flowing | upright), the tail (long | tuft), the build
+  // (girth = barrel width, neck = neck thickness, head = head size) and the tack (pad | saddle | war) with its colours
+  mountLooks: {
+    donkey: { coat: '#8C8274', belly: '#D9D0C1', muzzle: '#D9D0C1', mane: '#4A4038', stripe: '#5A5046', earTip: '#3A322C', hoof: '#3A322C', eye: '#1E1814',
+              ears: .3, maneStyle: 'upright', tail: 'tuft', girth: 1, neck: .92, head: 1.12,
+              tack: 'pad', pad: '#7A6A4A', padTop: '#A8443A', strap: '#B59A6A', metal: '#8E959C' },
+    gelding: { coat: '#8A5634', points: '#3A2A20', muzzle: '#6E4630', mane: '#2E2119', hoof: '#2E2824', eye: '#1E1814', forelock: true,
+               ears: .16, maneStyle: 'flowing', tail: 'long', girth: 1, neck: 1, head: 1,
+               tack: 'saddle', pad: '#5E6A48', saddle: '#6A4426', strap: '#4A3020', metal: '#8E959C' },
+    warhorse: { coat: '#3A2820', points: '#1C1612', muzzle: '#4A3428', mane: '#16120F', hoof: '#26221F', eye: '#120E0C', forelock: true, feather: '#1C1612',
+                ears: .16, maneStyle: 'flowing', tail: 'long', girth: 1.1, neck: 1.14, head: 1.05,
+                tack: 'war', saddle: '#4E3020', strap: '#3A2618', metal: '#C9B27A', cloth: '#8A3A2E', clothDark: '#6A2A22', trim: '#C9A24A', trimDark: '#2E2620' },
+  },
+  // the hitching post in Radim (world/hitching.js): polar position in the village (deg, units), the rail's length and
+  // height, the posts, the slots for the tied animals (along the rail, units from its centre; how far out from it they
+  // stand), the hay pile and the water trough beside it, the rope's sag; colours: CONFIG.colors (wood, woodLight, straw)
+  hitching: { a: 2, r: 19, facing: 0, length: 5.2, height: 1.05, posts: 3, slots: [-1.7, 0, 1.7], stand: 1.3,
+              hay: [-3.5, -.1], trough: [3.3, .15], ropeSag: .35, rope: '#B59A6A', hayColor: '#D9BE6A', hayDark: '#B89A4E', water: '#6FC7C0' },
+  // riding (entities/Mount.js, mount/riding.js): the rider's body radius on a mount (× its scale; enemies keep off it), how long
+  // mounting and dismounting take (s), how far beside the animal the rider lands, the hop of the mount-up arc, the prompt's height
+  // above the ground (× scale), how hard an animal pushes a hero on foot out of its body, and a riderless walk's turn speed
+  riding: { radius: .75, mountTime: .55, dismountTime: .45, side: 1.05, hop: .35, promptHeight: 2.1, push: 6, turnSpeed: 5 },
   // enemy looks (colour keys from `colors`), named by the `look` column of data/enemies.csv; every other enemy value
   // (health, gear, skills, speeds, ranges, respawn, loot) lives in data/enemies.csv and data/config.json `enemy`
   enemyLooks: {
@@ -291,6 +335,8 @@ const CODE = {
    - CONFIG.lootTables { id: [{ id, chance, min, max }] } (data/loot.csv)
    - CONFIG.merchants { shop: { stock: [{ id, price, stock }] } } (data/merchants.csv; empty price = the item's price, empty stock
      = unlimited)
+   - CONFIG.mounts [{ id, name, speedMult, damageReduction, model, scale, clearance }] (data/mounts.csv, in file order: the
+     riding animals, tied at the hitching post in that order)
    - CONFIG.spawners, CONFIG.settlements, CONFIG.npcs as in their JSON files. Items: src/items/items.js, quests and dialogues:
      src/quests/. */
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
@@ -323,6 +369,7 @@ const basePrice = id => ['weapons', 'armor', 'foods', 'items'].map(k => T[k].fin
 CONFIG.merchants = {};
 for (const r of T.merchants) (CONFIG.merchants[r.merchantId] ||= { stock: [] }).stock.push({ id: r.itemId, price: r.price ?? basePrice(r.itemId), stock: r.stock });
 CONFIG.spawners = DATA.json.spawners; CONFIG.settlements = DATA.json.settlements; CONFIG.npcs = DATA.json.npcs;
+CONFIG.mounts = T.mounts.map(r => ({ id: r.id, name: r.name, speedMult: r.speedMult, damageReduction: r.damageReduction, model: r.model, scale: r.scale, clearance: r.clearance }));
 
 // The enemy definition of a spawn point member: the member-th row of its kind (repeating); an unknown kind (an old save,
 // a renamed kind) falls back to the first kind; a row id works too.

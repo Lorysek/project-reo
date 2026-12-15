@@ -345,7 +345,8 @@ const GEAR = {
     blade.push({ y: -1.0, rx: .003, rz: .017 }, { y: -1.035, rx: .002, rz: .008 }, { y: -1.05, rx: .0008, rz: .002 });
     mesh(g, ringBody(blade, { seg: 20, capEnd: true, disp: (a, y) => -.0019 * bump(Math.abs(adiff(Math.abs(a), Math.PI / 2)), 0, .3) * (y > -.82 ? 1 : 0) }), M.metal);
   },
-  greataxe(R, [g]) { axeHead(R, g, 1.36, .4, [[.02, .36], [.08, .37], [.17, .42], [.235, .47], [.25, .36], [.248, .2], [.235, .1], [.17, .15], [.08, .22], [.02, .235]], .34); },
+  // obouruční sekera: double-bitted, two symmetrical wide blades on both sides of the head (the profile mirrored to the back)
+  greataxe(R, [g]) { axeHead(R, g, 1.36, .4, [[.02, .36], [.07, .365], [.14, .4], [.2, .44], [.215, .37], [.212, .22], [.2, .12], [.14, .16], [.07, .225], [.02, .235]], .34, gripLow, true); },
   warhammer(R, [g]) {   // válečné kladivo: a long haft, a square-faced head with a back spike and a top spike, iron langets down the haft
     const { M, mesh } = R, t = haft(R, g, 1.28, .38, .34);
     mesh(t, new THREE.BoxGeometry(.05, .06, .11), M.metal, [0, .33, .045]);
@@ -367,15 +368,25 @@ function haft(R, gr, L, top, gl = gripLow) {
   mesh(g, ringBody([{ y: top, rx: .013, rz: .017 }, { y: top - L * .4, rx: .0135, rz: .017 }, { y: y1 + .04, rx: .014, rz: .018 }, { y: y1, rx: .015, rz: .019 }], { seg: 16, capStart: true, capEnd: true }), M.wood);
   return g;
 }
-function axeHead(R, gr, L, top, profile, gl = gripLow) {
+function axeHead(R, gr, L, top, profile, gl = gripLow, double = false) {   // double: a second blade mirrored to the back (−z → +z)
   const { M, mesh } = R, g = haft(R, gr, L, top, gl);
   const hi = Math.max(...profile.map(p => p[1])), lo = profile[profile.length - 1][1];
-  mesh(g, ringBody([{ y: Math.min(top + .006, hi), rx: .018, rz: .025, cz: -.003 }, { y: lo - .012, rx: .018, rz: .025, cz: -.003 }], { seg: 20, capStart: true, capEnd: true }), M.iron);
+  mesh(g, ringBody([{ y: Math.min(top + .006, hi), rx: .018, rz: .025, cz: double ? 0 : -.003 }, { y: lo - .012, rx: .018, rz: .025, cz: double ? 0 : -.003 }], { seg: 20, capStart: true, capEnd: true }), M.iron);
   const sh = new THREE.Shape(); sh.moveTo(profile[0][0], profile[0][1]);
   for (let i = 1; i < profile.length; i++) sh.lineTo(profile[i][0], profile[i][1]);
-  const geo = new THREE.ExtrudeGeometry(sh, { depth: .006, bevelEnabled: true, bevelThickness: .003, bevelSize: .0035, bevelSegments: 3, curveSegments: 8 });
-  geo.rotateY(Math.PI / 2); geo.translate(-.003, 0, 0);
-  mesh(g, geo, M.metal);
+  for (const s of double ? [1, -1] : [1]) {
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: .006, bevelEnabled: true, bevelThickness: .003, bevelSize: .0035, bevelSegments: 3, curveSegments: 8 });
+    geo.rotateY(Math.PI / 2); geo.translate(-.003, 0, 0);
+    if (s < 0) {   // mirrored: flip the winding back (swap the 2nd and 3rd vertex of every triangle)
+      geo.scale(1, 1, -1);
+      const ix = geo.index;
+      if (ix) for (let i = 0; i < ix.count; i += 3) { const t = ix.getX(i + 1); ix.setX(i + 1, ix.getX(i + 2)); ix.setX(i + 2, t); }
+      else for (const a of Object.values(geo.attributes)) for (let i = 0; i < a.count; i += 3) for (let k = 0; k < a.itemSize; k++) {
+        const t = a.array[(i + 1) * a.itemSize + k]; a.array[(i + 1) * a.itemSize + k] = a.array[(i + 2) * a.itemSize + k]; a.array[(i + 2) * a.itemSize + k] = t; }
+      geo.computeVertexNormals();
+    }
+    mesh(g, geo, M.metal);
+  }
 }
 
 /* the round shield family: held by a central handgrip, as early medieval round shields were. A dished plank board with a

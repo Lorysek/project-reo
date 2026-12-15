@@ -460,7 +460,9 @@ export function createPortraitModel(textures) {
     R.shieldMount = ik.mount;
     R.arm = {
       R: { relaxed: act('portrait:armR:relaxed', ['armR', 'foreR', 'handR'], t => { const b = br(t); return { armR: [.05 + b * .01, 0, -.07 - b * .006], foreR: [-.14, 0, 0], handR: [0, .2, 0] }; }),
-           guard: act('portrait:armR:guard', ['armR', 'foreR', 'handR'], t => { const g = CONFIG.portrait.guard; return { armR: [g.armR[0] + br(t) * .008, g.armR[1], g.armR[2]], foreR: g.foreR }; }), w: 0 },
+           guard: act('portrait:armR:guard', ['armR', 'foreR', 'handR'], t => { const g = CONFIG.portrait.guard; return { armR: [g.armR[0] + br(t) * .008, g.armR[1], g.armR[2]], foreR: g.foreR }; }),
+           // a two-handed weapon rests on the right shoulder, the fist in front of it
+           carry: act('portrait:armR:carry', ['armR', 'foreR', 'handR'], t => { const c = CONFIG.portrait.guard.carry; return { armR: [c.armR[0] + br(t) * .008, c.armR[1], c.armR[2]], foreR: c.foreR }; }), w: 0, wc: 0 },
       L: { relaxed: act('portrait:armL:relaxed', ['armL', 'foreL', 'handL'], t => { const b = br(t); return { armL: [.03 + b * .01, 0, .1 + b * .006], foreL: [-.16, 0, 0], handL: [0, -.2, 0] }; }),
            guard: act('portrait:armL:guard', ['armL', 'foreL', 'handL'], t => ({ armL: ik.armL.clone().multiply(_qb.setFromAxisAngle(_x, br(t) * SA.breathe)), foreL: ik.foreL, handL: ik.handL })),
            // a second dagger: the weapon arm's guard mirrored (Euler x kept, y and z negated)
@@ -470,15 +472,17 @@ export function createPortraitModel(textures) {
   // advance the mixer; the arm poses cross-fade toward what is worn (snap: jump there at once)
   function pose(R, dt, snap) {
     const offW = getItem(worn.shield)?.type === 'weapon', ease = (w, want) => snap ? want : w + (want - w) * (1 - Math.exp(-dt / .08));
-    for (const [s, want, wantD] of [['R', worn.weapon ? 1 : 0, 0], ['L', worn.shield && !offW ? 1 : 0, offW ? 1 : 0]]) {
-      const A = R.arm[s]; A.w = ease(A.w, want); A.wd = ease(A.wd || 0, wantD);
-      A.guard.setEffectiveWeight(A.w); A.dagger?.setEffectiveWeight(A.wd); A.relaxed.setEffectiveWeight(Math.max(0, 1 - A.w - A.wd));
+    const two = isTwoHanded(worn.weapon);
+    for (const [s, want, wantD, wantC] of [['R', worn.weapon && !two ? 1 : 0, 0, two ? 1 : 0], ['L', worn.shield && !offW ? 1 : 0, offW ? 1 : 0, 0]]) {
+      const A = R.arm[s]; A.w = ease(A.w, want); A.wd = ease(A.wd || 0, wantD); A.wc = ease(A.wc || 0, wantC);
+      A.guard.setEffectiveWeight(A.w); A.dagger?.setEffectiveWeight(A.wd); A.carry?.setEffectiveWeight(A.wc);
+      A.relaxed.setEffectiveWeight(Math.max(0, 1 - A.w - A.wd - A.wc));
     }
     R.mixer.update(dt);
     // the grips, oriented in the chest frame: a weapon upright, a little forward and outward (the left one mirrored); a
-    // two-handed weapon rests point (or head) down on the ground
+    // two-handed weapon rests over the right shoulder, its head behind it
     const G = CONFIG.portrait.guard;
-    for (const [i, on, dir] of [[0, worn.weapon, isTwoHanded(worn.weapon) ? G.twoHandDir : G.weaponDir], [1, offW, G.weaponDir]]) {
+    for (const [i, on, dir] of [[0, worn.weapon, two ? G.carry.dir : G.weaponDir], [1, offW, G.weaponDir]]) {
       const arm = R.arms[i]; if (!on || !arm.grip) continue;
       const d = _v1.set(...dir).normalize(); if (i) d.x = -d.x;
       const y = _v2.copy(d).negate(), z = _v3.set(0, 0, -1).addScaledVector(y, y.z).normalize();

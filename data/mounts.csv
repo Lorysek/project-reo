@@ -1,0 +1,4 @@
+﻿id;name;speedMult;damageReduction;model;scale;clearance;note
+donkey;Osel;1,2;0;donkey;0,85;1,2;smírný, pomalý, projde i užším místem
+gelding;Valach;1,4;0;gelding;1;1,4;jezdecký kůň
+warhorse;Válečný oř;1,5;0,1;warhorse;1,12;1,5;nejrychlejší, chrání jezdce

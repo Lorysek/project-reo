@@ -78,7 +78,7 @@ export function createRig(sex) {
    (vertex in frame space, the primitive's centroid in frame space) → [[bone name, weight], …] (weights sum to 1). Each vertex
    keeps its part's colour (`color`) and specular strength (`shine`, material.userData.shine: polished metal, hero/model.js). */
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _v = new THREE.Vector3(), _c = new THREE.Vector3();
-function bakeMesh(mesh, frame) {
+function bakeMesh(mesh, frame, index) {
   const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
   for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
   _inv.copy(frame.matrixWorld).invert(); g.applyMatrix4(_m.multiplyMatrices(_inv, mesh.matrixWorld));   // into frame space
@@ -89,7 +89,7 @@ function bakeMesh(mesh, frame) {
   const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), col = new Float32Array(n * 3), c = mesh.material.color, skin = frame.userData.skin;
   for (let i = 0; i < n; i++) {
     const w = skin(_v.fromBufferAttribute(p, i), _c);
-    for (let k = 0; k < Math.min(4, w.length); k++) { si[i * 4 + k] = BONE[w[k][0]]; sw[i * 4 + k] = w[k][1]; }
+    for (let k = 0; k < Math.min(4, w.length); k++) { si[i * 4 + k] = index[w[k][0]]; sw[i * 4 + k] = w[k][1]; }
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
   }
   g.applyMatrix4(frame.matrixWorld);   // frame space → model (bind) space
@@ -98,14 +98,15 @@ function bakeMesh(mesh, frame) {
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
   return g;
 }
-export function bakeFrames(root, frames) {
+// index: bone name → skeleton index (the character's BONE by default; the mounts pass their own, src/mount/rig.js)
+export function bakeFrames(root, frames, index = BONE, sphere = new THREE.Sphere(new THREE.Vector3(0, .9, 0), 2.2)) {
   root.updateMatrixWorld(true);
   const geos = [], ranges = {}; let n = 0;   // ranges: frame.userData.tag → [first vertex, count] (debug checks)
-  for (const f of frames) { const start = n; f.traverse(o => { if (o.isMesh) { const g = bakeMesh(o, f); geos.push(g); n += g.attributes.position.count; } });
+  for (const f of frames) { const start = n; f.traverse(o => { if (o.isMesh) { const g = bakeMesh(o, f, index); geos.push(g); n += g.attributes.position.count; } });
     const tag = f.userData.tag; if (tag) ranges[tag] = ranges[tag] ? [ranges[tag][0], n - ranges[tag][0]] : [start, n - start]; }
   const merged = mergeGeometries(geos); geos.forEach(g => g.dispose());
   merged.userData.ranges = ranges;
-  merged.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .9, 0), 2.2);
+  merged.boundingSphere = sphere;
   return merged;
 }
 

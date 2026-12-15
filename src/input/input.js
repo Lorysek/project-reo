@@ -44,7 +44,8 @@ export function setupInput({ renderer, camera, entities }, pickTargets, opts = {
     return (hit && entityOfObject(hit.object)) || nearestOnScreen(list, x, y, 1.1, CONFIG.npc.pickPx).e;
   }
   function walkTo(p, showMarker) {
-    const h = hero(), path = findPath(h.x, h.z, p.x, p.z); if (!path || !path.length) return false;
+    const h = hero(); if (h.mounting) return false;   // no walking while climbing on or off an animal
+    const path = findPath(h.x, h.z, p.x, p.z, h.riding?.def.clearance || 0); if (!path || !path.length) return false;   // mounted: only where the animal fits
     h.path = path;
     if (showMarker) { const end = path[path.length - 1]; marker.position.set(end.x, groundY(end.x, end.z) + .06, end.z); marker.material.opacity = 1; marker.scale.setScalar(1); }
     return true;

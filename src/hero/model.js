@@ -38,7 +38,7 @@ const equipKey = eq => ['head', 'chest', 'legs', 'weapon', 'shield'].map(s => eq
 
 // The body's material: flat-shaded vertex colours lit like Lambert, plus a specular highlight whose strength is the vertex's
 // `shine` attribute (hero/rig.js bakeMesh), so only polished metal parts glint.
-function bodyMaterial() {
+export function bodyMaterial() {
   const m = new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, specular: 0xffffff, shininess: 38 });
   m.onBeforeCompile = sh => {
     sh.vertexShader = 'attribute float shine;\nvarying float vShine;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvShine = shine;');
