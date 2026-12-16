@@ -4,6 +4,7 @@
     "name": "Kupec Bořek",
     "role": "merchant",
     "shop": "borek",
+    "buys": "all",
     "pos": [
       0.5,
       2.7
@@ -29,6 +30,7 @@
     "name": "Zkušební kupec",
     "role": "merchant",
     "shop": "test",
+    "buys": "all",
     "flag": "testMerchant",
     "pos": [
       2.5,

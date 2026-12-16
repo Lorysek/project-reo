@@ -12,7 +12,7 @@ export const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': 
 
 // "zbraň · obouruční", "zbroj · hruď", "jídlo" …
 export function itemTypeName(it) {
-  const t = { weapon: 'zbraň', shield: 'štít', armor: 'zbroj', food: 'jídlo', misc: 'předmět' }[it.type] || 'předmět';
+  const t = { weapon: 'zbraň', shield: 'štít', armor: 'zbroj', food: 'jídlo', misc: 'předmět', trophy: 'trofej' }[it.type] || 'předmět';
   if (it.type === 'armor') return `${t} · ${SLOT_NAMES[it.slot].toLowerCase()}`;
   if (it.type === 'weapon') return it.stats.hands >= 2 ? `${t} · obouruční` : it.stats.dualWield ? `${t} · i do levé ruky` : t;
   return t;

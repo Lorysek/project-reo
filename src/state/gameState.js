@@ -47,6 +47,7 @@ export function createGameState() {
     quests: {},
     entities: {},
     spawners: {},
+    firePits: {},
     stats: { dummyHits: 0, kills: 0 },
     map: { cell: CONFIG.map.explore.cell, size: CONFIG.world.size / CONFIG.map.explore.cell, explored: '' },
   };

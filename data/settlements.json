@@ -11,6 +11,10 @@
     "respawnPoint": [
       3,
       2
+    ],
+    "firePit": [
+      -4.5,
+      1
     ]
   }
 ]

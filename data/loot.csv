@@ -21,3 +21,8 @@ bear;raw_meat;1;4;5;
 bear;hide;1;2;2;
 spider;raw_meat;1;1;2;
 spider;hide;1;1;1;
+wolf;trophy_wolf_teeth;0,6;1;2;trophy
+stag;trophy_stag_antler;1;1;1;trophy
+moose;trophy_moose_antler;1;1;1;trophy
+spider;trophy_spider_silk;0,7;1;2;trophy
+bear;trophy_bear_claws;1;1;1;trophy

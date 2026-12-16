@@ -20,7 +20,7 @@ export const BEHAVIORS = ['aggressive', 'defensive', 'pack'];
 // spawners.json habitat: where in the search square the spawn point goes (entities/spawners.js); default edge
 export const HABITATS = ['edge', 'meadow', 'forest', 'deepForest', 'upland', 'rocks'];
 export const GENDERS = ['m', 'f', 'n'];
-export const MISC_TYPES = ['misc'];
+export const MISC_TYPES = ['misc', 'trophy'];   // items.csv types (trophy: hunting trophies from dangerous animals)
 export const SETTLEMENT_TYPES = ['village', 'town'];
 export const NPC_ROLES = ['merchant', 'elder'];
 export const DIALOGUE_ACTIONS = ['acceptQuest', 'turnInQuest', 'close'];
@@ -182,7 +182,8 @@ export const CONFIG_SHAPE = {
   inventory: { cols: 'int>0', rows: 'int>0', capacity: P, slowAt: N, slowFactor: '0..1', overFactor: '0..1', refuseAt: P, lootRange: P, bagMerge: N },
   loot: { equipmentChance: '0..1', corpseTime: N, sinkTime: N },
   food: { blinkAt: N, categories: 'categories' },
-  trade: { buyMany: 'int>0' },
+  trade: { buyMany: 'int>0', sellRatio: '0..1', confirmValue: N, buyback: 'int>0' },
+  cooking: { time: P, maxStack: 'int>0', range: P, input: 'text', output: 'text' },
   death: { fadeDelay: N, fadeTime: N, holdTime: N, wakeFade: N, health: '0..1', message: 'text' },
   spawning: { minHeroDistance: N, screenMargin: N, safeDistance: N },
   npc: { talkRange: P, leaveRange: P },

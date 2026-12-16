@@ -37,7 +37,7 @@ import { CURRENCY, makeEquipment, makeItem } from '../items/items.js';
    a different seed or a broken file is rejected with a reason and the running game is left untouched.
    ===================================================================== */
 export const SAVE_FORMAT = 'bohemian-diorama-save';
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 // item ids renamed by version 9 (data/weapons.csv, armor.csv material tiers); round_shield kept its id (now "Dřevěný štít")
 export const RENAMED_ITEMS = { sax: 'bronze_sax', sword: 'bronze_sword', axe: 'bronze_axe', bearded_axe: 'bronze_bearded_axe', spangenhelm: 'iron_helm', mail_shirt: 'iron_mail' };
 const OLD_WEAPONS = { dagger: 'bronze_sax', sword: 'bronze_sword', axe: 'bronze_axe' };   // version 2 weapon ids → item ids (already the version 9 ids: makeItem knows only those)
@@ -109,6 +109,10 @@ const MIGRATIONS = {   // MIGRATIONS[v] turns a version v save into version v + 
   9: save => {   // riding animals: the hero is on foot, the animals stand at the hitching post (their spawn records)
     if (save.state?.player) save.state.player.mount = null;
     save.version = 10; return save;
+  },
+  10: save => {   // fire pits: nothing cooking yet
+    if (save.state) save.state.firePits = {};
+    save.version = 11; return save;
   },
 };
 

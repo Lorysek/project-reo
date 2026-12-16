@@ -2,7 +2,8 @@
 // combat target (another one switches it); click the ground to clear the target, or, with no target, to swing freely
 // toward the cursor (also while walking). Left click on a loot bag opens it (or walks to it first).
 // Right click on a friendly NPC talks to it (trade with a merchant: opts.onTalk, which walks there first if needed); a left
-// click on one does nothing (friendly NPCs cannot be targeted or attacked). In debug mode, Shift + right button teleports the hero.
+// click on one does nothing (friendly NPCs cannot be targeted or attacked). Right click on a fire pit opens it for cooking
+// (opts.onFire, walking there first if needed). In debug mode, Shift + right button teleports the hero.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { groundY } from '../nav/ground.js';
@@ -14,7 +15,8 @@ import { marker } from '../hero/effects.js';
 
 const PICK_PX = 30, BAG_PX = 22;   // a click this close (screen pixels) to a fighter's chest / a loot bag still picks it
 
-// ctx = { renderer, camera, entities }; opts = { canTeleport(): bool, onTeleport(x, z), isPaused(): bool, onLoot(bag), onTalk(npc), onWalk() }
+// ctx = { renderer, camera, entities }; opts = { canTeleport(): bool, onTeleport(x, z), isPaused(): bool, onLoot(bag), onTalk(npc), onWalk(),
+// firePits: [{ x, y, z, group }], onFire(pit) }
 export function setupInput({ renderer, camera, entities }, pickTargets, opts = {}) {   // installs the mouse handlers; returns the per-frame update (re-path while RMB is held)
   const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), mouse = { x: 0, y: 0, rmb: false, lastPick: 0 }, _v = new THREE.Vector3();
   const hero = () => entities.player;
@@ -42,6 +44,13 @@ export function setupInput({ renderer, camera, entities }, pickTargets, opts = {
     const list = entities.byType('npc').filter(n => n.alive && n.mesh); if (!list.length) return null; setRay(x, y);
     const hit = raycaster.intersectObjects(list.flatMap(n => n.pouch ? [n.mesh, n.pouch] : [n.mesh]), true)[0];
     return (hit && entityOfObject(hit.object)) || nearestOnScreen(list, x, y, 1.1, CONFIG.npc.pickPx).e;
+  }
+  // A fire pit under the cursor, or the nearest one within PICK_PX of its centre (half a unit up).
+  function pickFire(x, y) {
+    const list = opts.firePits || []; if (!list.length) return null; setRay(x, y);
+    const hit = raycaster.intersectObjects(list.map(p => p.group), true).find(h => h.object.isMesh);
+    if (hit) { let o = hit.object; while (o && !o.userData.firePit) o = o.parent; const p = o && list.find(q => q.group === o); if (p) return p; }
+    return nearestOnScreen(list, x, y, .5, PICK_PX).e;
   }
   function walkTo(p, showMarker) {
     const h = hero(); if (h.mounting) return false;   // no walking while climbing on or off an animal
@@ -71,6 +80,7 @@ export function setupInput({ renderer, camera, entities }, pickTargets, opts = {
     if (opts.isPaused?.()) return;
     if (e.button === 2 && e.shiftKey && opts.canTeleport?.()) { const p = pickGround(e.clientX, e.clientY); if (p) teleport(p); return; }
     if (e.button === 2 && hero().alive) { const n = pickNpc(e.clientX, e.clientY); if (n) { opts.onTalk?.(n); return; } }
+    if (e.button === 2 && hero().alive) { const f = pickFire(e.clientX, e.clientY); if (f) { opts.onFire?.(f); return; } }
     if (e.button === 2) { mouse.rmb = true; if (!hero().alive) return; opts.onWalk?.(); const p = pickGround(e.clientX, e.clientY); if (p) walkTo(p, true); mouse.lastPick = performance.now(); }
     if (e.button === 0) leftClick(e.clientX, e.clientY); });
   addEventListener('pointerup', e => { if (e.button === 2) mouse.rmb = false; });

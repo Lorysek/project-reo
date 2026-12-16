@@ -220,6 +220,33 @@ export const ITEM_MODELS = {
     p(g, Box(.3, .02, .16), 'hide', .08, .015, .13, 0, .25, 0);   // a loose flap on the ground
     for (const x of [-.11, .11]) p(g, Cyl(.125, .125, .03, 9), 'sackTie', x, .12, 0, 0, 0, Math.PI / 2);
     for (let i = 0; i < 6; i++) p(g, Box(.04, .015, .03), 'hideDark', -.15 + i * .06, .24, (i % 2 - .5) * .05, 0, i, 0); } },
+  // trophies from dangerous animals (items.csv type trophy)
+  wolfTeeth: { kind: 'free', build(p, g) {   // vlčí zuby: big curved fangs hanging from a leather cord (the cord hangs in a U, face-on)
+    p(g, new THREE.TorusGeometry(.26, .016, 4, 16, Math.PI), 'sackTie', 0, .3, 0, 0, 0, Math.PI);
+    for (let i = 0; i < 5; i++) { const a = Math.PI * (1.2 + i * .15), x = Math.cos(a) * .26, y = .3 + Math.sin(a) * .26, l = i === 2 ? .26 : .2;
+      p(g, Ico(.03), 'toothRoot', x, y, 0);
+      p(g, Cone(.042, l, 5), 'tooth', x + Math.cos(a) * l / 2, y + Math.sin(a) * l / 2, 0, 0, 0, a - Math.PI / 2); } } },
+  stagAntler: { kind: 'free', build(p, g) {   // jelení paroží: one shed antler, the beam curving up with forward tines, a crown
+    const pts = [[0, .03, 0], [.1, .14, -.02], [.16, .3, -.04], [.15, .46, 0], [.1, .58, .04]];
+    p(g, Ico(.06), 'antlerTrophy', 0, .04, 0, 0, 0, 0, 1, .7, 1);   // the burr
+    for (let i = 0; i < pts.length - 1; i++) { const a = new THREE.Vector3(...pts[i]), b = new THREE.Vector3(...pts[i + 1]), d = b.clone().sub(a), m = a.clone().add(b).multiplyScalar(.5);
+      const o = p(g, Cyl(.03 - i * .004, .034 - i * .004, d.length(), 6), 'antlerTrophy', m.x, m.y, m.z); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); }
+    for (const [x, y, z, rz, l] of [[.05, .09, .05, -.9, .16], [.14, .26, .04, -.7, .14], [.15, .44, .05, -.5, .12], [.1, .6, .07, -.2, .1], [.07, .58, .0, .4, .1]])
+      p(g, Cone(.018, l, 5), 'antlerTip', x, y + l / 2 * .6, z + .03, .9, 0, rz); } },
+  mooseAntler: { kind: 'free', build(p, g) {   // losí paroží: a broad flat palm on a short beam, long points along its upper rim
+    p(g, Cyl(.05, .06, .2, 6), 'antlerTrophy', -.16, .1, 0, 0, 0, .55);
+    p(g, Ico(.24, 1), 'antlerTrophy', .1, .3, 0, 0, 0, .25, 1.35, .8, .2);
+    for (let i = 0; i < 7; i++) { const a = .05 + i * .4, x = .1 + Math.cos(a) * .3, y = .3 + Math.sin(a) * .18, l = .18;
+      p(g, Cone(.04, l, 5), 'antlerTip', x + Math.cos(a) * l * .4, y + Math.sin(a) * l * .4, 0, 0, 0, a - Math.PI / 2); } } },
+  silk: { kind: 'free', build(p, g) {   // pavoučí hedvábí: a pale skein wound round a little stick, loose strands
+    p(g, Cyl(.012, .012, .34, 5), 'woodLight', 0, .08, 0, 0, 0, Math.PI / 2);
+    p(g, Ico(.13, 1), 'silk', 0, .1, 0, 0, 0, 0, 1.15, .78, .9);
+    for (let i = 0; i < 4; i++) p(g, new THREE.TorusGeometry(.1 + i * .008, .006, 3, 12), i % 2 ? 'silkShade' : 'silk', 0, .1, 0, 0, i * .7, .3 + i * .5);
+    p(g, Cyl(.004, .004, .22, 3), 'silk', .14, .03, .06, 0, .6, 1.35); } },
+  bearClaws: { kind: 'free', build(p, g) {   // medvědí drápy: three long dark claws bound to a strip of hide
+    p(g, Box(.2, .03, .1), 'hide', 0, .015, 0);
+    for (const x of [-.06, 0, .06]) { p(g, Cone(.026, .22, 5), 'claw', x, .04, .12, Math.PI / 2 + .25, 0, 0); p(g, Ico(.028), 'clawBase', x, .04, .03); }
+    p(g, Box(.22, .035, .03), 'sackTie', 0, .035, .03); } },
   bread: { kind: 'free', build(p, g) {
     p(g, Ico(.2, 1), 'bread', 0, .12, 0, 0, 0, 0, 1.35, .62, 1);
     for (const x of [-.1, 0, .1]) p(g, Box(.025, .02, .18), 'breadTop', x, .235, 0, 0, .35, 0); } },

@@ -146,6 +146,7 @@ export function readGameData(texts, failed = {}) {
     if (n.role === 'merchant' && !shops.has(n.shop) && n.shop !== testShop) J('npcs.json', `${p}.shop`, `no goods for shop "${n.shop}" in merchants.csv${testShop ? ` (nor is it the test shop "${testShop}" of config.json)` : ''}`);
     if (n.flag != null && typeof cfg[n.flag] !== 'boolean') J('npcs.json', `${p}.flag`, `"${n.flag}" is not a true / false key of config.json – the NPC always appears`);
     if (n.dialogue != null && !json.dialogues?.[n.dialogue]) J('npcs.json', `${p}.dialogue`, `unknown dialogue "${n.dialogue}"`);
+    if (n.buys != null && n.buys !== 'all' && !(Array.isArray(n.buys) && n.buys.every(t => ITEM_TYPES.includes(t)))) { J('npcs.json', `${p}.buys`, `must be "all" or a list of item types (${ITEM_TYPES.join(', ')}) – the NPC buys nothing`); delete n.buys; }
     if (!isPair(n.pos)) J('npcs.json', `${p}.pos`, 'must be [x, z]');
     if (!isPair(n.face)) J('npcs.json', `${p}.face`, 'must be [x, z]');
     return true;
@@ -216,6 +217,7 @@ export function readGameData(texts, failed = {}) {
     if (!SETTLEMENT_TYPES.includes(S.type)) bad('type', `"${S.type}" is not one of ${SETTLEMENT_TYPES.join(', ')}`);
     if (!isPair(S.center) || !isPair(S.respawnPoint)) return bad(isPair(S.center) ? 'respawnPoint' : 'center', 'must be [x, z] – skipped'), false;
     if (!(S.radius > 0)) bad('radius', 'must be a number > 0');
+    if (!isPair(S.firePit)) { bad('firePit', 'must be [x, z]: every settlement has one fire pit – put at its centre'); S.firePit = [...S.center]; }
     return true;
   });
 

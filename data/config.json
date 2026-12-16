@@ -126,8 +126,19 @@
       }
     ]
   },
+  "cooking": {
+    "_": "Fire pits (one per settlement, settlements.json firePit): right-click one to open the Ohniště window. One slot takes up to maxStack pieces of `input`; after `time` seconds of game time they become the same number of `output`. range: the window opens within this many units (the hero walks there first).",
+    "time": 15,
+    "maxStack": 5,
+    "range": 2.5,
+    "input": "raw_meat",
+    "output": "roast_meat"
+  },
   "trade": {
-    "buyMany": 5
+    "buyMany": 5,
+    "sellRatio": 0.4,
+    "confirmValue": 50,
+    "buyback": 5
   },
   "death": {
     "fadeDelay": 1,
@@ -204,6 +215,14 @@
         "sort": [
           "foodCategory",
           "hpBonus"
+        ]
+      },
+      {
+        "title": "Trofeje",
+        "type": "trophy",
+        "sort": [
+          "price",
+          "name"
         ]
       },
       {

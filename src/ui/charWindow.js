@@ -1,7 +1,9 @@
 // Character window (C / I or the on-screen button), titled with the hero's name: left the hero (the high-detail portrait,
 // ui/portraitView.js, with labelled equipment slots around it, stats below), right the pack (a cols × rows grid, one item per cell, stack counts) with the carried weight.
-// A loot panel opens beside it for a loot bag. Drag & drop between pack, slots and loot; dragging outside the windows
-// drops the item on the ground; double-click equips / unequips / takes; a tooltip shows the stats and a comparison.
+// A loot panel opens beside it for a loot bag, the "Ohniště" panel for a fire pit (items/cooking.js: one slot for raw meat, the
+// countdown with a progress bar in its header). Drag & drop between pack, slots, loot and the fire; dragging outside the windows
+// drops the item on the ground; double-click equips / unequips / takes (raw meat in the pack goes onto an open fire); a tooltip
+// shows the stats and a comparison.
 import { CONFIG } from '../config.js';
 import { gameState } from '../state/gameState.js';
 import { SLOTS, SLOT_NAMES, getItem } from '../items/items.js';
@@ -12,6 +14,7 @@ import { getWeapon } from '../combat/swing.js';
 import { clamp } from '../utils/math.js';
 import { baseMaxHealth, foodHpBonus, foodSlots, formatLeft } from '../items/food.js';
 import { esc, itemStatLines, itemTypeName } from './itemText.js';
+import { cookingEvents, cookingLeft, cookingProgress, isCooking, pitState } from '../items/cooking.js';
 
 const fmt = (v, d = 1) => v.toFixed(d);
 const pct = v => `${Math.round(v * 100)} %`;
@@ -19,11 +22,12 @@ const pct = v => `${Math.round(v * 100)} %`;
 // ctx: { player, inventory (items/inventory.js API), icons (item id → data URL), preview (portrait view), onToggle(open) }
 export function createCharWindow({ player, inventory, icons, preview, onToggle }, root = document.getElementById('windows')) {
   const I = CONFIG.inventory, N = I.cols * I.rows;
-  const charwin = root.querySelector('#charwin'), lootwin = root.querySelector('#lootwin');
+  const charwin = root.querySelector('#charwin'), lootwin = root.querySelector('#lootwin'), firewin = root.querySelector('#firewin');
+  const fireCell = firewin.querySelector('[data-kind=fire]'), fireStatus = firewin.querySelector('.cook'), fireBar = firewin.querySelector('.cookbar'), fireNote = firewin.querySelector('.spot span'), fireTake = firewin.querySelector('[data-action=takefire]');
   const grid = charwin.querySelector('.grid'), statsEl = charwin.querySelector('.stats'), slotsEl = charwin.querySelector('.paperdoll');
   const wText = charwin.querySelector('.wtext'), wBar = charwin.querySelector('.wbar i'), lootGrid = lootwin.querySelector('.lootgrid');
   const tip = document.getElementById('tooltip'), ghost = document.getElementById('dragghost'), overIcon = document.getElementById('overweight');
-  let open = false, bag = null, statsT = 0;
+  let open = false, bag = null, pit = null, statsT = 0, fireT = 0;
 
   /* ---------- building the cells ---------- */
   grid.style.gridTemplateColumns = `repeat(${I.cols}, var(--cell))`;
@@ -87,18 +91,35 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
       <div class="skills">${SKILL_KEYS.map(k => `<div><span>${skillName(k)}</span><b>${fmt(heroSkill(k))}</b></div>`).join('')}</div>`;
   }
 
+  // the fire pit panel: status in the header ("Peče se… 0:12" / "Upečeno" / empty), the progress bar, the slot
+  function renderFire() {
+    firewin.hidden = !pit;
+    if (!pit) return;
+    const K = CONFIG.cooking, s = pitState(pit.id), cooking = isCooking(pit.id), done = s.item?.id === K.output, left = Math.ceil(cookingLeft(pit.id));
+    fireStatus.textContent = cooking ? `Peče se… ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : done ? 'Upečeno' : s.item ? '' : 'Prázdné';
+    fireStatus.className = 'cook' + (cooking ? '' : done ? ' done' : ' idle');
+    fireBar.firstChild.style.width = `${cookingProgress(pit.id) * 100}%`; fireBar.classList.toggle('done', done);
+    fill(fireCell, s.item); fireCell.classList.toggle('busy', cooking);
+    fireNote.textContent = cooking ? 'Vytažením pečení přerušíš.' : done ? 'Vezmi si pečené maso.' : `Syrové maso, nejvýš ${K.maxStack} kusů. Přetáhni ho sem nebo na něj dvojklikni v batohu.`;
+    fireTake.disabled = !s.item;
+  }
+
   /* ---------- open / close ---------- */
   function setOpen(v) {
     if (open === v) return; open = v; root.hidden = !v;
-    if (!v) { bag = null; hideTip(); endDrag(); }
+    if (!v) { bag = null; pit = null; hideTip(); endDrag(); }
     else {
       title.textContent = `Postava – ${player.name}`;
-      preview.mount(previewEl); preview.setHero(player.hero, gameState.player.equipment); renderPack(); renderLoot();
+      preview.mount(previewEl); preview.setHero(player.hero, gameState.player.equipment); renderPack(); renderLoot(); renderFire();
     }
     onToggle?.(v);
   }
-  function openLoot(b) { bag = b; setOpen(true); renderLoot(); }
+  function openLoot(b) { bag = b; pit = null; setOpen(true); renderLoot(); renderFire(); }
   function closeLoot() { bag = null; renderLoot(); }
+  function openFire(p) { pit = p; bag = null; setOpen(true); renderLoot(); renderFire(); }
+  function closeFire() { pit = null; renderFire(); }
+  firewin.querySelector('.close').addEventListener('click', closeFire);
+  fireTake.addEventListener('click', () => { if (pit) inventory.takeFromFire(pit.id); });
   charwin.querySelector('.close').addEventListener('click', () => setOpen(false));
   lootwin.querySelector('.close').addEventListener('click', closeLoot);
   lootwin.querySelector('[data-action=takeall]').addEventListener('click', () => { if (bag) inventory.takeAll(bag); });
@@ -112,6 +133,7 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
     if (k === 'equip') return { kind: 'equip', slot: c.dataset.slot };
     if (k === 'loot') return bag ? { kind: 'loot', bag, i: +c.dataset.i } : null;
     if (k === 'lootfree') return bag ? { kind: 'loot', bag, i: bag.state.items.length } : null;
+    if (k === 'fire') return pit ? { kind: 'fire', pit: pit.id } : null;
     return null;
   }
 
@@ -138,7 +160,8 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
   function showTip(ref, x, y) {
     const inst = ref && inventory.get(ref), it = getItem(inst?.id); if (!it) return hideTip();
     const type = itemTypeName(it);
-    const hint = ref.kind === 'equip' ? 'Dvojklik: sundat' : ref.kind === 'loot' ? 'Dvojklik: vzít' : it.slot ? 'Dvojklik: nasadit' : it.stats.food ? 'Dvojklik: sníst' : '';
+    const hint = ref.kind === 'equip' ? 'Dvojklik: sundat' : ref.kind === 'loot' || ref.kind === 'fire' ? 'Dvojklik: vzít' : pit && it.id === CONFIG.cooking.input ? 'Dvojklik: na ohniště'
+      : it.slot ? 'Dvojklik: nasadit' : it.stats.food ? 'Dvojklik: sníst' : '';
     tip.innerHTML = `<div class="name">${esc(it.name)}<span>${type}</span></div>` +
       statLines(it, inst.n).map(l => `<div>${l}</div>`).join('') + compare(it, ref) + (hint ? `<div class="hint">${hint}</div>` : '');
     tip.hidden = false; moveTip(x, y);
@@ -167,14 +190,16 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
   addEventListener('pointerup', e => {
     if (!dragging) { press = null; return; }
     const from = dragging.ref, over = document.elementFromPoint(e.clientX, e.clientY);
-    const insideWin = over && (charwin.contains(over) || (!lootwin.hidden && lootwin.contains(over)));
+    const insideWin = over && (charwin.contains(over) || (!lootwin.hidden && lootwin.contains(over)) || (!firewin.hidden && firewin.contains(over)));
     const to = refOf(over) || (insideWin ? null : { kind: 'ground' });
     endDrag();
     if (to) inventory.move(from, to);
   });
   root.addEventListener('dblclick', e => {
     const ref = refOf(e.target); if (!ref || !inventory.get(ref)) return;
-    if (ref.kind === 'inv') inventory.useFromPack(ref.i);   // eat food, else equip
+    if (ref.kind === 'inv' && pit && inventory.get(ref).id === CONFIG.cooking.input) inventory.move(ref, { kind: 'fire', pit: pit.id });   // onto the open fire
+    else if (ref.kind === 'inv') inventory.useFromPack(ref.i);   // eat food, else equip
+    else if (ref.kind === 'fire') inventory.takeFromFire(ref.pit);
     else if (ref.kind === 'equip') inventory.unequip(ref.slot);
     else if (ref.kind === 'loot') { const i = gameState.inventory.findIndex(c => !c); inventory.move(ref, { kind: 'inv', i: i < 0 ? 0 : i }); }
     hideTip(); tip.dataset.key = '';
@@ -182,16 +207,20 @@ export function createCharWindow({ player, inventory, icons, preview, onToggle }
 
   inventory.events.on('changed', () => { renderWeight(); if (open) { renderPack(); renderLoot(); tip.dataset.key = ''; hideTip(); } });
   inventory.events.on('lootChanged', b => { if (b === bag) renderLoot(); });
+  inventory.events.on('fireChanged', id => { if (id === pit?.id) renderFire(); });
+  cookingEvents.on('cooked', ({ pit: id }) => { if (id === pit?.id) renderFire(); });
 
   // Per frame (real time): the preview and the stats while open; the loot panel closes when the bag is gone or out of reach.
   function update(dt, t) {
     if (!open) return;
     if (bag && (!bag.manager || bag.empty || Math.hypot(bag.x - player.x, bag.z - player.z) > I.lootRange + 1.5)) closeLoot();
+    if (pit && (!player.alive || Math.hypot(pit.x - player.x, pit.z - player.z) > CONFIG.cooking.range + 1.5)) closeFire();
+    if (pit && (fireT -= dt) <= 0) { fireT = .1; renderFire(); }   // the countdown
     preview.render(dt, t);
     if ((statsT -= dt) <= 0) { statsT = .25; renderStats(); }
   }
 
   renderWeight();
-  return { get isOpen() { return open; }, get lootBag() { return bag; }, toggle: () => setOpen(!open), open: () => setOpen(true), close: () => setOpen(false), openLoot, closeLoot, update };
+  return { get isOpen() { return open; }, get lootBag() { return bag; }, get firePit() { return pit; }, toggle: () => setOpen(!open), open: () => setOpen(true), close: () => setOpen(false), openLoot, closeLoot, openFire, closeFire, update };
 }
 

@@ -51,6 +51,7 @@ const CODE = {
     flowers: ['#E8433A', '#FFFFFF', '#F5CF2E', '#5C7CE8', '#B266D6'],
     gambeson: '#CDBB8C', gambesonSeam: '#A8956A', leatherArmor: '#7A5233', leatherDark: '#553823', mail: '#9DA4AC', mailDark: '#767D85',   // armour
     coin: '#E2B53E', coinEdge: '#A8781E', cabbage: '#7FA84A', cabbageLight: '#B4D37A', cabbageDark: '#5C8236', meat: '#94502A', sausage: '#8E3A22', sausageDark: '#6A2716', sausageFat: '#E8C9A8', meatCrust: '#6A3417', meatFat: '#D9A272', bone: '#EDE3CC',
+    tooth: '#F2EADA', toothRoot: '#D9CBAE', antlerTrophy: '#BFA27A', antlerTip: '#EEE5D0', silk: '#F3F1EC', silkShade: '#D6D2CA', claw: '#2E2620', clawBase: '#5A4636',   // trophies
     meatRaw: '#B8473E', meatRawDark: '#8E3029', meatRawFat: '#EED8C4', hide: '#9A7048', hideDark: '#74522F', hideInner: '#D8C2A0', pouch: '#A0703F', pouchDark: '#6E4A2C', glint: '#FFF6CF', bread: '#B9824A', breadTop: '#D9A464', sack: '#B59A6A', sackTie: '#6B4A2F', linen: '#E9E0CB', splinter: '#B08050', boots: '#3E2C1E',   // items, loot bag
     banditTunic: '#6B6048', banditPants: '#4A4038', banditHood: '#4F5A3C', banditHair: '#3E2C1E', leather: '#7A5A3A', enemySilhouette: '#E0563A',   // bandit
     animalSilhouette: '#E0B43A',   // the x-ray silhouette of the animals that only fight back (livestock, deer)
@@ -96,7 +97,7 @@ const CODE = {
       // closed palisade ring on a rampart, ditch outside it, two gate towers (world units)
       ring: { rx: 26, rz: 24, wobble: .05, crest: 1.0, ditchDepth: 1.25, gates: [30, 210], towerHalf: 1.7, passageHalf: .9, causewayHalf: 1.25,
               innerReach: -3.9, outerReach: 5.4, postSpacing: .42, puddles: 6, steps: 4, stepRun: .4 },
-      well: { a: 105, r: 5 }, fire: { a: 75, r: 5 },
+      well: { a: 105, r: 5 },   // the fire pit is in data/settlements.json (firePit)
       logStacks: [{ a: 45, r: 16.5 }, { a: 225, r: 17 }],
       garden: { a: 160, r: 16.8, w: 6, d: 4 },
       dummies: [[36, -4], [38.5, -7.5], [35.5, -11]],
@@ -262,6 +263,13 @@ const CODE = {
   // riding (entities/Mount.js, mount/riding.js): the rider's body radius on a mount (× its scale; enemies keep off it), how long
   // mounting and dismounting take (s), how far beside the animal the rider lands, the hop of the mount-up arc, the prompt's height
   // above the ground (× scale), how hard an animal pushes a hero on foot out of its body, and a riderless walk's turn speed
+  // fire pits (world/firePits.js): the debug check calls a pit occluded when more than this share of its rays to the camera is blocked
+  firePit: { occludedShare: .25 },
+  // name labels over enemies, animals and NPCs (ui/nameLabels.js): shown showTime s after coming onto the screen, then a fadeTime
+  // fade; fontSize px at 1080 rows (scaled with the window height between scaleMin and scaleMax); humanTop = the label's height
+  // above a person's feet, lift = above an animal model's top; barHeight = combat/fx.js's target bar, barGap px above it
+  nameLabels: { showTime: 5, fadeTime: .5, fontSize: 15, scaleMin: .7, scaleMax: 2, humanTop: 2.2, lift: .25, barHeight: 2.35, barGap: 7,
+                colors: { neutral: '#CFCFCF', friendly: '#6FA8FF', hostile: '#FF5A4F' } },
   riding: { radius: .75, mountTime: .55, dismountTime: .45, side: 1.05, hop: .35, promptHeight: 2.1, push: 6, turnSpeed: 5 },
   // enemy looks (colour keys from `colors`), named by the `look` column of data/enemies.csv; every other enemy value
   // (health, gear, skills, speeds, ranges, respawn, loot) lives in data/enemies.csv and data/config.json `enemy`

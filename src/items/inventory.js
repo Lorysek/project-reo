@@ -1,5 +1,6 @@
 // The hero's pack and equipment: weight and carry capacity, and every item move the UI can ask for
-// (pack ↔ equipment slot ↔ loot bag ↔ ground), eating food from the pack, and buying from a merchant (money = zlaťáky).
+// (pack ↔ equipment slot ↔ loot bag ↔ a fire pit's cooking slot ↔ ground), eating food from the pack, buying from and selling to
+// a merchant (money = zlaťáky).
 // Hands: the 'shield' slot is the left hand. A two-handed weapon (hands 2) empties it (the shield goes to the pack); a shield
 // put into it while a two-handed weapon is held sends that weapon to the pack; an off-hand weapon (dualWield) goes there only
 // beside a dualWield weapon in the right hand (a shield and an off-hand weapon are mutually exclusive: one slot). Each such
@@ -11,6 +12,7 @@ import { createEmitter } from '../utils/events.js';
 import { CURRENCY, SLOTS, canDualWield, countName, fitsSlot, foodOf, getItem, isTwoHanded, itemWeight } from './items.js';
 import { eatFood } from './food.js';
 import { addToBag } from '../entities/LootBag.js';
+import { isCooking, pitState, refuseCooking, startCooking } from './cooking.js';
 
 /* ---------- weight and carry capacity (pure, read every frame by the hero's movement) ---------- */
 export function carriedWeight() {
@@ -29,6 +31,7 @@ export function loadSpeedFactor(r = loadRatio()) {
 /* =====================================================================
    ITEM REFERENCES: where an item is
    { kind: 'inv', i } pack cell · { kind: 'equip', slot } worn · { kind: 'loot', bag, i } in a loot bag (entity) · { kind: 'ground' }
+   · { kind: 'fire', pit } the cooking slot of a fire pit (pit = its settlement id; items/cooking.js)
    ===================================================================== */
 // ctx = { entities, notify(text, kind) }; dropToGround(inst) spawns or fills a loot bag at the hero's feet
 export function createInventory({ entities, notify, dropToGround }) {
@@ -41,12 +44,14 @@ export function createInventory({ entities, notify, dropToGround }) {
     if (ref.kind === 'inv') return inv()[ref.i] || null;
     if (ref.kind === 'equip') return eq()[ref.slot] || null;
     if (ref.kind === 'loot') return ref.bag.state.items[ref.i] || null;
+    if (ref.kind === 'fire') return pitState(ref.pit).item || null;
     return null;
   }
   function set(ref, inst) {
     if (ref.kind === 'inv') inv()[ref.i] = inst || null;
     else if (ref.kind === 'equip') eq()[ref.slot] = inst || null;
     else if (ref.kind === 'loot') { if (inst) ref.bag.state.items[ref.i] = inst; else ref.bag.state.items.splice(ref.i, 1); }
+    else if (ref.kind === 'fire') { const s = pitState(ref.pit); s.item = inst || null; if (!inst) s.endsAt = null; }   // taken out: cooking stops
   }
   const fits = (inst, slot) => !inst || fitsSlot(inst.id, slot, eq());
   const slotRefusal = (inst, slot) => slot === 'shield' && getItem(inst.id)?.type === 'weapon'
@@ -82,8 +87,16 @@ export function createInventory({ entities, notify, dropToGround }) {
   // Move an item from one place to another; returns true if anything changed.
   function move(from, to) {
     const a = get(from); if (!a) return false;
-    if (from.kind === to.kind && (from.i === to.i && from.bag === to.bag) && from.slot === to.slot) return false;
-    const fromBag = from.kind === 'loot';
+    if (from.kind === to.kind && (from.i === to.i && from.bag === to.bag) && from.slot === to.slot && from.pit === to.pit) return false;
+    if (to.kind === 'fire') {   // onto the fire: only raw meat into an empty slot, up to cooking.maxStack pieces (the rest stays)
+      if (from.kind === 'fire') return false;
+      const r = refuseCooking(to.pit, a); if (r) return fail(r);
+      const n = startCooking(to.pit, a);
+      if (n >= a.n) set(from, null); else a.n -= n;
+      return done(from, to);
+    }
+    if (from.kind === 'fire' && isCooking(from.pit)) notify('Pečení přerušeno: maso je zpět syrové');
+    const fromBag = from.kind === 'loot' || from.kind === 'fire';
     if (fromBag && to.kind !== 'loot' && to.kind !== 'ground' && heavy(itemWeight(a))) return refuseHeavy();
     if (to.kind === 'ground') { set(from, null); dropToGround(a); if (from.kind === 'equip') settle(from.slot); return done(from, to); }
     if (to.kind === 'loot') {   // into a bag (from the pack or a slot)
@@ -111,7 +124,15 @@ export function createInventory({ entities, notify, dropToGround }) {
     if (!addToPack(a)) return fail('Batoh je plný');                                             // occupied: first free cell instead
     set(from, null); if (from.kind === 'equip') settle(from.slot); return done(from, to);
   }
-  function done(...refs) { for (const r of refs) if (r.kind === 'loot') events.emit('lootChanged', r.bag); changed(); return true; }
+  function done(...refs) { for (const r of refs) { if (r.kind === 'loot') events.emit('lootChanged', r.bag); if (r.kind === 'fire') events.emit('fireChanged', r.pit); } changed(); return true; }
+
+  // "Vzít vše" / double-click on the fire pit's slot: into the pack (onto a stack of the same item, else the first free cell).
+  function takeFromFire(pit) {
+    const a = pitState(pit).item; if (!a) return false;
+    const s = inv().findIndex(c => c && c.id === a.id && getItem(a.id)?.stackable), i = s >= 0 ? s : firstFree();
+    if (i < 0) return fail('Batoh je plný');
+    return move({ kind: 'fire', pit }, { kind: 'inv', i });
+  }
 
   // Double-click: equip from the pack (swap) or unequip to the pack. A dualWield weapon goes into the left hand when the right
   // hand already holds a dualWield weapon and the left hand is free (or holds another off-hand weapon); else into the right hand.
@@ -180,6 +201,22 @@ export function createInventory({ entities, notify, dropToGround }) {
     changed(); return true;
   }
 
+  // Sell n pieces from pack cell i for unitPrice zlaťáků each (the trade window checks what the merchant buys): the coins go
+  // onto the pack's coin stack (or into the freed cell). The currency itself is never sold; worn items are not in the pack.
+  // Returns the sold instance { id, n } or null.
+  function sell(i, n, unitPrice) {
+    const a = inv()[i], it = a && getItem(a.id); if (!it || n < 1) return null;
+    if (a.id === CURRENCY) { fail('Peníze se neprodávají'); return null; }
+    n = Math.min(n, a.n);
+    const pay = unitPrice * n, dw = getItem(CURRENCY).weight * pay - it.weight * n;
+    if (dw > 0 && heavy(dw)) { fail('Neuneseš víc'); return null; }
+    if (!count(CURRENCY) && n < a.n && firstFree() < 0) { fail('Batoh je plný'); return null; }
+    if (n >= a.n) inv()[i] = null; else a.n -= n;
+    addToPack({ id: CURRENCY, n: pay });
+    notify(`Prodáno: ${it.name}${n > 1 ? ' × ' + n : ''} za ${countName(CURRENCY, pay)}`);
+    changed(); return { id: a.id, n };
+  }
+
   // A gift (quest reward): into the pack whatever the weight (the overweight rules then apply); with no room, in a bag at
   // the hero's feet.
   function give(inst) {
@@ -194,5 +231,5 @@ export function createInventory({ entities, notify, dropToGround }) {
     return equipFromPack(i);
   }
 
-  return { events, get, move, equipFromPack, useFromPack, eat, count, buy, give, unequip, takeAll, quickEquip, addToPack: inst => { const ok = addToPack(inst); if (ok) changed(); return ok; }, stow };
+  return { events, get, move, takeFromFire, sell, equipFromPack, useFromPack, eat, count, buy, give, unequip, takeAll, quickEquip, addToPack: inst => { const ok = addToPack(inst); if (ok) changed(); return ok; }, stow };
 }

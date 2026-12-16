@@ -113,14 +113,17 @@ After editing a file, reload the game (or `tables.html`).
 | column | meaning |
 |---|---|
 | id, name | unique id, Czech name |
-| type | `misc` (default) |
+| type | `misc` (default) or `trophy` (a hunting trophy: only sold to merchants; the test merchant lists it under "Trofeje") |
 | weight | kg |
 | stackable | 1 = pieces share one pack cell (default 0) |
 | price | base value |
 | model | e.g. `coins` |
 | forms | Czech count forms "1 \| 2–4 \| 5+", e.g. `zlaťák\|zlaťáky\|zlaťáků` (optional) |
 
-`zlatak` is the currency: keep that id. `raw_meat` (Syrové maso, not edible yet) and `hide` (Kůže) are what animals drop (models `meat`, `hide`).
+`zlatak` is the currency: keep that id. `raw_meat` (Syrové maso, not edible: roast it at a fire pit) and `hide` (Kůže) are what animals drop (models `meat`, `hide`).
+The trophies (type `trophy`) are `trophy_wolf_teeth` (Vlčí zuby), `trophy_stag_antler` (Jelení paroží), `trophy_moose_antler`
+(Losí paroží), `trophy_spider_silk` (Pavoučí hedvábí) and `trophy_bear_claws` (Medvědí drápy), models `wolfTeeth`, `stagAntler`,
+`mooseAntler`, `silk`, `bearClaws`; the animals drop them through `loot.csv` (rows marked `trophy` in the note).
 
 ### enemies.csv: one row per enemy variant
 
@@ -202,7 +205,13 @@ entry, and decimals use a point. Keys starting with `_` are comments.
   - `enemy`: shared AI values. `animal.idleTime`: [min, max] seconds an animal stands (grazing) before it wanders on.
   - `skills`: rates and names (dagger Dýky, sword Meče, axe Sekery, mace Palcáty, blocking Blokování).
   - `inventory`: pack size, carry capacity and load factors.
-  - `loot`, `food` (categories), `trade`, `death`, `spawning`, `npc` (talk ranges). `spawning.safeDistance` (30): an
+  - `trade`: `buyMany` (pieces bought with Shift, 5), `sellRatio` (a merchant pays this share of an item's price, rounded,
+    at least 1 zlaťák, 0.4), `confirmValue` (selling an item whose price is at least this asks first, 50), `buyback` (how
+    many of the last sales to a merchant can be bought back, this session only, 5).
+  - `cooking`: the fire pits. `time` (seconds the meat roasts, 15), `maxStack` (pieces at once, 5), `range` (units
+    from the pit within which a right click opens it; farther the hero walks there first, 2.5), `input` (the item that
+    can be roasted, `raw_meat`), `output` (what it becomes, the same count, `roast_meat`).
+  - `loot`, `food` (categories), `death`, `spawning`, `npc` (talk ranges). `spawning.safeDistance` (30): an
     aggressive or pack animal's spawn point stays at least this many units (plus its wander radius) outside every
     settlement's radius.
   - `mount`: riding. `range` (units from an animal within which E mounts it, 2), `reachBonus` (added to the weapon's
@@ -213,7 +222,7 @@ entry, and decimals use a point. Keys starting with `_` are comments.
   - `testShop`: his shop. `id` (the `shop` of his entry in npcs.json), `price` (zlaťáky per item) and `sections`.
     He sells **every item of every table except the currency**, unlimited, so a new item appears there by itself.
     `sections` is the list of groups in the shop window, in order: `{ "title": "Zbroj – hlava", "type": "armor",
-    "slot": "head", "sort": ["ar"] }`. `type` is weapon / shield / armor / food / misc and `slot` head / chest /
+    "slot": "head", "sort": ["ar"] }`. `type` is weapon / shield / armor / food / misc / trophy and `slot` head / chest /
     legs / weapon / shield (both optional; the first matching section wins). A section with neither takes
     everything no other section took ("Ostatní"); if there is none, such items get an "Ostatní" section at the end.
     `sort` keys: weaponClass, damage, ar, block, foodCategory, hpBonus, price, weight, name, with `-` in front
@@ -229,9 +238,13 @@ entry, and decimals use a point. Keys starting with `_` are comments.
   `wander` (patrol radius) and optionally `habitat`: where in the search square the point goes. `edge` (default: the
   forest edge), `meadow` (open flat lowland), `forest`, `deepForest` (forest all round), `upland` (on the ridge),
   `rocks` (in the sandstone rock town).
-- **settlements.json**: villages and towns (type `village` / `town`, centre, radius, respawn point).
+- **settlements.json**: villages and towns (type `village` / `town`, centre, radius, respawn point, `firePit`). `firePit`
+  [x, z] (relative to the village centre, like `center`) is the settlement's one fire pit for cooking: put it in an open
+  central spot the camera sees whole (no house, palisade, tree or NPC in front of it; debug mode F3 warns when it is hidden).
+  Without it the game warns and puts the pit at the centre.
 - **npcs.json**: friendly NPCs (role `merchant` / `elder`, `shop`, `dialogue`, position, facing, look; `look.pouch`
-  colours a merchant's coin pouch). `"flag": "testMerchant"` shows the NPC only while that config.json key is `true`.
+  colours a merchant's coin pouch). `buys`: what a merchant buys from the hero, `"all"` or a list of item types (e.g.
+  `["food", "trophy"]`); without it the NPC buys nothing. Both merchants buy everything. `"flag": "testMerchant"` shows the NPC only while that config.json key is `true`.
 
 ## How to…
 

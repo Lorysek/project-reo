@@ -63,4 +63,11 @@ export function buildTestShop(S = CONFIG.testShop) {
 const TEST_SHOP = CONFIG.testMerchant ? buildTestShop() : null;   // built once at startup (no rand)
 
 // The shop of a merchant NPC's `shop` id, or null.
+// Selling to a merchant: the price the hero gets per piece (data/config.json trade.sellRatio of the item's price, rounded,
+// at least 1 zlaťák), and whether an NPC buys the item (npcs.json buys: "all", or a list of item types; missing = buys nothing).
+export const sellPrice = it => Math.max(1, Math.round((it?.price || 0) * CONFIG.trade.sellRatio));
+export function merchantBuys(npc, it) {
+  const b = CONFIG.npcs.find(d => d.id === npc?.key)?.buys;
+  return !!it && (b === 'all' || (Array.isArray(b) && b.includes(it.type)));
+}
 export const getShop = id => (TEST_SHOP && id === CONFIG.testShop.id ? TEST_SHOP : CONFIG.merchants[id]) || null;

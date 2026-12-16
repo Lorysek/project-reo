@@ -1,4 +1,4 @@
-// Village: houses, smoke, palisade & gate towers, props, fire, training dummies.
+// Village: houses, smoke, palisade & gate towers, props, the fire pits (world/firePits.js), training dummies.
 import * as THREE from 'three';
 import { pickR, rand, rr } from '../utils/random.js';
 import { angDiff, lerp, smooth } from '../utils/math.js';
@@ -11,6 +11,7 @@ import { GARDEN, GATES, HOUSES, RING, ringInfo, ringRadius } from './layout.js';
 import { heightAt } from './heightmap.js';
 import { GN, cellCenter, forCircle, markBlocked, markOccupied, markRect, occupied } from '../nav/grid.js';
 import { buildCourt } from './court.js';
+import { buildFirePits } from './firePits.js';
 
 /* =====================================================================
    VILLAGE — houses on levelled pads, palisade, well, fire, garden, dummies
@@ -131,7 +132,6 @@ export function buildFortification(scene) {
   forCircle(VX, VZ, Math.max(RING.rx, RING.rz) * 1.15 + 6, k => { const s = ringInfo(cellCenter(k % GN), cellCenter(Math.floor(k / GN))).s; if (s > -3.4 && s < 4.8) occupied[k] = 1; });   // no scenery on the earthworks
 }
 export function placeProp(scene, parts, x, z, ry = 0) { const m = new THREE.Mesh(merge(parts), matVC); m.position.set(x, heightAt(x, z), z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; scene.add(m); return m; }
-export let fire;
 export function buildVillageProps(scene) {
   const wp = polar(VIL.well.a, VIL.well.r);
   placeProp(scene, [paint(new THREE.CylinderGeometry(.85, .95, .8, 8, 1, true), C.rock, M4(0, .4, 0)), paint(new THREE.CylinderGeometry(.7, .7, .05, 8), '#2E6E78', M4(0, .3, 0)),
@@ -139,13 +139,7 @@ export function buildVillageProps(scene) {
     paint(new THREE.CylinderGeometry(.07, .07, 2.1, 5), C.woodLight, M4(0, 1.55, 0, 0, 0, Math.PI / 2)), paint(new THREE.BoxGeometry(2.4, .1, 1.0), C.thatch, M4(0, 2.05, .35, .6, 0, 0)),
     paint(new THREE.BoxGeometry(2.4, .1, 1.0), C.thatch, M4(0, 2.05, -.35, -.6, 0, 0)), paint(new THREE.CylinderGeometry(.16, .13, .26, 6), C.woodLight, M4(0, 1.15, 0))], wp.x, wp.z, rr(0, 3));
   markBlocked(wp.x, wp.z, 1.05); markOccupied(wp.x, wp.z, 1.6);
-  const fp = polar(VIL.fire.a, VIL.fire.r), fparts = [];
-  for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; fparts.push(paint(jitter(new THREE.DodecahedronGeometry(.2, 0), .08), C.rock, M4(Math.cos(a) * .7, .1, Math.sin(a) * .7))); }
-  for (let i = 0; i < 4; i++) fparts.push(paint(new THREE.CylinderGeometry(.07, .07, 1, 5), C.wood, M4(0, .18, 0, Math.PI / 2 - .35, i * .8, 0)));
-  const fg = placeProp(scene, fparts, fp.x, fp.z); markBlocked(fp.x, fp.z, .9); markOccupied(fp.x, fp.z, 1.5);
-  const flames = [], fm1 = new THREE.MeshBasicMaterial({ color: C.flameOuter }), fm2 = new THREE.MeshBasicMaterial({ color: C.flameInner });
-  for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(.24 - i * .04, .9 - i * .1, 5), i % 2 ? fm2 : fm1); f.position.set(rr(-.1, .1), .5, rr(-.1, .1)); f.rotation.y = rr(0, 6); fg.add(f); flames.push(f); }
-  const light = new THREE.PointLight(C.fireLight, 18, 13, 1.6); light.position.set(0, 1.1, 0); fg.add(light); fire = { flames, light };
+  buildFirePits(scene);   // one per settlement (data/settlements.json firePit), here so the rand stream keeps its order
   for (const L of VIL.logStacks) { const p = polar(L.a, L.r), parts = [];
     for (let r = 0; r < 3; r++) for (let c = 0; c < 4 - r; c++) parts.push(paint(new THREE.CylinderGeometry(.17, .17, 1.8, 6), r % 2 ? C.woodLight : C.wood, M4(0, .17 + r * .3, (c - (3 - r) / 2) * .36, Math.PI / 2, 0, 0)));
     const ry = Math.atan2(VX - p.x, VZ - p.z); placeProp(scene, parts, p.x, p.z, ry); markRect(p.x, p.z, .95, .8, ry, .1); }

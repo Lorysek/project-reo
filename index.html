@@ -24,8 +24,12 @@
   .fxnum.pen { color: #CFE3F2; }                      /* armour pierced */
   .fxnum.hurt.pen, .fxnum.hurt.thru { color: #FF6A50; }
   .fxnum.pen::before { content: '◆ '; font-size: 12px; vertical-align: 2px; }
-  .fxbar { position: absolute; left: 0; top: 0; display: none; width: 46px; height: 6px; border-radius: 3px; background: rgba(30, 20, 14, .65); box-shadow: 0 0 0 1px rgba(255, 244, 200, .5); }
-  .fxbar i { display: block; height: 100%; width: 100%; border-radius: 3px; background: #E8533A; }
+  .fxbar { position: absolute; left: 0; top: 0; display: none; width: 46px; height: 3.6px; border-radius: 2px; background: rgba(30, 20, 14, .65); box-shadow: 0 0 0 1px rgba(255, 244, 200, .5); }
+  .fxbar i { display: block; height: 100%; width: 100%; border-radius: 2px; background: #E8533A; }
+  #names { position: fixed; inset: 0; pointer-events: none; overflow: hidden; --ui: 1; }
+  #names[hidden] { display: none; }
+  #names .nl { position: absolute; left: 0; top: 0; display: none; font-weight: 700; font-size: calc(var(--fs, 15px) * var(--ui)); line-height: 1.15; white-space: nowrap; will-change: transform, opacity;
+               text-shadow: -1px -1px 0 #1A140E, 1px -1px 0 #1A140E, -1px 1px 0 #1A140E, 1px 1px 0 #1A140E, 0 0 4px rgba(0, 0, 0, .85); }
   /* short messages (Game saved / Game loaded) */
   #toast { position: fixed; left: 50%; bottom: 32px; transform: translate(-50%, 12px); padding: 8px 18px; border-radius: 999px; background: rgba(46, 58, 36, .86); color: #F4EEDC;
            font-size: 14px; font-weight: 600; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; user-select: none; white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
@@ -139,6 +143,20 @@
   #tradewin .wares.grouped { max-height: min(56vh, 520px); overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; margin-right: -10px; padding-right: 2px; row-gap: 8px; }
   #tradewin .wsec { grid-column: 1 / -1; margin-top: 4px; padding-bottom: 2px; border-bottom: 1px solid #D4C4A0; font-size: 11px; font-weight: 700; color: #7A6A58; text-transform: uppercase; letter-spacing: .04em; }
   #tradewin .wsec:first-child { margin-top: 0; }
+  #tradewin { position: relative; }
+  #tradewin .buyback { margin-top: 12px; padding-top: 8px; border-top: 1px solid #D4C4A0; }
+  #tradewin .buyback .sub { margin-bottom: 6px; }
+  #tradewin .bbrow { display: grid; grid-template-columns: repeat(5, 46px); gap: 4px; }
+  #tradewin .bbrow .ware .cell { width: 42px; height: 42px; }
+  #tradewin .bbrow .price { font-size: 10.5px; }
+  #tradewin .confirm { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(40, 30, 20, .28); border-radius: 12px; }
+  #tradewin .confirm[hidden] { display: none; }
+  #tradewin .confirm .box { max-width: 300px; padding: 14px 16px 12px; background: #FAF6EC; border: 1px solid #C9B58C; border-radius: 10px; box-shadow: 0 8px 26px rgba(40, 50, 30, .35); }
+  #tradewin .confirm p { margin: 0 0 12px; font-size: 13px; line-height: 1.45; }
+  #tradewin .confirm .btns { display: flex; gap: 8px; justify-content: flex-end; }
+  #tradewin .confirm button { font: inherit; font-weight: 600; padding: 5px 14px; border: 1px solid #C9B58C; border-radius: 8px; background: #F7F1E2; color: #2e3a24; cursor: pointer; }
+  #tradewin .confirm button[data-act=ok] { background: #6B4A2F; border-color: #6B4A2F; color: #FFF6E2; }
+  #tradewin .confirm button:hover { filter: brightness(1.06); }
   #tradewin .hint { margin-top: 12px; font-size: 11px; color: #8A7A62; line-height: 1.45; }
   #tradewin .purse { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; font-weight: 700; font-size: 13px; color: #6B4A2F; font-variant-numeric: tabular-nums; }
   #tradewin .purse img { width: 24px; height: 24px; }
@@ -227,6 +245,18 @@
   #lootwin .lootgrid { display: grid; grid-template-columns: repeat(4, var(--cell)); gap: 2px; padding: 10px 12px 8px; }
   #lootwin .take { display: block; margin: 0 12px 12px; width: calc(100% - 24px); font: inherit; font-weight: 600; padding: 6px; border: 1px solid #C9B58C; border-radius: 8px; background: #F7F1E2; color: #2e3a24; cursor: pointer; }
   #lootwin .take:hover { background: #EFE3C4; border-color: #8A6440; }
+  #firewin { width: 196px; }
+  #firewin .winhead h3 { display: flex; flex-direction: column; gap: 1px; }
+  #firewin .cook { font-size: 11.5px; font-weight: 700; color: #A8562E; font-variant-numeric: tabular-nums; }
+  #firewin .cook.done { color: #5E8A2E; } #firewin .cook.idle { color: #8A7A62; font-weight: 600; }
+  #firewin .cookbar { height: 6px; margin: 8px 12px 0; border-radius: 3px; background: #E2D6BA; overflow: hidden; }
+  #firewin .cookbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #D9733A, #E8A84A); }
+  #firewin .cookbar.done i { background: #8A5A2E; }
+  #firewin .spot { display: flex; align-items: center; gap: 10px; padding: 10px 12px 6px; }
+  #firewin .spot .cell { --cell: 50px; width: 50px; height: 50px; }
+  #firewin .spot span { font-size: 11px; color: #7A6A58; line-height: 1.4; }
+  #firewin .take { display: block; margin: 4px 12px 12px; width: calc(100% - 24px); font: inherit; font-weight: 600; padding: 6px; border: 1px solid #C9B58C; border-radius: 8px; background: #F7F1E2; color: #2e3a24; cursor: pointer; }
+  #firewin .take:hover { background: #EFE3C4; border-color: #8A6440; } #firewin .take:disabled { opacity: .5; cursor: default; }
   #tooltip { position: fixed; left: 0; top: 0; max-width: 280px; padding: 7px 10px; border-radius: 8px; background: rgba(36, 30, 22, .94); color: #F4EEDC; font-size: 12px; line-height: 1.45;
              pointer-events: none; z-index: 10; box-shadow: 0 6px 18px rgba(0, 0, 0, .3); }
   #tooltip[hidden] { display: none; }
@@ -278,6 +308,7 @@
   <div id="perf"></div>
 </div>
 <div id="fx"></div>
+<div id="names"></div>
 <div id="placename" aria-live="polite"></div>
 <div id="mountprompt" hidden><b>E</b> – nasednout</div>
 <div id="deathfade" hidden><span></span></div>
@@ -304,10 +335,12 @@
     <div class="winhead"><h3>Obchod</h3><button class="close" title="Zavřít (Esc)">×</button></div>
     <div class="cols">
       <div class="shop"><div class="sub">Zboží</div><div class="wares"></div>
-        <div class="hint">Dvojklik nebo přetažení do batohu: koupit 1 ks<br>Shift + dvojklik: koupit 5 ks</div></div>
+        <div class="buyback" hidden><div class="sub">Zpětný odkup</div><div class="bbrow"></div></div>
+        <div class="hint">Dvojklik, pravé tlačítko nebo přetažení do batohu: koupit 1 ks · Shift: 5 ks<br>Pravé tlačítko na věci v batohu: prodat 1 ks · Shift + pravé: celou hromádku</div></div>
       <div class="mine"><div class="sub">Batoh</div><div class="purse"><img alt=""><span></span></div>
         <div class="weight"><span class="wtext"></span><div class="wbar"><i></i></div></div><div class="grid"></div></div>
     </div>
+    <div class="confirm" hidden><div class="box"><p></p><div class="btns"><button data-act="ok">Prodat</button><button data-act="no">Zrušit</button></div></div></div>
   </div>
 </div>
 <div id="dialog" hidden>
@@ -329,6 +362,12 @@
     <div class="winhead"><h3>Kořist</h3><button class="close" title="Zavřít">×</button></div>
     <div class="lootgrid"></div>
     <button class="take" data-action="takeall">Vzít vše</button>
+  </div>
+  <div id="firewin" class="win" hidden>
+    <div class="winhead"><h3>Ohniště<span class="cook idle"></span></h3><button class="close" title="Zavřít">×</button></div>
+    <div class="cookbar"><i></i></div>
+    <div class="spot"><div class="cell" data-kind="fire"></div><span></span></div>
+    <button class="take" data-action="takefire">Vzít vše</button>
   </div>
   <div id="charwin" class="win" role="dialog" aria-label="Postava a batoh">
     <div class="winhead"><h3>Postava</h3><button class="close" title="Zavřít (C / I / Esc)">×</button></div>
