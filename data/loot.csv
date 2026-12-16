@@ -26,3 +26,6 @@ stag;trophy_stag_antler;1;1;1;trophy
 moose;trophy_moose_antler;1;1;1;trophy
 spider;trophy_spider_silk;0,7;1;2;trophy
 bear;trophy_bear_claws;1;1;1;trophy
+centipede;raw_meat;1;1;2;
+centipede;hide;1;1;1;
+centipede;trophy_carapace_plate;0,7;1;2;trophy

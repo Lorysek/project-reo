@@ -1,33 +1,31 @@
-// Name labels over enemies, animals and friendly NPCs (#names in index.html). When one comes onto the screen (from outside it,
-// or already on it when the game starts or a save loads) its name shows above it for CONFIG.nameLabels.showTime s, then fades
-// out over fadeTime s; it shows again only after the entity has left the screen and come back. The current combat target
-// keeps its name, just above its health bar (combat/fx.js draws the bar at barHeight).
+// Name labels over enemies, animals and friendly NPCs (#names in index.html). Friendly NPCs show their name whenever they are
+// on the screen. A neutral or hostile one that comes onto the screen (from outside it, or already on it when the game starts
+// or a save loads) shows its name for CONFIG.nameLabels.showTime s, then it fades out over fadeTime s; it shows again only
+// after the entity has left the screen and come back. The current combat target keeps its name. Every label sits at the
+// same place: barGap px above the point where the health bar is drawn (ui/labelAnchor.js: the head bone + a per-type lift).
 // Names: enemies.csv `name` (enemy.def.name), NPCs their npcs.json `name`. Colour by disposition: neutral (defensive
 // animals), friendly (NPCs), hostile (aggressive and pack enemies). Bold, CONFIG.nameLabels.fontSize px at 1080 rows, scaled
 // with the window height, with a dark outline. Labels close together are nudged up so they never overlap.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 
-const _p = new THREE.Vector3(), _box = new THREE.Box3();
+import { anchorHeight } from './labelAnchor.js';
+
+const _p = new THREE.Vector3();
 export const dispositionOf = e => e.type === 'npc' ? 'friendly' : e.def?.behavior === 'defensive' ? 'neutral' : 'hostile';
 
 // ctx = { camera, entities }; isPaused(): no countdown and no labels while a menu or the creation dialog is up
 export function createNameLabels({ camera, entities }, { isPaused } = {}, layer = document.getElementById('names')) {
-  const L = CONFIG.nameLabels, labels = new Map();   // entity → { el, on, t, w, h, top }
+  const L = CONFIG.nameLabels, labels = new Map();   // entity → { el, on, t, w, h, always }
   let scale = 1;
   const onResize = () => { scale = Math.min(L.scaleMax, Math.max(L.scaleMin, innerHeight / 1080)); layer.style.setProperty('--ui', scale.toFixed(3)); layer.style.setProperty('--fs', L.fontSize + 'px'); };
   addEventListener('resize', onResize); onResize();
 
-  // the height of the label's anchor above the entity's feet: its model's top (measured once; skinned models in the bind pose)
-  function topOf(e) {
-    if (e.type !== 'enemy' || !e.def?.animal) return L.humanTop;
-    _box.setFromObject(e.mesh); return Number.isFinite(_box.max.y) ? Math.max(.4, _box.max.y - e.y) + L.lift : L.humanTop;
-  }
   function labelOf(e) {
     let l = labels.get(e);
     if (!l) {
-      const el = document.createElement('div'); el.className = 'nl'; el.style.color = L.colors[dispositionOf(e)]; el.textContent = e.type === 'npc' ? e.name : e.def?.name ?? e.id;
-      layer.appendChild(el); l = { el, on: false, t: 0, w: 0, h: 0, top: topOf(e) }; labels.set(e, l);
+      const d = dispositionOf(e), el = document.createElement('div'); el.className = 'nl'; el.style.color = L.colors[d]; el.textContent = e.type === 'npc' ? e.name : e.def?.name ?? e.id;
+      layer.appendChild(el); l = { el, on: false, t: 0, w: 0, h: 0, always: d === 'friendly' }; labels.set(e, l);
     }
     return l;
   }
@@ -41,14 +39,13 @@ export function createNameLabels({ camera, entities }, { isPaused } = {}, layer 
     for (const e of [...entities.byType('enemy'), ...entities.byType('npc')]) {
       if (!e.alive || !e.mesh?.visible) continue;
       const l = labelOf(e); seen.add(e);
-      const [sx, sy, front] = project(e.x, e.y + l.top, e.z);
+      const [sx, sy, front] = project(e.x, e.y + anchorHeight(e), e.z);
       const on = front && sx >= 0 && sx <= innerWidth && sy >= 0 && sy <= innerHeight;
       if (on && !l.on) l.t = L.showTime + L.fadeTime;   // came onto the screen
       l.on = on; l.t = Math.max(0, l.t - dt);
-      const isTarget = e === target, alpha = isTarget ? 1 : Math.min(1, l.t / L.fadeTime);
+      const alpha = e === target || l.always ? 1 : Math.min(1, l.t / L.fadeTime);
       if (!on || alpha <= 0) { l.el.style.display = 'none'; continue; }
-      let x = sx, y = sy;
-      if (isTarget) { const [bx, by] = project(e.x, e.y + L.barHeight, e.z); x = bx; y = by - L.barGap * scale; }
+      const x = sx, y = sy - L.barGap * scale;
       if (l.el.style.display !== 'block') { l.el.style.display = 'block'; l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; }
       shown.push({ l, x, y, alpha });
     }

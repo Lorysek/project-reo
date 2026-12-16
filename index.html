@@ -253,7 +253,7 @@
   #firewin .cookbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #D9733A, #E8A84A); }
   #firewin .cookbar.done i { background: #8A5A2E; }
   #firewin .spot { display: flex; align-items: center; gap: 10px; padding: 10px 12px 6px; }
-  #firewin .spot .cell { --cell: 50px; width: 50px; height: 50px; }
+  #firewin .spot .cell { flex: none; width: var(--cell); height: var(--cell); }   /* an inventory cell, empty or full (no shrinking in the row) */
   #firewin .spot span { font-size: 11px; color: #7A6A58; line-height: 1.4; }
   #firewin .take { display: block; margin: 4px 12px 12px; width: calc(100% - 24px); font: inherit; font-weight: 600; padding: 6px; border: 1px solid #C9B58C; border-radius: 8px; background: #F7F1E2; color: #2e3a24; cursor: pointer; }
   #firewin .take:hover { background: #EFE3C4; border-color: #8A6440; } #firewin .take:disabled { opacity: .5; cursor: default; }

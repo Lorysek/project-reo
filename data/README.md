@@ -122,8 +122,8 @@ After editing a file, reload the game (or `tables.html`).
 
 `zlatak` is the currency: keep that id. `raw_meat` (Syrové maso, not edible: roast it at a fire pit) and `hide` (Kůže) are what animals drop (models `meat`, `hide`).
 The trophies (type `trophy`) are `trophy_wolf_teeth` (Vlčí zuby), `trophy_stag_antler` (Jelení paroží), `trophy_moose_antler`
-(Losí paroží), `trophy_spider_silk` (Pavoučí hedvábí) and `trophy_bear_claws` (Medvědí drápy), models `wolfTeeth`, `stagAntler`,
-`mooseAntler`, `silk`, `bearClaws`; the animals drop them through `loot.csv` (rows marked `trophy` in the note).
+(Losí paroží), `trophy_spider_silk` (Pavoučí hedvábí), `trophy_bear_claws` (Medvědí drápy) and `trophy_carapace_plate` (Článek
+krunýře, from the Chřestinoh), models `wolfTeeth`, `stagAntler`, `mooseAntler`, `silk`, `bearClaws`, `carapacePlate`; the animals drop them through `loot.csv` (rows marked `trophy` in the note).
 
 ### enemies.csv: one row per enemy variant
 
@@ -153,7 +153,7 @@ order and repeating, so the 4 bandits of the camp wear 4 different sets of gear.
 | respawnTime | seconds of game time after death before it comes back (only while the hero is away and cannot see the spot) |
 | behavior | `aggressive`: attacks the hero within aggroRange · `defensive`: never starts a fight, fights back when hit until the hero is farther than loseRange · `pack`: aggressive, and when one starts a chase every living member of its spawn point joins in. Every enemy fights back when hit; none flees |
 | lootTable | loot.csv table it drops (empty = only worn gear) |
-| look | appearance: `bandit` (`CONFIG.enemyLooks`) or an animal: `sheep`, `goat`, `cow`, `doe`, `stag`, `moose`, `boar`, `wolf`, `bear`, `spider` (`CONFIG.animalLooks` in `src/config.js`). An animal look makes the enemy an animal: a quadruped (or the spider) model, no gear |
+| look | appearance: `bandit` (`CONFIG.enemyLooks`) or an animal: `sheep`, `goat`, `cow`, `doe`, `stag`, `moose`, `boar`, `wolf`, `bear`, `spider`, `centipede` (`CONFIG.animalLooks` in `src/config.js`). An animal look makes the enemy an animal: a quadruped (or the spider's, or the centipede's) model, no gear |
 
 ### loot.csv: loot tables, one row per possible drop
 
@@ -236,7 +236,8 @@ entry, and decimals use a point. Keys starting with `_` are comments.
 - **spawners.json**: enemy spawn points. Each has `id`, `type` (the enemy kind), `count`, `near` (units from the
   village centre), `search` (the point is picked within this many units of `near`), `spread` (members' spacing),
   `wander` (patrol radius) and optionally `habitat`: where in the search square the point goes. `edge` (default: the
-  forest edge), `meadow` (open flat lowland), `forest`, `deepForest` (forest all round), `upland` (on the ridge),
+  forest edge), `meadow` (open flat lowland), `forest`, `deepForest` (forest all round), `upland` (on the ridge), `ravine`
+  (a dark, damp hollow in deep forest, far from any path: the Chřestinoh's),
   `rocks` (in the sandstone rock town).
 - **settlements.json**: villages and towns (type `village` / `town`, centre, radius, respawn point, `firePit`). `firePit`
   [x, z] (relative to the village centre, like `center`) is the settlement's one fire pit for cooking: put it in an open

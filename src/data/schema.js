@@ -18,7 +18,7 @@ export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'shield'];
 // back when hit (until the hero is beyond loseRange); pack = aggressive, and its whole spawn group joins when one aggros
 export const BEHAVIORS = ['aggressive', 'defensive', 'pack'];
 // spawners.json habitat: where in the search square the spawn point goes (entities/spawners.js); default edge
-export const HABITATS = ['edge', 'meadow', 'forest', 'deepForest', 'upland', 'rocks'];
+export const HABITATS = ['edge', 'meadow', 'forest', 'deepForest', 'upland', 'rocks', 'ravine'];
 export const GENDERS = ['m', 'f', 'n'];
 export const MISC_TYPES = ['misc', 'trophy'];   // items.csv types (trophy: hunting trophies from dangerous animals)
 export const SETTLEMENT_TYPES = ['village', 'town'];

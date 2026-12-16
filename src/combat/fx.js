@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { clamp } from '../utils/math.js';
 import { combatEvents } from '../utils/events.js';
+import { anchorHeight } from '../ui/labelAnchor.js';
 import { spawnSplinters } from '../hero/effects.js';
 import { playClang, playCrunch, playPierce, playThunk } from '../audio/sfx.js';
 
@@ -109,7 +110,7 @@ export function createCombatFx({ scene, camera, entities }, layer = document.get
     }
     // health bar above the target
     if (t) {
-      const [sx, sy, on] = project(t.x, t.y + 2.35, t.z);
+      const [sx, sy, on] = project(t.x, t.y + anchorHeight(t), t.z);   // just above the head (ui/labelAnchor.js)
       bar.style.display = on ? 'block' : 'none'; bar.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%)`;
       barFill.style.width = (100 * clamp(t.health / t.maxHealth, 0, 1)).toFixed(1) + '%';
     } else bar.style.display = 'none';

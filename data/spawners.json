@@ -244,5 +244,18 @@
     "search": 14,
     "spread": 4,
     "wander": 6
+  },
+  {
+    "id": "centipedes-ravine",
+    "type": "centipede",
+    "count": 2,
+    "near": [
+      -64,
+      -94
+    ],
+    "habitat": "ravine",
+    "search": 10,
+    "spread": 5,
+    "wander": 6
   }
 ]

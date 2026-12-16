@@ -19,6 +19,7 @@ import { buildVillage, dummySpawns, updateSmoke, vanes } from './world/village.j
 import { firePitOcclusion, firePits, updateFirePits } from './world/firePits.js';
 import { cookingEvents, updateCooking } from './items/cooking.js';
 import { createNameLabels } from './ui/nameLabels.js';
+import { nextAnchorFrame } from './ui/labelAnchor.js';
 import { buildHitching } from './world/hitching.js';
 import { buildBridge } from './world/bridge.js';
 import { banners } from './world/court.js';
@@ -243,6 +244,7 @@ renderer.setAnimationLoop(() => {
   updateFirePits(dt, t);
   pEnd();
   pBegin('camera'); focus.set(player.x, player.y, player.z); updateCamera(rig, dt, focus); updateShadowCamera(sun, focus); pEnd();
+  nextAnchorFrame();
   pBegin('combat'); fx.update(dt); pEnd();   // fx adds the shake after the camera is placed
   pBegin('ui'); nameLabels.update(dt); pEnd();
   beforeRender(); profiler.renderBegin(); resolution.renderBegin(); renderer.render(scene, camera); resolution.renderEnd(); profiler.renderEnd(); afterRender(); gpuWatch();

@@ -9,6 +9,8 @@
 //   swing plays the strike clip from its start (the hit-stop holds it), the death clip runs with the time since death.
 // - Hit reaction: a short procedural flinch (the body jerks away, the head tosses), added after the mixer.
 // - The body pitches with the ground between its front and hind feet (on the root bone; the entity turns the whole model).
+// - opts.post(e, dt, anim): a per-frame addition after the mixer (the centipede's rattle); opts.procBones: bones it changes on
+//   top of the clips, kept on the clips' clean pose like the flinching bones.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { clamp, lerp } from '../utils/math.js';
@@ -34,7 +36,7 @@ export function createAnimalAnimator(parts, clips, opts = {}) {
   }
   const seed = hash(opts.id || '');
   acts.idle.a.time = seed * clips.idle.duration;   // a herd does not breathe and swish in step
-  const A = MA.graze, flinchBones = [FL.body, FL.neck, FL.head].filter(n => B[n]);
+  const A = MA.graze, flinchBones = [...new Set([FL.body, FL.neck, FL.head, ...(opts.procBones || [])])].filter(n => B[n]);
   const clean = Object.fromEntries(flinchBones.map(n => [n, new THREE.Quaternion()]));
   const anim = { mixer, phase: seed, grazeIn: A.every * (.3 + seed), grazeT: 0, pitch: 0, stop: 0, strikeT: 99, lastSince: 99, hitT: 99, hitK: 0, side: 1 };
 
@@ -78,6 +80,7 @@ export function createAnimalAnimator(parts, clips, opts = {}) {
       if (B[FL.neck]) B[FL.neck].quaternion.multiply(_q.setFromEuler(_e.set(-.6 * k, .4 * k * anim.side, 0)));
       if (B[FL.head]) B[FL.head].quaternion.multiply(_q.setFromEuler(_e.set(-.4 * k, 0, .3 * k * anim.side)));
     }
+    if (opts.post) opts.post(e, da, anim);
     // the slope: pitch the body with the ground between the front and the hind feet (on the root bone)
     const fx = Math.sin(e.rot), fz = Math.cos(e.rot), h = (opts.halfLength || .62) * parts.scale;
     const yf = groundY(e.x + fx * h, e.z + fz * h), yh = groundY(e.x - fx * h, e.z - fz * h), y0 = groundY(e.x, e.z);

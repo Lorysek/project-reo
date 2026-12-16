@@ -65,7 +65,7 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `nav/grid.js`, `nav/ground.js` | Walk grid (`blocked`/`occupied`, `markRect`, `finalizeGrid`, `nearestFree`, `mountFree`: room for a riding animal, §15); walkable height (`groundY`, bridge deck, ford zone). |
 | `nav/astar.js`, `nav/pathfinding.js` | Generic grid A* with a min-heap; hero `findPath` with string pulling. |
 | `hero/` | `model.js` (the character model for the hero and enemies: `buildCharacterModel`, worn equipment `setEquipmentModel` (bakes body + equipment into one cached skinned geometry), silhouette, hit flash, `animateCharacter`), `rig.js` (the skeleton: `BONE_NAMES`, bind positions, the per-sex template cloned with `SkeletonUtils.clone`, `bakeFrames` and the skin rules), `clips.js` (`getClips`: every AnimationClip generated in code: gait with analytic leg IK, idle, stance, guard, wind-up, strike, death, additive hit and block), `animator.js` (`createAnimator`: AnimationMixer layers by bone group, cross-fades, stride sync, aim twist, hit-stop, CCD foot IK), `movement.js` (`updateHeroMovement`: walking, wading, slowed while swinging and by the load), `effects.js` (straw bursts, shield splinters, click marker); the **high-detail portrait** (§11.6): `portrait.js` (`createPortraitModel`: body, head, hair, clothing on named bones; the pose as mixer clips with breathing), `portraitGear.js` (the detailed equipment, by item `model`), `portraitGeo.js` (`ringBody` lofted shells, `tube` strands, small shape helpers), `textures.js` (`createHeroTextures`: canvas fabric, leather, wood, metal, mail, hair and trim textures with normal and roughness maps; the contact-shadow gradient). |
-| `animals/` | Wildlife models and animation (§31): `index.js` (`buildAnimalModel`: picks the quadruped or the spider, attaches the animator), `model.js` (`buildQuadModel`: the species' lofted body, head, legs and features on the mount skeleton with the species' proportions), `clips.js` (`getAnimalClips`: idle, graze, walk, run, wind-up, strike and death per species, built on the mount gait kit), `spider.js` (its own 45-bone rig, model, IK tetrapod gait and clips), `animator.js` (`createAnimalAnimator`: the enemy animator interface on an AnimationMixer). |
+| `animals/` | Wildlife models and animation (§31): `index.js` (`buildAnimalModel`: picks the quadruped or the spider, attaches the animator), `model.js` (`buildQuadModel`: the species' lofted body, head, legs and features on the mount skeleton with the species' proportions), `clips.js` (`getAnimalClips`: idle, graze, walk, run, wind-up, strike and death per species, built on the mount gait kit), `spider.js` (its own 45-bone rig, model, IK tetrapod gait and clips), `centipede.js` (the Chřestinoh: its own 84-bone segmented rig, model, metachronal gait, clips and the plate rattle), `animator.js` (`createAnimalAnimator`: the enemy animator interface on an AnimationMixer, with a per-frame `post` hook). |
 | `mount/` | The riding animals (§30): `rig.js` (the quadruped skeleton: `MOUNT_BONES`, bind positions, `SADDLE`, `HOOF_SOLE`, `createMountRig(build)`; the proportions object `build` lets the wildlife reuse it), `model.js` (`buildMountModel`: the lofted low-poly body, head, legs and tack of each look baked into one SkinnedMesh), `clips.js` (`quadKit(build)`: the gait kit for any proportions; `getMountClips`: idle, graze, walk and run AnimationClips generated with analytic leg IK), `animator.js` (`createMountAnimator`: mixer weights, stride-synced gait, grazing, slope pitch), `riding.js` (`createRiding`: the E prompt, mounting and dismounting, the free side, hitching). |
 | `combat/` | `swing.js` (swing-timer rules, reach, hit chance, hit resolution, free swings, weapon lookup by item id), `defense.js` (block chance, hit location, armour reduction), `skills.js` (skill values, effects, training, skill-gain events), `fx.js` (target ring, weapon trail, damage numbers, shield thunk, health bar, camera shake). |
 | `items/` | `items.js` (the items built from the data tables, lookups), `models.js` (low-poly item models for characters, icons and the loot bag), `icons.js` (offscreen renderer: item icons at startup; its renderer and canvas then draw the hero portrait), `inventory.js` (weight, carry capacity, every item move, eating, buying), `food.js` (food effects: max health bonus, timers, `eatFood`, `updateFood`), `shops.js` (a merchant's shop: `merchants.csv` goods or the test shop generated from every item, `getShop`; selling: `sellPrice`, `merchantBuys`), `cooking.js` (the fire pits' cooking slots in `gameState.firePits`: `pitState`, `startCooking`, `updateCooking`, `cookingEvents`, §32). |
@@ -75,7 +75,7 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `utils/events.js` | `createEmitter`, `combatEvents`. |
 | `map/` | The maps (§25): `mapImage.js` (`buildMapImage`: the map image painted once from the world data; `makeParchment`), `mapView.js` (`createMapRenderer`: draws a turned map view with fog and markers; `toScreen` / `toWorld`), `exploration.js` (the explored-cells bitset: `revealAround`, `revealAll`, `isExplored`, `loadExploration`, `syncExploration`). |
 | `quests/` | `quests.js` and `dialogues.js` (the quest and dialogue data from `data/quests.json` / `dialogues.json`; their formats), `questSystem.js` (quest states and progress in `gameState.quests`, kill counting, rewards, the giver marker). |
-| `ui/` | `minimap.js` (the minimap, top right), `fullMap.js` (the full map, M), `messages.js` (short on-screen messages, the skill-gain log), `menu.js` (the Esc menu), `charWindow.js` (character, pack and loot windows, tooltip, drag & drop), `tradeWindow.js` (a merchant's goods and the pack), `dialogueWindow.js` (NPC dialogues), `journal.js` (the quest journal, Q), `healthHud.js` (the vertical health bar and the food effects above it, bottom left), `itemText.js` (item tooltip text shared by the windows), `portraitView.js` (the portrait viewport: studio lights, orbit, zoom), `creation.js` (character creation before a new game), `placeName.js` (the settlement name on entering it), `deathScreen.js` (the fade to black and back on the hero's death), `nameLabels.js` (names over enemies, animals and NPCs coming onto the screen, §33). |
+| `ui/` | `minimap.js` (the minimap, top right), `fullMap.js` (the full map, M), `messages.js` (short on-screen messages, the skill-gain log), `menu.js` (the Esc menu), `charWindow.js` (character, pack and loot windows, tooltip, drag & drop), `tradeWindow.js` (a merchant's goods and the pack), `dialogueWindow.js` (NPC dialogues), `journal.js` (the quest journal, Q), `healthHud.js` (the vertical health bar and the food effects above it, bottom left), `itemText.js` (item tooltip text shared by the windows), `portraitView.js` (the portrait viewport: studio lights, orbit, zoom), `creation.js` (character creation before a new game), `placeName.js` (the settlement name on entering it), `deathScreen.js` (the fade to black and back on the hero's death), `nameLabels.js` (names over enemies, animals and NPCs, §33), `labelAnchor.js` (`anchorHeight`: the point above the head where the health bar and the name sit, §33). |
 | `debug/debug.js` | Debug mode (F3): panel, data problems panel, walk-grid overlay, hero path line, half-resolution test, the last render events. |
 | `debug/eventLog.js` | The render event log (§19.6): `logEvent`, `instrumentRenderer` (canvas resizes, render targets, compiles), `createGpuWatch` (new shader programs, shadow maps), `watchOverlays`, the frame phases. |
 | `debug/clearance.js` | `runClearanceCheck`: the shield clearance check (K in debug mode, §19.5). |
@@ -733,7 +733,7 @@ The wind-up is no longer a weapon stat: it is the whole recharge (§20.2). Weapo
   - **Follow-through:** during the recovery the upper body follows the chop forward (up to 0.3 rad for a recovery of 0.6 s or more, less for shorter ones), and the arm's settle after the strike is slowed to fill the recovery (followTime / recovery).
 
 ### 20.5 Feedback (`combat/fx.js`, visual only)
-- **Target ring:** a red-orange ring (`#E8533A`) under the selected target, sized to its body and gently pulsing. A small **health bar** floats above it (46 × 3.6 px, `.fxbar`), with the target's name just above the bar (§33).
+- **Target ring:** a red-orange ring (`#E8533A`) under the selected target, sized to its body and gently pulsing. A small **health bar** floats just above its head (46 × 3.6 px, `.fxbar`; the anchor of §33: the head bone + a per-type lift), with the target's name just above the bar.
 - **No swing-timer indicator:** there is no ring or bar under the hero or the enemies; the raised weapon (§20.2) is the only cue.
 - **Weapon trail:** a faint white slash band in front of the attacker at every strike (`combat.fx.missTrail` 0.3 opacity). **A missed swing shows no text at all**: only the normal swing animation and this trail.
 - **Damage numbers:** DOM labels that pop (quick overshoot), rise 1.1 units and fade over 0.9 s: cream for damage dealt, red for damage taken. Hits only.
@@ -764,7 +764,7 @@ Enemies follow exactly the same swing rules (own weapon, recharge only within 2�
 - **Bandit** (kind `bandit`, the test kind; every row of `enemies.csv` has the same stats): health 45, damage × 0.6, fixed skills dagger 20 / sword 20 / axe 20 / blocking 20 (hit chance 94%), walk 2.2, run **4.4** (the hero walks 5.5, so the hero can always disengage), sight 9, lose 16, **respawn time 60 s**. Hood and cape (unless a head piece is worn), brown tunic.
 - **Variants** (one row each in `enemies.csv`; member i of a spawn point uses the i-th row of its kind, `i % 4`): `bandit_axe` Bronzová sekera, Prošívanice, Ovinky · `bandit_sax` Bronzový sax, Kožená čepice, Kožená zbroj, Ovinky · `bandit_sword` Bronzový meč, Kožená čepice, Prošívanice, Kožené chrániče, Dřevěný štít (block chance 15%) · `bandit_bearded` Bronzová bradatice, Bronzová přilba, Bronzová šupinová zbroj, Ovinky. An enemy row with a two-handed weapon and a shield is an error (the shield is dropped). Enemies wield a single weapon (no second dagger).
 - **Loot:** on death **each worn armour piece, shield and weapon has only a 10% chance** (`loot.equipmentChance`) to go into the bag, otherwise it is destroyed; plus its loot table `bandit` (`data/loot.csv`): 2–15 zlaťáků always and Chléb with 35% chance (§21.3).
-- **Spawn points** (`data/spawners.json`, `entities/spawners.js`): each entry is plain data `{ id, type (enemy kind), count, near, search, spread, wander, habitat? }`. The point is the free cell within `search` of `near` that best fits `habitat`: `edge` (default: forest density closest to 0.45), `meadow` (no forest within 5 units, flat, lowland), `forest` (density near 0.75), `deepForest` (forest all round within 6 units), `upland` (on the ridge), `rocks` (inside the sandstone rock town); water cells are skipped. **Aggressive and pack animals** never get a point closer than `spawning.safeDistance` (30) + their wander radius to a settlement's edge (a console warning if the whole search square is too close). The wildlife spawn points are listed in §31.4. `bandit-camp` places **4 bandits** near the village-relative point (28, −26): the free cell within 8 units whose forest density is closest to 0.45 (a forest edge) becomes the spawn point, and the members' places lie on a golden-angle spiral around it (2.2 units). Measured camp: about (48, −54), east of the village beyond the ring. This uses no `rand`, so the world is unchanged. Enemies are dynamic entities with ids `<spawner>-N` (e.g. `bandit-camp-5`); a respawned member gets a new id.
+- **Spawn points** (`data/spawners.json`, `entities/spawners.js`): each entry is plain data `{ id, type (enemy kind), count, near, search, spread, wander, habitat? }`. The point is the free cell within `search` of `near` that best fits `habitat`: `edge` (default: forest density closest to 0.45), `meadow` (no forest within 5 units, flat, lowland), `forest` (density near 0.75), `deepForest` (forest all round within 6 units), `upland` (on the ridge), `rocks` (inside the sandstone rock town), `ravine` (a dark, damp hollow: forest all round within 6 units, lower than the ground 8 units round it, near water scores a little better, and no path within 8 units); water cells are skipped. **Aggressive and pack animals** never get a point closer than `spawning.safeDistance` (30) + their wander radius to a settlement's edge (a console warning if the whole search square is too close). The wildlife spawn points are listed in §31.4. `bandit-camp` places **4 bandits** near the village-relative point (28, −26): the free cell within 8 units whose forest density is closest to 0.45 (a forest edge) becomes the spawn point, and the members' places lie on a golden-angle spiral around it (2.2 units). Measured camp: about (48, −54), east of the village beyond the ring. This uses no `rand`, so the world is unchanged. Enemies are dynamic entities with ids `<spawner>-N` (e.g. `bandit-camp-5`); a respawned member gets a new id.
 - **Respawn:** a member's timer starts at its death and lasts its row's `respawnTime`. When it is due, the member comes back at its place with full health only while the hero is **farther than 25 units** (`spawning.minHeroDistance`) from the spawn point **and** none of the members' places is on screen (projected through the camera, with a 0.15 margin); otherwise it **waits** until both hold. A body still lying there is removed at that moment. The state (`gameState.spawners`: each slot's enemy id and pending `respawnAt`) is saved, so timers survive save / load.
 - Saved per bandit (always, as dynamic entities): position, health, AI state (a fight in progress loads as `idle`), home point, wander radius, spawn point and slot, equipment, `dead` and `diedAt`.
 - **Paused AI:** while the character window, the full map or the trade window is open, enemies stand still (no AI, no swing timer, no regeneration).
@@ -1187,16 +1187,20 @@ loot bags and saving, with a natural attack instead of gear.
 | wolf | Vlk | 35 | 2 | 1 | 0.3 | Kousnutí 4–7, 1.3 s, 1.5 | 1.25 | 12 | 300 s | pack |
 | bear | Medvěd | 160 | 6 | 4 | 1.0 | Drápy 12–20, 2.4 s, 2.0 | 0.90 | 7 | 600 s | aggressive |
 | spider | Pavouk | 110 | 9 | 4 | 0.8 | Kusadla 9–14, 1.6 s, 1.8 | 0.95 | 10 | 400 s | aggressive |
+| centipede | Chřestinoh | 180 | 11 | 5 | 1.0 | Kusadla 13–20, 2.0 s, 1.8 | 0.90 | 9 | 600 s | aggressive |
 
 - Skill 20, no blocking, damage × 1; run speed = the hero's speed on foot × `runSpeedMult` (only the wolf outruns the hero), walk
-  speed 0.7–1.6. loseRange: livestock 12, game and boar 14, bear and spider 16, wolf 22.
+  speed 0.7–1.6. loseRange: livestock 12, game and boar 14, centipede 15, bear and spider 16, wolf 22. The centipede has skill 25 and walks at 1.1.
 - **Natural armour** counts on every hit location; **toughness** is subtracted after the percentage reduction (a hit still does at
   least 1), so light weapons suffer most (§21.2). **Regeneration runs also in a fight** (`regenDelay` 0, `Enemy.canRegen`).
 - **Behaviour** (§20.7): defensive animals graze and wander until hit; aggressive ones attack within `aggroRange`; wolves rally
   their pack. Every animal fights back when hit; none flees. An animal idles `animal.idleTime` (5–14 s, config.json) between walks.
 
 ### 31.2 Loot (`data/loot.csv`, the same bag and despawn rules as bandits, §21.3)
-Syrové maso / Kůže: sheep, goat, doe, wolf 1–2 / 1; boar, stag 2–3 / 1; cow 3–4 / 1–2; moose, bear 4–5 / 2; spider 1–2 / 1.
+Syrové maso / Kůže: sheep, goat, doe, wolf 1–2 / 1; boar, stag 2–3 / 1; cow 3–4 / 1–2; moose, bear 4–5 / 2; spider, centipede 1–2 / 1.
+Trophies (§21.1): wolf Vlčí zuby 60 % 1–2, stag Jelení paroží, moose Losí paroží, bear Medvědí drápy (all 100 % 1), spider
+Pavoučí hedvábí 70 % 1–2, centipede **Článek krunýře** (`trophy_carapace_plate`, 0.5 kg, price 80, model `carapacePlate`: a glossy
+blue-black plate with bluish ridges and an amber underside) 70 % 1–2.
 
 ### 31.3 Combat
 The natural attack is the enemy's weapon (`Enemy.weaponId` falls back to `stats.natural`; `getWeapon` finds it in
@@ -1216,9 +1220,10 @@ gear, so they never drop equipment.
 | wolves-upland, wolves-east | wolf × 3, × 2 | upland, deepForest | (40, −110), (115, 20) | 10 |
 | bear-upland | bear × 1 | upland | (100, −111) | 8 |
 | spiders-rocktown | spider × 3 | rocks | (−60, −95), the rock town | 6 |
+| centipedes-ravine | centipede × 2 | ravine | (−41, −122), (−49, −119): a forest hollow on the upland, north-west of the rock town's edge, no path within 8 units | 6 |
 
 Herds graze on the meadows round Radim (livestock may come close); every aggressive or pack animal is at least 30 units beyond
-Radim's radius (the nearest: wolves-upland, 52). The bandit camp's place is unchanged.
+Radim's radius (the nearest: wolves-upland, 52; the centipedes about 113 from Radim's centre). The bandit camp's place is unchanged.
 
 ### 31.5 Models and animation (`animals/`, `CONFIG.animalLooks`, `CONFIG.animalAnim`)
 - **Quadrupeds** reuse the mount system (§30.5): the same 37-bone skeleton and gait kit, built for each species' proportions
@@ -1232,7 +1237,25 @@ Radim's radius (the nearest: wolves-upland, 52). The bandit camp's place is unch
 - **Pavouk** (`animals/spider.js`): its own 45-bone rig (body, abdomen, fangs, palps, 8 legs × 4 segments), about the size of a doe:
   a lofted cephalothorax with furrows, eight glinting eyes, a dark chitin abdomen with a subtle chevron pattern, fangs, banded legs;
   an alternating **tetrapod gait** solved by IK, the legs curling up in death.
-- **Clips** (`getAnimalClips`, `getSpiderClips`): idle, graze (head down; the boar roots), walk, run (scaled by leg length), wind-up
+- **Chřestinoh** (`animals/centipede.js`): a giant centipede about **4.5 units long** from the tail plate to the head (6 with the antennae and the trailing legs),
+  low to the ground (the body at 0.34). Its own **84-bone rig**: 13 segment bones in a chain from the middle one out to the head and
+  to the tail, a plate bone per segment, a hip and a knee bone per leg (26 legs), the head with two mandibles and two antennae. One
+  SkinnedMesh: per segment a glossy **blue-black back plate** (`#2A2F36`, a low dome overlapping the next one, a bluish sheen ridge
+  and rims, a little specular), an **amber underbelly** (`#C9772E`) and a **bright amber joint** between the plates (the faint warm
+  glow); **orange-brown jointed legs** (`#9A4E22`) with darker hooked tips; a broad flat head with big curved **forcipules**, eight
+  small glinting eyes and short segmented antennae; two long trailing legs at the tail.
+  - **Gait:** a **metachronal wave** from the front legs to the back (each leg `wave` 0.14 of a cycle after the one in front, the
+    sides half a cycle apart), each leg pushing back on the ground and swinging forward in the air; a slight **side-to-side
+    undulation** travelling down the body. The stride follows from the legs' swing (walk 0.57, run 0.98 units per cycle), so the
+    animator's phase keeps the feet from sliding at any speed.
+  - **Idle:** the antennae twitch, the mandibles click (double and triple clicks), the body shifts slowly, a leg lifts now and then.
+  - **Attack:** the wind-up **rears the front six segments up like a cobra** (about 1 unit high), the head poised, the mandibles
+    spread, the raised legs pawing; the strike **lunges down and forward** and the mandibles snap shut at the impact.
+  - **Hit** (the shared flinch on the middle segment, the fourth and the head) and **death** (it **curls up** and rolls onto its
+    side, the legs folding in, a last twitch).
+  - **Rattle:** when it has a target or moves faster than `rattle.speed` (2.5), its **plates shiver** (each its own fast small
+    rotation) and the knees jitter, fading in and out (`rattle.fade`); added after the mixer (the animator's `post` hook).
+- **Clips** (`getAnimalClips`, `getSpiderClips`, `getCentipedeClips`): idle, graze (head down; the boar roots), walk, run (scaled by leg length), wind-up
   and strike per species (`attack`: butt, thrust, swipe, charge, lunge, maul, rear; the bear rears up, the spider raises its front
   legs and pounces), and death (the legs buckle, the body rolls onto its side). A hit adds a short procedural flinch.
 - **Animator** (`createAnimalAnimator`): walk and run scrubbed by the stride phase (no sliding), the wind-up by the swing's charge, the
@@ -1265,10 +1288,29 @@ the hero's 50 HP cannot trade blows with them; hit&run is the way to fight them.
 90, toughness 3, regen 0.5, Kusadla 8–12 at 1.7 s → iron 54%, bronze + bronze armour 46%, bronze + starting armour 33% (hit&run);
 bear toughness 3, regen 0.6 → iron + bronze / iron armour 48–50%, bronze 33–36% (hit&run).
 
+
+**Chřestinoh** (`--animals --only centipede --runs 60`, 2026-12-16: HP 180, natural AR 11, toughness 5, regen 1.0, Kusadla
+13–20 at 2.0 s, **reach 1.8**). Target: a steel weapon, or iron with full iron armour; maces and hammers clearly better than swords.
+- The bite was specified with reach 2.2, longer than every one-handed weapon (1.4–2.0), so in hit&run the centipede always struck
+  first and no one-handed weapon could win. It was shortened to 1.8 (2026-12-16): now the swords (2.0) and the greatsword (2.4)
+  outreach it, the bearded axe (1.7) nearly matches it.
+- **Toe to toe** every weapon loses in every armour (like the bear); the share of its health taken shows the armour penetration:
+  steel sword 3 %, steel mace 16 %, steel bearded axe 19 %; steel greatsword 16 %, steel warhammer 34 %.
+- **Hit&run**, iron armour (starting armour in brackets): bearded axe bronze 0 % (0 %), iron 85 % (52 %), steel 100 % (83 %);
+  greataxe and warhammer bronze, iron and steel 98–100 % (bronze 90–97 %); greatsword bronze 0 %, iron and steel 100 %; every sword,
+  mace and sax 0 %: a sword keeps out of the bite's reach (95–98 % of the hero's health left) but its hits lose 5 to the toughness
+  and the regeneration outpaces them; a mace (1.5) is outreached and loses.
+- **Kill time** (hit&run, iron armour): warhammer 53 s (iron) / 38 s (steel), greataxe 67 / 42 s, greatsword 118 / 70 s, bearded
+  axe 170 / 95 s: the armour-piercing heavy weapons kill it about twice as fast as the greatsword.
+- Target **partly met**: armour-piercing weapons are much better than swords; iron or steel bearded axes win, steel more surely; but
+  bronze greataxes and warhammers win too (the shorter bite made them stronger: 45–62 % with reach 2.2), and one-handed swords and
+  maces never win. Tested, not applied: toughness 3 with reach 1.8 → bronze 43 %, iron 50 %, steel 53 % (tier means); toughness 3,
+  regen 0.6 with reach 1.4 → bronze 58 %, iron 87 %, steel 87 % (iron sword 100 %, iron mace 95 %, bronze bearded axe 100 %).
 ### 31.7 Config
 `src/config.js`: `animalLooks` (per species: body, scale, radius, carry, attack, build, shape, colours and features),
-`animalAnim` (fade, strike, death, hit flinch, the spider's strides and blends), `colors.animalSilhouette` and the meat and hide
-colours. `data/config.json`: `animal.idleTime`, `spawning.safeDistance`.
+`animalAnim` (fade, strike, death, hit flinch, the spider's strides and blends; `centipede`: walk / run { swing, duty, lift, fold,
+undulate, bob }, wave, wavelength, moveBlend, runBlend, halfLength, rattle { plate, leg, freq, fade, speed }), `animalLooks.centipede`
+(scale 1, radius 0.75, the colours), `colors.animalSilhouette`, the meat and hide colours and the trophy colours. `data/config.json`: `animal.idleTime`, `spawning.safeDistance`.
 
 ## 32. Fire pits and cooking (`world/firePits.js`, `items/cooking.js`, the Ohniště panel in `ui/charWindow.js`)
 
@@ -1279,7 +1321,7 @@ colours. `data/config.json`: `animal.idleTime`, `spawning.safeDistance`.
 
 ### 32.2 Cooking (`data/config.json` `cooking`)
 - **Right-click a fire pit** (its mesh, or within the NPC picking distance of it on screen): within **2.5 units** (`cooking.range`) the character window opens with the small **Ohniště** panel beside it (where the loot panel goes, the same parchment style); farther away the hero walks there and it opens on arrival (another walk, a loot bag or an NPC cancels that). It closes 1.5 units beyond the range, on death, or with its ×.
-- **One slot** that takes only **Syrové maso** (`cooking.input`), up to **5** pieces (`cooking.maxStack`; the rest of a bigger stack stays in the pack). Put meat in by **dragging** it from the pack or **double-clicking** raw meat in the pack while the panel is open.
+- **One slot**, the size of a pack cell (with its count corner) whether empty or full, that takes only **Syrové maso** (`cooking.input`), up to **5** pieces (`cooking.maxStack`; the rest of a bigger stack stays in the pack). Put meat in by **dragging** it from the pack or **double-clicking** raw meat in the pack while the panel is open.
 - Putting meat in starts a **15 s countdown** (`cooking.time`, game time): the header reads "Peče se… 0:12" and a bar fills. While it cooks nothing can be added ("Maso se už peče"); **taking the meat out cancels it** and it comes back raw ("Pečení přerušeno: maso je zpět syrové").
 - When the time is up every piece becomes **Pečené maso** (`cooking.output`, `roast_meat`, the same count), with the message "Upečeno: Pečené maso × 5"; the header reads "Upečeno". Take it by dragging it to the pack, double-clicking it, or **Vzít vše**. Nothing new can go in until it is taken.
 - **Cooking goes on with the panel closed or the hero away** (it is game time, so it stops only while the game is paused). Each pit has its own state in `gameState.firePits` (§19.1), saved (format 11, §19.3).
@@ -1295,11 +1337,12 @@ colours. `data/config.json`: `animal.idleTime`, `spawning.safeDistance`.
 `data/settlements.json`: `firePit` per settlement. Markup and CSS: `#firewin` in `index.html`.
 
 ## 33. Name labels (`ui/nameLabels.js`, `#names` in `index.html`, `CONFIG.nameLabels`)
-- When an **enemy, animal or NPC comes onto the screen** (or is on it when the game starts or a save loads), its name shows above it for **5 s** (`showTime`), then fades out over **0.5 s** (`fadeTime`). It shows again only after the entity has **left the screen and come back**. Dead entities have none.
+- **Friendly NPCs** show their name **whenever they are on the screen**.
+- When a **neutral or hostile enemy or animal comes onto the screen** (or is on it when the game starts or a save loads), its name shows above it for **5 s** (`showTime`), then fades out over **0.5 s** (`fadeTime`). It shows again only after the entity has **left the screen and come back**. Dead entities have none.
 - **Names:** `enemies.csv` `name` (Bandit, Ovce, Vlk …), NPCs their `npcs.json` `name`.
 - **Colours by disposition:** **neutral** `#CFCFCF` (behaviour `defensive`: sheep, goats, cows, does, stags, moose), **friendly** `#6FA8FF` (NPCs: Kupec Bořek, Stařešina Vlastimil, Zkušební kupec), **hostile** `#FF5A4F` (`aggressive` and `pack`: bandits, boars, wolves, bears, spiders).
-- **Look:** bold, **15 px at 1080 window rows** (`fontSize`), scaled with the window height (× innerHeight / 1080, clamped to 0.7–2), a dark outline (four 1 px shadows) and a soft dark glow. Placed above the model's top: 2.2 units for people (`humanTop`), the animal model's measured height + 0.25 (`lift`) for animals.
+- **Look:** bold, **15 px at 1080 window rows** (`fontSize`), scaled with the window height (× innerHeight / 1080, clamped to 0.7–2), a dark outline (four 1 px shadows) and a soft dark glow. **Placement** (`ui/labelAnchor.js` `anchorHeight`): every label sits `barGap` (7) px above the point where the health bar is drawn in a fight, so it is at the same height in and out of a fight. That point is the **head bone** (people and quadrupeds `head`, the spider its `body`, the centipede `head`) plus a per-type lift (`lift`: people 0.55, quadrupeds 0.4, spider 0.35, centipede 0.45, stag and moose 0.75 for the antlers), read every frame (a rearing animal lifts it) and smoothed (`smooth` 0.25 per frame). Before, the label used the model's bounding box, which for the skinned animals is a padded sphere: it floated far above them.
 - **No overlaps:** labels are placed from the lowest on screen up; one that overlaps a placed label moves up just above it.
-- **The current combat target** keeps its name visible (no timer) just above its health bar (`barHeight` 2.35 = the bar's height in `combat/fx.js`, `barGap` 7 px above it).
+- **The current combat target** keeps its name visible (no timer) just above its health bar.
 - Labels are hidden while the menu or the character creation is open (the timers stop too). Health bars of enemies, animals and NPCs are 60 % of their former height (3.6 px, the length unchanged, §20.5).
-- **Config** (`src/config.js`): `nameLabels { showTime 5, fadeTime 0.5, fontSize 15, scaleMin 0.7, scaleMax 2, humanTop 2.2, lift 0.25, barHeight 2.35, barGap 7, colors { neutral, friendly, hostile } }`.
+- **Config** (`src/config.js`): `nameLabels { showTime 5, fadeTime 0.5, fontSize 15, scaleMin 0.7, scaleMax 2, barGap 7, smooth 0.25, fallbackTop 2.2, lift { human, quad, spider, centipede, stag, moose }, colors { neutral, friendly, hostile } }`.

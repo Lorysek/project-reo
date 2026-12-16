@@ -247,6 +247,12 @@ export const ITEM_MODELS = {
     p(g, Box(.2, .03, .1), 'hide', 0, .015, 0);
     for (const x of [-.06, 0, .06]) { p(g, Cone(.026, .22, 5), 'claw', x, .04, .12, Math.PI / 2 + .25, 0, 0); p(g, Ico(.028), 'clawBase', x, .04, .03); }
     p(g, Box(.22, .035, .03), 'sackTie', 0, .035, .03); } },
+  carapacePlate: { kind: 'free', build(p, g) {   // článek krunýře: one glossy blue-black back plate of a Chřestinoh, amber below
+    p(g, Ico(.26, 1), 'centipedeBelly', 0, .07, 0, 0, 0, 0, 1.05, .2, .72);
+    p(g, Ico(.28, 1), 'centipedeChitin', 0, .12, 0, -.12, 0, 0, 1.12, .34, .8);
+    p(g, Box(.06, .03, .4), 'centipedeSheen', 0, .215, 0, -.12, 0, 0);
+    for (const s of [-1, 1]) { p(g, Box(.035, .025, .34), 'centipedeSheen', s * .2, .17, 0, -.12, 0, s * -.55); p(g, Cone(.04, .12, 4), 'centipedeChitin', s * .33, .08, -.05, 0, 0, s * -Math.PI / 2); }
+  } },
   bread: { kind: 'free', build(p, g) {
     p(g, Ico(.2, 1), 'bread', 0, .12, 0, 0, 0, 0, 1.35, .62, 1);
     for (const x of [-.1, 0, .1]) p(g, Box(.025, .02, .18), 'breadTop', x, .235, 0, 0, .35, 0); } },

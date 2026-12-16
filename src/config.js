@@ -52,6 +52,7 @@ const CODE = {
     gambeson: '#CDBB8C', gambesonSeam: '#A8956A', leatherArmor: '#7A5233', leatherDark: '#553823', mail: '#9DA4AC', mailDark: '#767D85',   // armour
     coin: '#E2B53E', coinEdge: '#A8781E', cabbage: '#7FA84A', cabbageLight: '#B4D37A', cabbageDark: '#5C8236', meat: '#94502A', sausage: '#8E3A22', sausageDark: '#6A2716', sausageFat: '#E8C9A8', meatCrust: '#6A3417', meatFat: '#D9A272', bone: '#EDE3CC',
     tooth: '#F2EADA', toothRoot: '#D9CBAE', antlerTrophy: '#BFA27A', antlerTip: '#EEE5D0', silk: '#F3F1EC', silkShade: '#D6D2CA', claw: '#2E2620', clawBase: '#5A4636',   // trophies
+    centipedeChitin: '#2A2F36', centipedeSheen: '#4E5E76', centipedeBelly: '#C9772E',   // the Chřestinoh's plate (článek krunýře)
     meatRaw: '#B8473E', meatRawDark: '#8E3029', meatRawFat: '#EED8C4', hide: '#9A7048', hideDark: '#74522F', hideInner: '#D8C2A0', pouch: '#A0703F', pouchDark: '#6E4A2C', glint: '#FFF6CF', bread: '#B9824A', breadTop: '#D9A464', sack: '#B59A6A', sackTie: '#6B4A2F', linen: '#E9E0CB', splinter: '#B08050', boots: '#3E2C1E',   // items, loot bag
     banditTunic: '#6B6048', banditPants: '#4A4038', banditHood: '#4F5A3C', banditHair: '#3E2C1E', leather: '#7A5A3A', enemySilhouette: '#E0563A',   // bandit
     animalSilhouette: '#E0B43A',   // the x-ray silhouette of the animals that only fight back (livestock, deer)
@@ -265,10 +266,12 @@ const CODE = {
   // above the ground (× scale), how hard an animal pushes a hero on foot out of its body, and a riderless walk's turn speed
   // fire pits (world/firePits.js): the debug check calls a pit occluded when more than this share of its rays to the camera is blocked
   firePit: { occludedShare: .25 },
-  // name labels over enemies, animals and NPCs (ui/nameLabels.js): shown showTime s after coming onto the screen, then a fadeTime
-  // fade; fontSize px at 1080 rows (scaled with the window height between scaleMin and scaleMax); humanTop = the label's height
-  // above a person's feet, lift = above an animal model's top; barHeight = combat/fx.js's target bar, barGap px above it
-  nameLabels: { showTime: 5, fadeTime: .5, fontSize: 15, scaleMin: .7, scaleMax: 2, humanTop: 2.2, lift: .25, barHeight: 2.35, barGap: 7,
+  // name labels over enemies, animals and NPCs (ui/nameLabels.js): neutral and hostile ones shown showTime s after coming onto
+  // the screen, then a fadeTime fade (friendly NPCs always); fontSize px at 1080 rows (scaled with the window height between
+  // scaleMin and scaleMax). The anchor of the health bar and the label (ui/labelAnchor.js): the head bone + lift (units, by model
+  // type or species), smoothed per frame by smooth, fallbackTop without a head bone; the label sits barGap px above the bar
+  nameLabels: { showTime: 5, fadeTime: .5, fontSize: 15, scaleMin: .7, scaleMax: 2, barGap: 7, smooth: .25, fallbackTop: 2.2,
+                lift: { human: .55, quad: .4, spider: .35, centipede: .45, stag: .75, moose: .75 },
                 colors: { neutral: '#CFCFCF', friendly: '#6FA8FF', hostile: '#FF5A4F' } },
   riding: { radius: .75, mountTime: .55, dismountTime: .45, side: 1.05, hop: .35, promptHeight: 2.1, push: 6, turnSpeed: 5 },
   // enemy looks (colour keys from `colors`), named by the `look` column of data/enemies.csv; every other enemy value
@@ -277,7 +280,10 @@ const CODE = {
     bandit: { tunic: 'banditTunic', pants: 'banditPants', skin: 'skin', hair: 'banditHair', head: 'hood', hood: 'banditHood', silhouette: 'enemySilhouette' },
   },
   // Wild and farm animals (animals/), named by the `look` column of data/enemies.csv (their stats, attacks and AI live there):
-  //   body: 'quad' (the riding animals' skeleton, mount/rig.js, with other proportions) | 'spider' (8 legs, animals/spider.js)
+  //   body: 'quad' (the riding animals' skeleton, mount/rig.js, with other proportions) | 'spider' (8 legs, animals/spider.js) |
+  //     'centipede' (13 segments with a pair of legs each, animals/centipede.js; its colours: chitin (the back plates, with
+  //     chitinShine specular), sheen (their bluish ridges, sheenShine), belly, glow (the joints between the plates), leg, legDark, legTip
+  //     (the hooked tips), mandible, eye, eyeGlint)
   //   build: the proportions of the quadruped skeleton (mount/rig.js: the horse's joints × wide, len, leg (below the belly
   //     line), body (above it), neck (its length), head (its size)); scale: the model's size at enemies.csv size 1 (a horse
   //     of scale 1 is 1.55 at the withers); radius: the body radius at size 1 (collisions, reach); carry: [neck, head] tilt
@@ -345,11 +351,21 @@ const CODE = {
       ears: { len: .07, w: .07, set: 'round' }, tail: 'stub', feet: 'paw' },
     spider: { body: 'spider', scale: .62, radius: .55, attack: 'pounce', silhouette: 'enemySilhouette',
       chitin: '#2A2420', chitinDark: '#16120F', joint: '#4A3A2C', pattern: '#7A5A30', fang: '#1A1210', fangTip: '#C9B89A', eye: '#E03A2A', hair: '#3A3028' },
+    centipede: { body: 'centipede', scale: 1, radius: .75, attack: 'rear', silhouette: 'enemySilhouette',
+      chitin: '#2A2F36', chitinShine: .18, sheen: '#46566E', sheenShine: .12, belly: '#C9772E', glow: '#F4A64C', leg: '#9A4E22', legDark: '#6A3416', legTip: '#2A170D',
+      mandible: '#7A3A18', eye: '#0C0F14', eyeGlint: '#D6E8FF' },
   },
   // animal animation (animals/animator.js): cross-fade time (s), the wind-up / strike / death clip lengths (s), the hit
   // reaction's length (s) and strength, the stride lengths and gait blend speeds of the spider (at scale 1)
   animalAnim: { fade: .14, strike: .75, death: 1.3, hit: { time: .35, jerk: .35 },
-    spider: { walk: { stride: 1.1 }, run: { stride: 1.9 }, moveBlend: [.08, .4], runBlend: [1.6, 3.4] } },
+    spider: { walk: { stride: 1.1 }, run: { stride: 1.9 }, moveBlend: [.08, .4], runBlend: [1.6, 3.4] },
+    // the centipede (animals/centipede.js): per gait the legs' swing (rad each way), duty (share of the cycle on the ground), lift
+    // and fold (rad, in the air), the body's undulation (rad per segment) and bob; wave = the delay (share of a cycle) of each leg
+    // after the one in front of it, wavelength = the undulation's length in segments; halfLength = front / back of the body
+    // for the slope; rattle: plate and leg shiver (rad), freq (rad/s), fade (per s), speed (above it the rattle starts)
+    centipede: { walk: { swing: .3, duty: .62, lift: .45, fold: .35, undulate: .04, bob: .006 }, run: { swing: .42, duty: .5, lift: .55, fold: .4, undulate: .065, bob: .01 },
+      wave: .14, wavelength: 9, moveBlend: [.08, .4], runBlend: [1.6, 3.2], halfLength: 1.9,
+      rattle: { plate: .07, leg: .08, freq: 52, fade: 6, speed: 2.5 } } },
   // spawn points, settlements, NPCs and merchants' goods: data/spawners.json, settlements.json, npcs.json, merchants.csv
   // npc (entities/NPC.js): turning toward the hero (within faceRange, rad/s), the screen-space pick radius (px) and the
   // merchant's floating coin pouch (height above the feet, bob amplitude (units) and speed (rad/s), spin (rad/s), size);

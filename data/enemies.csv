@@ -14,3 +14,4 @@ boar;boar;Divočák;50;boar_tusks;;;;;20;0;1;1,2;;3;14;0,5;0;240;aggressive;boar
 wolf;wolf;Vlk;35;wolf_bite;;;;;20;0;1;1,6;;12;22;0,3;0;300;pack;wolf;wolf;2;1;1;1,25;the only animal faster than the hero
 bear;bear;Medvěd;160;bear_claws;;;;;20;0;1;1,2;;7;16;1;0;600;aggressive;bear;bear;5;4;1;0,9;
 spider;spider;Pavouk;110;spider_fangs;;;;;20;0;1;1;;10;16;0,8;0;400;aggressive;spider;spider;9;4;1;0,95;lurks in the sandstone rock town
+centipede;centipede;Chřestinoh;180;centipede_mandibles;;;;;25;0;1;1,1;;9;15;1;0;600;aggressive;centipede;centipede;11;5;1;0,9;a giant centipede of the dark forest ravines
