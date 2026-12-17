@@ -36,16 +36,19 @@ export function cattailGeo() {   // stem + two leaves (reed green) + brown cylin
   parts.push(paint(new THREE.CylinderGeometry(.045, .045, .2, 6, 1), C.cattail, M4(0, .84, 0), .06), paint(new THREE.ConeGeometry(.012, .1, 3), C.reedDry, M4(0, .99, 0), .05));
   const m = merge(parts); m.computeVertexNormals(); return m;
 }
-export function buildReeds(scene) {
-  const RD = REED, half = RD.length / 2, colr = new THREE.Color(), rv = (a, b) => rr(a, b);
+export function reedMaterial(sway = REED.sway) {   // the reeds' wind-sway material (lake reed bed, Lhota's moat)
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
   mat.onBeforeCompile = sh => { sh.uniforms.uTime = waveTime;
     sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       { vec3 ip = instanceMatrix[3].xyz; float ph = ip.x * 1.7 + ip.z * 2.3 + fract(sin(dot(ip.xz, vec2(12.9898, 78.233))) * 43758.5453) * 6.28;   // per-instance phase
-        float k = position.y * position.y * ${RD.sway.toFixed(3)};
+        float k = position.y * position.y * ${sway.toFixed(3)};
         vec2 sw = vec2(sin(uTime * 1.5 + ph) + .45 * sin(uTime * 2.7 + ph * 1.3) + .6, .5 * cos(uTime * 1.2 + ph * .7) + .2) * k;   // gentle gusts, slight lean downwind
         transformed += inverse(mat3(instanceMatrix)) * vec3(sw.x, 0., sw.y); }`);
     injectCloudShadow(sh); };
+  return mat;
+}
+export function buildReeds(scene) {
+  const RD = REED, half = RD.length / 2, colr = new THREE.Color(), rv = (a, b) => rr(a, b), mat = reedMaterial();
   const reeds = new THREE.InstancedMesh(reedTuftGeo(), mat, RD.clumps), cats = new THREE.InstancedMesh(cattailGeo(), mat, RD.cattails);
   let n = 0, nc = 0;
   for (let t = 0; t < RD.clumps * 40 && n < RD.clumps; t++) {   // densest at the shore, thinning toward open water, irregular outer edge (reach W varies along the shore)

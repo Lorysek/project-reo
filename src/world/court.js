@@ -19,8 +19,8 @@ export function shingleRows(len, sl, seed) {   // overlapping rows of wooden shi
   function out(base, cx, i) { return _col.copy(base).lerp(light, smooth(.55, .72, fbm(cx * .18 + seed, i * .35, 2)) * .55); }
   return merge(parts);
 }
-export function buildCourt(scene) {
-  const K = COURT, L = K.len, Wd = K.wid, P = K.porch, parts = [], wc = C.courtWood, wallH = 3.3, lh = .47, n = Math.round(wallH / lh), top = .25 + wallH;
+export function buildCourt(scene, K = COURT) {   // Radim's court, or another court descriptor of the same shape (Lhota's)
+  const L = K.len, Wd = K.wid, P = K.porch, parts = [], wc = C.courtWood, wallH = 3.3, lh = .47, n = Math.round(wallH / lh), top = .25 + wallH;
   parts.push(paint(new THREE.BoxGeometry(L + .6, .45, Wd + .6), C.greyB, M4(0, .02, 0), .08));                  // low stone sill
   parts.push(paint(new THREE.BoxGeometry(L - .3, wallH, Wd - .3), '#3B2A1C', M4(0, .25 + wallH / 2, 0)));        // dark gaps between the logs
   const doorHW = 1.25, doorH = 2.3;
@@ -56,11 +56,11 @@ export function buildCourt(scene) {
   smokeSources.push(mesh.localToWorld(new THREE.Vector3(L / 2 + .3, yR - 1, 0)));                                // faint smoke from the gable smoke hole
   { const c0 = K.toW(0, 0); markRect(c0.x, c0.z, L / 2 + .45, Wd / 2 + .45, K.ry); }
   for (const px of [-pl / 2 + .3, -pl / 6, pl / 6, pl / 2 - .3]) { const q = K.toW(px, pz1 - .25); markBlocked(q.x, q.z, .2); }
-  buildCourtyard(scene, pz1);
+  buildCourtyard(scene, pz1, K);
   buildGranary(scene, K.granaryP); buildShed(scene, K.shedP);
 }
-export function buildCourtyard(scene, z0) {   // low wattle fence with its own gateway, bench on the porch, tall banner pole
-  const K = COURT, z1 = YARD1, hw = K.yardHalf, g = K.yardGate, parts = [], blocks = [];
+export function buildCourtyard(scene, z0, K = COURT) {   // low wattle fence with its own gateway, bench on the porch, tall banner pole
+  const z1 = K.yard1 ?? YARD1, hw = K.yardHalf, g = K.yardGate, parts = [], blocks = [];
   const fence = (x0, zA, x1, zB) => { const len = Math.hypot(x1 - x0, zB - zA), n = Math.max(1, Math.round(len / 1.1)), ang = Math.atan2(zB - zA, x1 - x0);
     for (let i = 0; i <= n; i++) { const t = i / n; parts.push(paint(new THREE.CylinderGeometry(.05, .06, .95, 4), C.wood, M4(lerp(x0, x1, t), .47, lerp(zA, zB, t)))); }
     for (const y of [.35, .7]) parts.push(paint(new THREE.BoxGeometry(len, .1, .06), C.woodLight, M4((x0 + x1) / 2, y, (zA + zB) / 2, 0, -ang, 0)));

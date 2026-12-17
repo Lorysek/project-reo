@@ -44,7 +44,7 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `utils/noise.js`, `utils/math.js` | `hash2`, `vnoise`, `fbm`; `clamp`, `lerp`, `smooth`, `angDiff`. |
 | `utils/geometry.js` | `M4`, `paint()` (one colour per face baked into vertex colours), `merge`, `jitter()`. |
 | `world/constants.js` | Palette `C` (THREE.Color per `CONFIG.colors` entry) and world aliases (`W`, `TER`, `HALF`, `LAY`, `VIL`, `WL`, `NX`, `VX/VZ`, `polar`). |
-| `world/materials.js`, `world/chunks.js` | Shared vertex-colour material `matVC`; **chunks** (`ChunkedInstances`, `chunkOf`). |
+| `world/materials.js`, `world/chunks.js` | Shared vertex-colour material `matVC`; **chunks** (`ChunkedInstances` (optional own material), `ChunkedMerge`: static geometries merged into one mesh per chunk, `chunkOf`). |
 | `world/layout.js` | River polyline, lake and reed-bed frame (`reedInfo`), ridge, crossings (`BRIDGE`, `FORD`), rock town, houses, court, fortification ring (`ringInfo`, `GATES`). |
 | `world/heightmap.js` | Heightmap, faceted `heightAt`, refined shore cells, path/river/forest masks. |
 | `world/paths.js` | Path planning (slope-aware A*) with cut & fill. |
@@ -54,6 +54,7 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `world/water.js` | Water planes and the wave-time uniform. |
 | `world/rocks.js`, `world/sandstone.js` | Grey boulders, outcrops, fallen blocks (`buildRocks`); the sandstone rock town (oval-lobed towers; `TOWN_LOBES`: every tower's base ovals, for the map). |
 | `world/village.js`, `world/court.js`, `world/bridge.js` | Houses, smoke, palisade and gate towers, props, dummy meshes (`buildVillage`, `dummySpawns`); princely court and banners; the bridge. |
+| `world/lhotaLayout.js`, `world/lhotaTown.js`, `world/lhota.js` | The town of **Lhota** (§34): its hill, ring, earthworks, moat level (`waterLevelAt`), gates and bridge decks (`lhotaDeckAt`), no meshes; its town plan (houses, workshops, market, court, pads and street obstacles), no meshes; `buildLhota(scene)`: every mesh of the town. |
 | `world/firePits.js` | One fire pit per settlement (§32): `buildFirePits(scene)` (stones, logs, spit posts, flames, light, the spit with its meat, sparks and smoke), `firePits` (their places), `updateFirePits(dt, t)` (flames, light and the cooking look), `firePitOcclusion(scene, pit)` (the debug check that the camera sees it). |
 | `world/ford.js`, `world/reeds.js` | Ford (stones, foam rings, wading splashes); lake reed bed. |
 | `world/vegetation.js` | Forest mask (`computeForest`) and all instanced vegetation. |
@@ -111,14 +112,15 @@ The heightmap is 5-octave fBm (`noiseScale 0.011`), with **hand-placed landforms
 |---|---|
 | **Meadow plains** | `4.6 ± 2.5` from fBm, plus fine detail noise (about 3–7). |
 | **Upland ridge (north)** | Boundary line at z ≈ −0.46 · half, with a sine wave. The slope width alternates between **cliffs (5 units)** and **gentle slopes (24 units)**. The top is 12–18.5, and the ridge is wooded. |
-| **Three rounded hills** | Cosine-bell profile with a small flat top: (0.31, 0.48) 9 high, **with a hilltop clearing**; (−0.2, 0.69) 7 high; (0.72, 0.55) 6.5 high. |
+| **Two rounded hills → one** | Cosine-bell profile with a small flat top: (0.72, 0.55) 6.5 high. The two hills south of the river ((0.31, 0.48) and (−0.2, 0.69)) were replaced by **Lhota's hill** (below). |
+| **Lhota's hill** | One broad hill south of the river, opposite Radim (centre (0.117, 0.625) ≈ world (15, 80)): a flat top at 12 inside the town ring, a low flat mound (+0.8) under the princely court, natural noisy flanks 17–27 wide, gentler (34 wide) round the two gate approaches; the river and the lake are protected. The rampart, moat and outer lip are dug into it (§34.2). `lhotaTerrain` in `world/lhotaLayout.js`. |
 | **River valley** | Within 34 units of the river, the valley floor drops from 4.0 (east, upstream) to 2.6 (at the lake). The channel is half-width 3.2 with sloped banks and a bed at 0.6. |
 | **Lake basin** | At the lowest point (−0.64, 0.406), radius 0.133 · half with an irregular shoreline. The surroundings slope down to 2.6 and the bed is at 0.2. |
 | **Reed shelf** | On the meadow side of the lake (`reeds.angle` 215°, toward the north-west), a shallow shelf about 10 units along the shore (`length` 13 including the fades at both ends). It reaches 3–5 units into the lake (the reach varies along the shore with noise and shortens toward the ends). Its depth grows from 0.15 at the shore to 0.55 at its outer edge, then it drops to the normal lake bed. On land it forms a gentle, low mudflat bank. |
 | **Village terrace** | Flat at 6.4 within a radius of 30, tilted 0.02 toward the river, and blended out over 16 units. |
 | **Ring earthworks** | The rampart and ditch are dug into the heightmap (see §8.2). |
 | **Ford** | The river is 2.4 wider there, the bed is raised to 1.6 (water 0.4 deep), and the banks are widened by 2.5 so they slope gently into the water. |
-| **Levelled pads** | Every house, the garden, the court (raised +0.35), its courtyard and its outbuildings are flattened. |
+| **Levelled pads** | Every house, the garden, the court (raised +0.35), its courtyard and its outbuildings are flattened; the same for Lhota's houses, workshops, stalls, gardens and court (`LPADS`). |
 | **Paths** | Cut and fill (see §6). |
 
 `heightAt(x, z)` returns the **exact height of the triangulated surface**, including the finer shore cells, so the hero, trees and objects sit exactly on the faceted ground. `coarseHeightAt()` samples only the 1-unit grid. `groundY()` also includes the bridge deck.
@@ -141,7 +143,7 @@ Colours are **per vertex**, blended from smooth material layers (smoothstep weig
 10. Only **±4.5% low-frequency brightness** noise, and slightly wavy borders.
 
 ### 5.1 Shorelines: one fixed rule, by distance
-Every shoreline (river, lake, ford) uses the same zones, in this order away from the water. The order never changes or mixes:
+Every shoreline (river, lake, ford, **Lhota's moat**) uses the same zones, in this order away from the water. The order never changes or mixes:
 
 | Zone | Distance from the water edge | Colour |
 |---|---|---|
@@ -169,17 +171,18 @@ Every shoreline (river, lake, ford) uses the same zones, in this order away from
 
 - **Planned, not drawn by hand:** A* runs on a 2-unit grid with **16 move directions** and **slope awareness**. Moves steeper than a **0.24 grade** (about 13°) are forbidden, and cost grows with grade² (×16). This produces paths that wind around steep ground and climb hills and the ridge in switchbacks.
 - **Merging:** cells already used by an earlier path cost ×0.55, so paths merge into shared trunks.
-- **Forbidden areas:** water, house, court and garden footprints, and the rampart and ditch band. Paths can only pass the fortification through the gates.
+- **Forbidden areas:** water (the moat's at its own level), house, court and garden footprints (Radim's and Lhota's, plus Lhota's stalls, workshops, pits, woodpiles, well and the court enclosure), and the rampart and ditch band (Lhota's rampart, moat and lip too). Paths can only pass a fortification through its gates.
 - **Routes** (`layout.routes`), each a chain of points of interest:
-  - Village → Gate A → bridge → hilltop clearing.
+  - Village → Gate A → bridge → the hill in the south-east (0.72, 0.55).
   - Village → Gate B → rock town.
   - Village → Gate B → lake shore.
-  - Village → Gate B → ford → second hill.
   - Village → Gate A → east map edge.
   - Village → Gate A → east ridge rocks.
-  - Hilltop clearing → third hill.
+  - Village → Gate B → ford → **Lhota's gate A → Lhota's market**.
+  - Lhota's market → Lhota's gate B → the hill in the south-east; Lhota's market → the princely court's gate.
+  - Route tokens for Lhota: `LHOTA_A`, `LHOTA_B` (straight through the gate passage and over the moat bridge, like the village gates), `LHOTA_MARKET`, `LHOTA_COURT`.
 - **Crossings** (gate passages, bridge, ford) are straight segments that are not planned. Their dry approaches are still coloured as path.
-- **Smoothing and cut & fill:** paths are Chaikin-smoothed (3 passes). The centreline heights are smoothed, then the terrain is **cut and filled** so each path is level from side to side (blend radius about 4.9, sunk 0.12). Cut and fill is suppressed on the rampart and ditch.
+- **Smoothing and cut & fill:** paths are Chaikin-smoothed (3 passes). The centreline heights are smoothed, then the terrain is **cut and filled** so each path is level from side to side (blend radius about 4.9, sunk 0.12). Cut and fill is suppressed on the rampart and ditch, and on Lhota's rampart, moat and lip.
 
 ---
 
@@ -268,6 +271,7 @@ The village centre is at (0.156, −0.22) · half, on the terrace (§4). The **3
   - a **steep four-sided roof** of dark shingles `#4A4540`, with a finial and a slowly turning **weather vane**
 - **Seamless join:** the palisade runs right up to both sides of each tower.
 - **Walkability:** the rampart band (s from −3.2 to 4.4) is blocked, except the two gate corridors (half-width 1.0). The **only way in or out** is over the causeways and through the gates.
+- `buildGateTower(scene, g, T)` takes optional sizes `T = { B, P, wallH, passH, steps }`; Radim's towers use the defaults above, Lhota's are larger (§34.3).
 
 ### 8.4 Princely court
 - **Placement:** north side of the village (angle 300°, 12.5 from the centre), facing the centre, on a pad **raised 0.35**, with open space in front of it.
@@ -282,6 +286,7 @@ The village centre is at (0.156, −0.22) · half, on the terrace (§4). The **3
   - **Raised granary** on posts with mushroom stones, a shingle roof and a ladder (measured 580 tris).
   - **Open stable or shed** with a lean-to roof, hay and a manger (measured 368 tris).
 - **Collision:** walls, fences, outbuildings and the porch posts are blocked. The courtyard is reached through its gateway (checked with A*).
+- `buildCourt(scene, K)` builds any court descriptor of the same shape as `COURT` (`layout.js`): Lhota's court is the second (§34.5).
 
 ### 8.5 Bridge
 - A wooden plank bridge with an arched deck, railings and piles. It crosses the river at the `bridgeHint` point, perpendicular to the flow.
@@ -472,14 +477,14 @@ The bound keys skip their browser default (F5 reload, F3 find). The left HUD lis
 
 **Walk grid:** 256 × 256 cells of 1 unit. A cell is **blocked** if it is:
 - on the map border
-- water (height below 2.1), **except the ford zone** (riverbed above 1.4)
+- water (height below 2.1; in Lhota's moat below its own level + 0.1, `waterLevelAt`), **except the ford zone** (riverbed above 1.4)
 - on a slope **steeper than 35°** (`tan 35° ≈ 0.70`)
-- in the rampart and ditch band, **except the two gate corridors**
+- in the rampart and ditch band, **except the two gate corridors**; Lhota's rampart band likewise, except its two wide gate passages
 - occupied by house, court, outbuilding, well, fire pit or log-stack footprints, palisade posts, fences (except the gateways), tree trunks, rocks (oval sandstone tower footprints plus their chasms, grey boulders and outcrops), **big ford stones**, **reed tufts** or dummies
 
 Water is tested with `heightAt`, which includes the finer shore cells, so the walkable edge follows the smoothed shoreline.
 
-The bridge deck is always walkable.
+The bridge deck and Lhota's two moat bridges are always walkable (`groundY` stands on their decks).
 
 **Hero A\*:**
 - 8 directions, no corner cutting, octile heuristic, up to 150,000 iterations.
@@ -915,6 +920,7 @@ Each settlement is plain data: `{ id, name, type: 'village' | 'town', center, ra
 | Id | Name | Type | Centre | Radius | Respawn point | Fire pit |
 |---|---|---|---|---|---|---|
 | `radim` | Radim | village | (0, 0) | 32 | (3, 2): the hero's start point, measured world (22.5, −26.5) | (−4.5, 1): the open ground west of the centre |
+| `lhota` | Lhota | town | (−5, 108.2): world (15, 80), the hilltop south of the river | 46: just past the walkable inside along the oval's long axis, so the name shows on the bridges | (−5.5, 111.7): beside the market, world (14.5, 83.5) | (−3, 106.7): the market square, world (17, 78.5), open toward the camera (debug check: not hidden) |
 
 ### 24.2 Place name (`ui/placeName.js`, `#placename` in `index.html`)
 Walking into a settlement's radius shows its **plain name** ("Radim"; the settlement type stays in the data but is not shown) at the top centre of the screen, in a serif face: it fades in, stays and fades out over `placeName.time` (3.2 s). Leaving and entering again shows it again; it also shows at the start of a game and after waking up in a settlement.
@@ -934,9 +940,9 @@ The death screen is visual only (it follows the player's `deadT` and the `respaw
 Painted **once at startup** from the world data, without rendering the 3D scene: a 1024 × 1024 canvas (`pxPerUnit` 4, world-aligned: pixel (px, py) is world (px, py) / 4 − 128). Per pixel:
 - the terrain's own **vertex colours** (`vcolAt`, converted from linear to sRGB): grass, meadow, drier upland, forest floor, paths, earthworks, slope dirt and rock, river bed;
 - **forest** canopy (from the forest mask, dappled), the **rock town**: pines and every sandstone tower's base oval (`TOWN_LOBES`, with a darker rim), **grey rock faces** (their weight `WV`);
-- **water** below the water level, darker with depth; the **ford** lighter with pebbles; the **bridge** planks; the **palisade** line (open at the gates);
+- **water** below the water level (Lhota's moat below its own, `waterLevelAt`), darker with depth; the **ford** lighter with pebbles; the **bridge** planks and Lhota's two moat bridges; the **palisade** lines, Radim's and Lhota's (open at the gates);
 - **hillshading** from the heightmap gradient (light from the screen's upper left, strength `hillshade` 0.6, subtle), and everything leans `tint` (10%) toward the parchment colour.
-Then the **building footprints** are drawn as crisp rectangles: houses, the princely court, granary and shed, gate towers, the court yard and the garden. Deterministic (hash noise only, no `rand`). Measured: about 0.4–0.7 s during loading ("Drawing the map…").
+Then the **building footprints** are drawn as crisp rectangles: houses, the princely court, granary and shed, gate towers, the court yard and the garden; for Lhota: its houses and workshops, the market stalls, the court with its yard, granary and stable, the court enclosure (a line open at its gate), its gardens and gate towers. Deterministic (hash noise only, no `rand`). Measured: about 0.4–0.7 s during loading ("Drawing the map…").
 
 ### 25.2 Drawing a view (`map/mapView.js`)
 Both maps draw through one renderer: the image **turned 45° like the isometric camera** (screen right = world (x − z)/√2, screen down = world (x + z)/√2), so "up" on the screen is "up" on the map; then the **fog** layer (§25.4), the world's edge, and the **markers**:
@@ -1210,20 +1216,20 @@ gear, so they never drop equipment.
 ### 31.4 Placement (`data/spawners.json`, habitats §20.7)
 | spawn point | kind × count | habitat | measured place (world) | wander |
 |---|---|---|---|---|
-| sheep-west, sheep-south | sheep × 3, × 2 | meadow | (−21, −17), (40, 29) | 3 |
+| sheep-west, sheep-south | sheep × 3, × 2 | meadow | (−21, −17), (41, 21) | 3 |
 | goat-west, goat-south | goat × 3, × 2 | meadow | (−50, −40), (60, 12) | 4 |
 | cow-river, cow-east | cow × 2, × 3 | meadow | (−24, 0), (90, −40) | 3 |
-| doe-south, doe-east | doe × 1, × 2 | forest | (−41, 36), (76, 31) | 12 |
+| doe-south, doe-east | doe × 1, × 2 | forest | (−43, 38), (75, 32) | 12 |
 | stag-east, stag-upland | stag × 1, × 1 | forest, upland | (100, 4), (−10, −100) | 14 |
 | moose-southwest, moose-upland | moose × 1, × 1 | deepForest, upland | (−107, 87), (−94, −94) | 14 |
-| boar-east, boar-south | boar × 2, × 1 | deepForest | (104, 60), (−32, 52) | 8 |
+| boar-east, boar-south | boar × 2, × 1 | deepForest | (105, 59), (−90, 123) | 8 |
 | wolves-upland, wolves-east | wolf × 3, × 2 | upland, deepForest | (40, −110), (115, 20) | 10 |
 | bear-upland | bear × 1 | upland | (100, −111) | 8 |
 | spiders-rocktown | spider × 3 | rocks | (−60, −95), the rock town | 6 |
 | centipedes-ravine | centipede × 2 | ravine | (−41, −122), (−49, −119): a forest hollow on the upland, north-west of the rock town's edge, no path within 8 units | 6 |
 
 Herds graze on the meadows round Radim (livestock may come close); every aggressive or pack animal is at least 30 units beyond
-Radim's radius (the nearest: wolves-upland, 52; the centipedes about 113 from Radim's centre). The bandit camp's place is unchanged.
+Radim's radius (the nearest: wolves-upland, 52; the centipedes about 113 from Radim's centre) and Lhota's: **boar-south moved** from (−55, 83) (8 units outside Lhota's edge) to the deep forest in the far south-west, `near` (−112, 144), measured (−90, 123), about 113 from Lhota and 30 from the moose. The bandit camp's place is unchanged.
 
 ### 31.5 Models and animation (`animals/`, `CONFIG.animalLooks`, `CONFIG.animalAnim`)
 - **Quadrupeds** reuse the mount system (§30.5): the same 37-bone skeleton and gait kit, built for each species' proportions
@@ -1346,3 +1352,95 @@ undulate, bob }, wave, wavelength, moveBlend, runBlend, halfLength, rattle { pla
 - **The current combat target** keeps its name visible (no timer) just above its health bar.
 - Labels are hidden while the menu or the character creation is open (the timers stop too). Health bars of enemies, animals and NPCs are 60 % of their former height (3.6 px, the length unchanged, §20.5).
 - **Config** (`src/config.js`): `nameLabels { showTime 5, fadeTime 0.5, fontSize 15, scaleMin 0.7, scaleMax 2, barGap 7, smooth 0.25, fallbackTop 2.2, lift { human, quad, spider, centipede, stag, moose }, colors { neutral, friendly, hostile } }`.
+
+## 34. Lhota, the fortified town (`world/lhotaLayout.js`, `world/lhotaTown.js`, `world/lhota.js`, `CONFIG.layout.lhota`)
+A second, larger settlement on the far side of the river from Radim: a walled town on a hilltop, reached from Radim over the
+ford. Everything is generated from `CONFIG.layout.lhota` (sizes, ring, moat, gates, town plan); the settlement entry (name,
+radius, respawn point, fire pit) is data in `data/settlements.json` (§24.1).
+
+### 34.1 The hill
+- Where the two small hills south of the river were (§4), one **broad hill** centred at (0.117, 0.625) ≈ world (15, 80).
+- **Flat top at 12** inside the ring, with a **low flat mound** (+0.8, flat within 11 of the court, easing out by 18) under the
+  princely court: the town's highest point.
+- **Flanks** 17–27 wide (noise), widened to 34 round the two gate approaches so the paths climb gently; the river and the
+  lake keep their banks (the hill fades out before them). `lhotaTerrain` runs in `rawHeight` after the reed shelf.
+
+### 34.2 Ring, rampart and moat
+- **Ring:** an irregular rounded oval (`rx` 51, `rz` 30.5, turned −10°, wobble 0.055), scaled so the **enclosed area is 2.5 ×
+  Radim's** (Radim's ring 1,962 units² → Lhota 4,904). `lhotaS(x, z)`: signed distance from the palisade line (− inside).
+- **Rampart:** an earthen bank on the hilltop edge, crest +1.8 at the palisade, inner foot 6 units in, outer face down to the moat.
+- **Moat:** water-filled, 5–6 wide at the water (inner bank 1–2.6, outer bank 6.8–8.8 from the palisade), bed 2.9 below the
+  top, water at **10.9** (top − 1.1: `WM`; `waterLevelAt(x, z)` gives it inside the moat and the normal level `WL`
+  elsewhere, so the shore distance field, the shore zones, the grid, the bed colour, the map and the scatter rules all work on
+  it). The water is 1.8–2.05 deep; about 30 % of its length is **silted up** (by noise: the bed rises to 1.45 below the top,
+  0.35 under the water), and there reeds cross most of the width. Beyond the moat a low lip, then the hill flank.
+- **Water:** a still flat strip at `WM`, colour `#6FA89A` (slightly murky, translucent), one mesh per chunk; 46
+  **lily pads** (some flowering) in small groups on the open water.
+- **Reeds and cattails:** the lake's reed tuft and cattail models and sway material (`reedMaterial` in `reeds.js`), up to
+  2,600 tufts and 120 cattails, in patches along both banks and across the silted stretches, instanced per chunk.
+- **Banks** follow §5.1 (water, wet mud, muddy bank, damp green, grass) from the same distance field.
+
+### 34.3 Palisade, wall-walk and gates
+- **Palisade:** the sharpened, weathered logs of Radim (same model and colours), **1.3 × taller**, 1.15 × thicker, every
+  0.5 on the rampart crest; open only at the gates. Instanced per chunk; each log blocks its cell.
+- **Wall-walk (ochoz):** a plank walkway along the inner side near the top (deck 2.35 above the crest, 1.05 wide, 0.75 in
+  from the logs) on two rows of posts every 2.2, cross beams, three plank runs and a two-rail railing on the inner edge;
+  **stairs** (flights down the rampart's inner slope) and **leaning ladders** at six places. Decorative: not walkable.
+- **Gates:** two, on roughly opposite sides: **A** (243°) faces the ford, **B** (50°) faces the south-east countryside.
+  Gate towers in Radim's style (`buildGateTower` with sizes): 5.2 wide, walls 4.4, a passage **3.6 wide and 3.3 high** (2 ×
+  Radim's width, high enough for a wagon), two large open door leaves, gallery, shingled roof and vane.
+- **Bridges:** at each gate a sturdy plank bridge (3.6 wide, slightly arched) crosses the moat from the gate to the outer
+  bank, on two pile bents, with posts and two rails each side. Their decks are walkable (`lhotaDeckAt`, `groundY`).
+- **Cart:** a two-wheeled wooden cart with a barrel and a sack stands beside the road just outside gate B, for scale.
+- **Walkability:** the moat water is blocked (below `WM` + 0.1), the rampart band is blocked except the two gate passages
+  (half-width 1.7), so the town can only be entered **over the two bridges and through the gates**. Riding animals fit
+  (checked with A* for the donkey, gelding and warhorse, clearance 1.2–1.5, through both gates).
+
+### 34.4 Inside the town (`CONFIG.layout.lhota.town`, positions relative to the centre)
+- **12 houses** in Radim's style (`houseGeometry`: log, wattle-and-daub, long houses and sunken houses; thatched, no
+  chimneys), two long houses with smoke through the thatch; doors face the market.
+- **3 workshops:** open-sided sheds (corner posts, plank back wall, thatched gable roof), a workbench with a hammer, an axe
+  and tools on the wall; two have a **forge hearth** (stone ring, embers, bellows) with an anvil on a stump and a quench
+  trough, the third crates and staves.
+- **4 storage pits** (earth rim, plank collar, thatched cone), **6 woodpiles** (some with a chopping block and axe),
+  **3 fenced gardens** (wattle fence with an entrance gap, vegetable rows, beans on sticks).
+- **Market square** near the centre: bare trampled earth (radius 8.5), **4 stalls** (posts, counter with baskets of
+  apples and grain, a sloping two-tone awning in muted colours `stallCloth`, a valance, barrels, sacks and clay pots),
+  a **well** like Radim's, and the town's **fire pit** (§32; built from `settlements.json`, open toward the camera, the
+  debug check finds it unhidden; cooking works there like in Radim).
+- **Streets:** the paths (§6) connect gate A → market → gate B, and the market → the court's gate.
+
+### 34.5 The princely court
+- In the east of the town, on the mound (its highest point), facing the market: a court like Radim's (`buildCourt(scene,
+  LCOURT)`): a **19 × 7 long house** with porch, its own fenced courtyard with gateway and banner pole, a raised granary
+  and a stable.
+- **Inner palisade:** its own enclosure, an oval (15.5 × 10.5 round the court) of sharpened logs **lower than the town
+  wall** (0.8 × Radim's height), with **one gate** toward the market (posts, lintel, two door leaves open inward).
+
+### 34.6 Data, map and spawners
+- `data/settlements.json`: `lhota`, type `town` (§24.1). Its name shows on entering (radius 46: on the bridges), on the
+  minimap and on the full map (explored only), and death respawn uses the nearest settlement as before.
+- The map image (§25.1) paints the moat, the wall line, both bridges, the towers, houses, workshops, stalls, the court and
+  its enclosure.
+- **boar-south** moved away from Lhota (§31.4); every other dangerous spawner was already far enough.
+
+### 34.7 Performance (measured 2026-12-17, same browser and window, both versions back to back)
+An uncapped render loop (3 runs of 4 s each, frames timed in the page) and the F3 profiler:
+
+| View | Before (last commit) | After |
+|---|---|---|
+| Radim start view (hero 22.5, −26.5) | **76 FPS** (75.5–76.2), 503 draws, 543k tris; F3: 58–62 FPS, 505 draws, 673k tris, CPU 4.6 ms, GPU 12.9–13.3 ms (85 %) | **72.5 FPS** (72.2–72.7, **−4.6 %**), 540 draws, 581k tris; F3: 540 draws, 710k tris, CPU 4.7 ms |
+| Lhota (hero 13.5, 82; before: the bare hill) | 84 FPS, 262 draws, 415k tris; F3: 263 draws, 546k tris, GPU 13.6 ms | **77 FPS**, 248 draws, 555k tris; F3: 250 draws, 686k tris, CPU 4.65 ms, GPU 14.4 ms |
+
+- How it stays cheap: palisade logs (town ring and court enclosure, about 630) and lily pads are `ChunkedInstances`; houses,
+  workshops, stalls, props, gardens, the wall-walk, stairs, ladders, bridges and the cart are merged into **one mesh per
+  chunk** (`ChunkedMerge`); reeds and cattails are instanced per chunk; the moat water is one mesh per chunk. Inside the
+  town the whole of Lhota costs about 65 draw calls ("village" in F3).
+- The first build had the moat water and the reeds as single meshes whose bounds spanned the whole ring: from Radim they
+  passed the frustum test and drew every tuft (Radim −9.7 %). Chunking them fixed it.
+- The remaining extra draws at Radim (+37) come from the **reshuffled scatter** (rocks +8, vegetation +4, their shadows),
+  not from Lhota (one Lhota object falls in Radim's shadow box).
+- **Reshuffle:** reshaping the hills and building the town change the terrain and draw from the one `rand` stream
+  (deterministic), so trees, bushes and rocks across the map are placed differently from before (same rules, same
+  density). Radim's buildings, fortification, NPCs and fixed objects are unchanged; the paths are re-planned (the routes
+  south of the river changed), so their exact course may shift slightly.

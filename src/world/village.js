@@ -46,9 +46,9 @@ export function roofParts(w, d, top, slopeDeg, ov, parts, gableCol, seed = 1) {
   return yR;
 }
 export const smokeSources = [], smokePuffs = [];
-export function buildSmoke(scene) {   // faint thin wisps of low-poly puffs rising through the roof ridge
+export function buildSmoke(scene, from = 0) {   // faint thin wisps of low-poly puffs rising through the roof ridge (sources from index `from`)
   const geo = new THREE.IcosahedronGeometry(1, 0);
-  for (const src of smokeSources) for (let i = 0; i < 8; i++) {
+  for (const src of smokeSources.slice(from)) for (let i = 0; i < 8; i++) {
     const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: C.smoke, transparent: true, opacity: 0, depthWrite: false, flatShading: true }));
     m.renderOrder = 6; scene.add(m); smokePuffs.push({ m, src, ph: i / 8, sp: rr(.9, 1.1) }); }
 }
@@ -57,7 +57,7 @@ export function updateSmoke(t) {
     s.m.position.set(s.src.x + p * 1.6 + Math.sin(t * .8 + s.ph * 9) * .15, s.src.y + p * 3.4, s.src.z + p * .7);
     s.m.scale.setScalar(.12 + p * .45); s.m.rotation.set(p * 3, p * 2, 0); s.m.material.opacity = Math.sin(Math.PI * p) * .2; }
 }
-export function buildHouse(scene, H) {
+export function houseGeometry(H) {   // one merged geometry (local: door toward +z) and the roof ridge height
   const parts = [], { w, d } = H; let top;
   if (H.type === 'log' || H.type === 'long') {          // stacked round logs with interlocking corners
     const n = 5, lh = .42; top = n * lh;
@@ -74,14 +74,20 @@ export function buildHouse(scene, H) {
   const doorH = H.type === 'pit' ? 1.0 : 1.6;
   parts.push(paint(new THREE.BoxGeometry(.9, doorH, .12), '#3A2818', M4(0, H.type === 'pit' ? .5 : doorH / 2, d / 2 + .08)));
   if (H.type === 'pit') parts.push(thatchSlabGeo(1.4, 1.3, .3, 5).applyMatrix4(M4(0, 1.0, d / 2 + .45, .5, 0, 0)));   // thatched porch over the sunken entrance
-  const mesh = new THREE.Mesh(merge(parts), matVC); mesh.castShadow = mesh.receiveShadow = true;   // no chimneys anywhere
+  return { geo: merge(parts), yR };
+}
+export function buildHouse(scene, H) {
+  const { w, d } = H, { geo, yR } = houseGeometry(H);
+  const mesh = new THREE.Mesh(geo, matVC); mesh.castShadow = mesh.receiveShadow = true;   // no chimneys anywhere
   mesh.position.set(H.x, heightAt(H.x, H.z) - .05, H.z); mesh.rotation.y = H.ry; scene.add(mesh);
   if (H.smoke) { mesh.updateMatrixWorld(true); smokeSources.push(mesh.localToWorld(new THREE.Vector3(w * .18, yR + .3, .15))); }   // smoke seeping through the thatch
   markRect(H.x, H.z, w / 2 + .35, d / 2 + .35, H.ry);
 }
 export const vanes = [];
-export function buildGateTower(scene, g) {   // log tower with gate passage, open doors, lookout gallery, shingled pyramid roof, finial + vane, steps
-  const B = RING.towerHalf, P = RING.passageHalf, wallH = 3.4, passH = 2.3, lh = .34, parts = [], wood = () => pickR(C.palisade);
+// log tower with gate passage, open doors, lookout gallery, shingled pyramid roof, finial + vane, steps up from the causeway.
+// T (optional) resizes it: { B tower half-width, P passage half-width, wallH, passH, steps } (Lhota's towers: a wagon-wide passage)
+export function buildGateTower(scene, g, T = {}) {
+  const B = T.B ?? RING.towerHalf, P = T.P ?? RING.passageHalf, wallH = T.wallH ?? 3.4, passH = T.passH ?? 2.3, lh = .34, parts = [], wood = () => pickR(C.palisade);
   parts.push(paint(new THREE.BoxGeometry(2 * B + .3, 1.5, 2 * B + .3), C.greyB, M4(0, -.75, 0), .1));                   // footing sunk into the rampart
   for (let y = lh / 2; y < wallH; y += lh) {                                                                             // horizontal log walls
     for (const s of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.26, lh * .9, 2 * B), wood(), M4(s * B, y, 0)));
@@ -106,8 +112,8 @@ export function buildGateTower(scene, g) {   // log tower with gate passage, ope
   for (const t of [-1, 1]) { const dx = .17 * t, dz = .985;                     // two heavy door leaves standing open (outward)
     parts.push(paint(new THREE.BoxGeometry(P, passH - .15, .13), C.wood, M4(t * P + dx * P / 2, (passH - .15) / 2, B + .1 + dz * P / 2, 0, Math.atan2(-dz, dx), 0)));
     parts.push(paint(new THREE.BoxGeometry(P * .9, .12, .16), C.greyB, M4(t * P + dx * P / 2, passH * .7, B + .1 + dz * P / 2, 0, Math.atan2(-dz, dx), 0))); }
-  const rise = RING.crest / RING.steps, run = RING.stepRun;                     // steps from the causeway up the bank to the gate
-  for (let i = 0; i < RING.steps; i++) { const top = -(i + .5) * rise; parts.push(paint(new THREE.BoxGeometry(2 * P + .5, top + 1.4, run), i % 2 ? C.wood : C.woodLight, M4(0, (top - 1.4) / 2, B + .15 + i * run + run / 2))); }
+  const nSteps = T.steps ?? RING.steps, rise = RING.crest / RING.steps, run = RING.stepRun;   // steps from the causeway up the bank to the gate
+  for (let i = 0; i < nSteps; i++) { const top = -(i + .5) * rise; parts.push(paint(new THREE.BoxGeometry(2 * P + .5, top + 1.4, run), i % 2 ? C.wood : C.woodLight, M4(0, (top - 1.4) / 2, B + .15 + i * run + run / 2))); }
   const mesh = new THREE.Mesh(merge(parts), matVC); mesh.castShadow = mesh.receiveShadow = true;
   mesh.position.set(g.crest.x, heightAt(g.crest.x, g.crest.z), g.crest.z); mesh.rotation.y = Math.atan2(g.dx, g.dz); scene.add(mesh);
   const vane = new THREE.Mesh(merge([paint(new THREE.BoxGeometry(.75, .04, .04), '#2E2A26', M4(0, 0, 0)), paint(new THREE.BoxGeometry(.03, .24, .34), '#2E2A26', M4(-.3, .1, 0)),

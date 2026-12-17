@@ -3,6 +3,8 @@ import { clamp, lerp, smooth } from '../utils/math.js';
 import { fbm, vnoise } from '../utils/noise.js';
 import { HALF, LAY, NX, TER, VIL, VX, VZ, W, WL } from './constants.js';
 import { FORD, PADS, REED, RH, RIVER, lakeEdgeDist, reedInfo, ridgeAt, ringOffset, toLocal } from './layout.js';
+import { lhotaTerrain } from './lhotaLayout.js';
+import { LPADS } from './lhotaTown.js';
 
 /* =====================================================================
    HEIGHTMAP — fBm noise + hand-placed landforms from CONFIG.layout
@@ -53,6 +55,7 @@ export function rawHeight(x, z, rd, rs) {
   { const R = reedInfo(x, z);                                                              // shallow reed shelf on the meadow side of the lake
     if (R.m > 0 && R.din > -4) { const shelf = WL - lerp(REED.depth[0], REED.depth[1], clamp(R.din / R.W, 0, 1)) + Math.max(0, -R.din) * .45;
       h = lerp(h, R.din >= 0 ? lerp(shelf, h, smooth(R.W - .5, R.W + 2.5, R.din)) : Math.min(h, shelf), R.m); } }
+  h = lhotaTerrain(h, x, z, rd, ld);                                                       // Lhota's hill: plateau, rampart, moat, flanks
   const dv = Math.hypot(x - VX, z - VZ), th = VIL.terrace - (z - VZ) * VIL.tilt;           // village terrace, tilted toward the river
   h = lerp(th, h, smooth(VIL.r, VIL.r + TER.terraceBlend, dv));
   h += ringOffset(x, z);                                                                   // rampart + ditch dug into the heightmap
@@ -61,7 +64,7 @@ export function rawHeight(x, z, rd, rs) {
 export function buildHeightmap() {
   rasterLine(RIVER, RH + TER.valleyWidth + 2, (k, d, s, t) => { if (d < TRD[k]) { TRD[k] = d; TRS[k] = (s + t) / (RIVER.length - 1); } });
   for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) { const k = j * TV + i; TH[k] = rawHeight(vx(i), vx(j), TRD[k], TRD[k] > 900 ? .5 : TRS[k]); }
-  for (const P of PADS) {   // flatten exactly under each house and the garden
+  for (const P of [...PADS, ...LPADS]) {   // flatten exactly under each house and the garden (Radim's and Lhota's)
     const pad = heightAt(P.x, P.z) + (P.raise || 0), R = Math.hypot(P.hw, P.hd) + 3;
     for (let j = 0; j < TV; j++) { const z = vx(j); if (Math.abs(z - P.z) > R) continue;
       for (let i = 0; i < TV; i++) { const x = vx(i); if (Math.abs(x - P.x) > R) continue;

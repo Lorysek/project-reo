@@ -16,5 +16,23 @@
       -4.5,
       1
     ]
+  },
+  {
+    "id": "lhota",
+    "name": "Lhota",
+    "type": "town",
+    "center": [
+      -5,
+      108.2
+    ],
+    "radius": 46,
+    "respawnPoint": [
+      -5.5,
+      111.7
+    ],
+    "firePit": [
+      -3,
+      106.7
+    ]
   }
 ]

@@ -3,11 +3,13 @@ import * as THREE from 'three';
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { HALF, TER, W, WL } from './constants.js';
 import { reedInfo } from './layout.js';
+import { waterLevelAt } from './lhotaLayout.js';
 import { FC, FH, FV, SR, TN, TPM, TV, coarseHeightAt, sampleV, shoreCell, vx } from './heightmap.js';
 
 /* =====================================================================
    SHORELINES — one fixed rule for every shore (river, lake, ford), by DISTANCE to the water edge:
-   water | wet dark mud (0–0.5) | muddy bank (0.5–1.5) | damp green (1.5–3) | grass.
+   water | wet dark mud (0–0.5) | muddy bank (0.5–1.5) | damp green (1.5–3) | grass. Lhota's moat has its own water
+   level (waterLevelAt): the field is traced against it there, so the moat's banks get the same zones.
    A signed distance field (+ on land) is traced from the faceted surface at the water level
    (marching squares), blurred, and stored in a DataTexture that the terrain shader samples per
    pixel. Cells near the edge are rebuilt 4×4 finer with heights that follow the smooth field, so
@@ -39,7 +41,7 @@ export function bankEdge(x, z) {   // same maths as shoreShader: t = 0 bare brow
 export let shoreTex = null;
 export function computeShore() {
   const N = SNN, H = new Float32Array(N * N), R = SHO.range[1] + 1, rc = Math.ceil(R / SHO.res);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = coarseHeightAt(sAt(i), sAt(j)) - WL;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) H[j * N + i] = coarseHeightAt(sAt(i), sAt(j)) - waterLevelAt(sAt(i), sAt(j));
   SDF.fill(R);
   const seg = (ax, az, bx, bz) => {   // unsigned distance from every nearby sample to one contour segment
     const i0 = Math.max(0, Math.floor((Math.min(ax, bx) + HALF) / SHO.res) - rc), i1 = Math.min(N - 1, Math.ceil((Math.max(ax, bx) + HALF) / SHO.res) + rc);
@@ -75,5 +77,5 @@ export function computeShore() {
     for (let sj = 0; sj <= SR; sj++) for (let si = 0; si <= SR; si++) { const fi = i * SR + si, fj = j * SR + sj, k = fj * FV + fi; if (done[k]) continue; done[k] = 1;
       const x = -HALF + fi * FC, z = -HALF + fj * FC, d = sampleSDF(x, z);
       const g = clamp(Math.hypot(ch(x + 1.5, z) - ch(x - 1.5, z), ch(x, z + 1.5) - ch(x, z - 1.5)) / 3, .06, 1.2);
-      FH[k] = lerp(ch(x, z), WL + d * g, sampleV(SW, x, z) * (1 - smooth(SHO.flatten[0], SHO.flatten[1], Math.abs(d)))); } }
+      FH[k] = lerp(ch(x, z), waterLevelAt(x, z) + d * g, sampleV(SW, x, z) * (1 - smooth(SHO.flatten[0], SHO.flatten[1], Math.abs(d)))); } }
 }

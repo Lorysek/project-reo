@@ -243,6 +243,11 @@ entry, and decimals use a point. Keys starting with `_` are comments.
   [x, z] (relative to the village centre, like `center`) is the settlement's one fire pit for cooking: put it in an open
   central spot the camera sees whole (no house, palisade, tree or NPC in front of it; debug mode F3 warns when it is hidden).
   Without it the game warns and puts the pit at the centre.
+  Two entries: **Radim** (`village`, the hero's start) and **Lhota** (`town`, the fortified town on the hill south of the
+  river: centre [−5, 108.2], radius 46, respawn point by the market, fire pit on the market square). `radius` is a circle
+  round the centre: the place name shows inside it, and dangerous spawners keep `spawning.safeDistance` beyond it. Keep it
+  just larger than the walkable inside (for Lhota's oval ring the long axis), so the name shows at the gates. The town's
+  buildings, walls and moat are not data: they are generated from `CONFIG.layout.lhota` (`src/config.js`).
 - **npcs.json**: friendly NPCs (role `merchant` / `elder`, `shop`, `dialogue`, position, facing, look; `look.pouch`
   colours a merchant's coin pouch). `buys`: what a merchant buys from the hero, `"all"` or a list of item types (e.g.
   `["food", "trophy"]`); without it the NPC buys nothing. Both merchants buy everything. `"flag": "testMerchant"` shows the NPC only while that config.json key is `true`.

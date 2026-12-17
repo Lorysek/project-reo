@@ -42,6 +42,8 @@ const CODE = {
     palisade: ['#7A6A58', '#5E5044', '#8C7D6A'],
     rkB: '#7A8087', rkWarm: '#8A8278', rkDark: '#5F656B',                                               // rock faces
     courtWood: ['#7A5A3C', '#6B4A2F', '#8C6A48'], courtShingle: ['#5A5048', '#6B5F55', '#4A4540'], banner: '#9E2B25',   // princely court
+    moatWater: '#6FA89A', stallCloth: ['#B8954A', '#9C5A44', '#6E7F8C', '#7D7F4E', '#CDBF9C'], ember: '#E2622A', emberHot: '#FFB04A',   // Lhota
+    iron: '#4A4E54', clay: '#A8714A', apple: ['#B8402A', '#8FB040', '#D9A43A'],
     forestFloor: '#5C7F35', damp: '#5E8F35', mudWet: '#4F3E2E', bank: '#6E5640', bankOlive: '#6F6A3E', dirt: '#8A7558',   // terrain layers + shore zones
     shelfBed: '#7D6B52', pebble: '#A29B8C',                                                             // muddy, pebbly bottom of the reed shallows
     reed: '#6F8F3A', reedDry: '#B5A65A', cattail: '#5A3E2A', lily: '#4F7D36', lilyFlower: '#F2EEE4',   // reed bed
@@ -75,9 +77,7 @@ const CODE = {
   layout: {
     ridge: { z: -.46, wave: .07, waveFreq: 3.2, gentleFreq: 2.6, gentlePhase: 1, cliffWidth: 5, slopeWidth: 24 },
     hills: [
-      { x: .31, z: .48, r: .23, h: 9, flat: .12, clearing: true },       // clearing on top, view over the valley
-      { x: -.2, z: .69, r: .18, h: 7, flat: .08 },
-      { x: .72, z: .55, r: .16, h: 6.5, flat: .08 },
+      { x: .72, z: .55, r: .16, h: 6.5, flat: .08 },   // the two small hills south of the river became Lhota's hill (lhota below)
     ],
     lake: { x: -.64, z: .406, r: .133,
             // shallow reed bed on the meadow side: `angle` = direction from the lake centre (deg), sizes in world units
@@ -103,15 +103,52 @@ const CODE = {
       garden: { a: 160, r: 16.8, w: 6, d: 4 },
       dummies: [[36, -4], [38.5, -7.5], [35.5, -11]],
       heroStart: [3, 2] },
-    // routes between points of interest; 'VILLAGE', 'GATE_A' / 'GATE_B' (the two gate towers), 'BRIDGE', 'FORD' or [x, z]
+    // Lhota: a fortified town on ONE broad, flat-topped hill south of the river (world units unless noted). The centre is a
+    // layout fraction; its marker, fire pit and respawn point are in data/settlements.json (id "lhota").
+    lhota: { x: .117, z: .625,
+      top: 12, slope: [17, 27], slopeNoise: 2.5,          // plateau height; width of the hill's flanks (varies round the hill), bumps
+      gentle: { width: 34, spread: 26 },                  // the flank is wider and gentler round each gate (the path approaches)
+      dome: { at: [30, -3], h: .8, flat: 11, R: 18 },             // a gentle rise toward the princely court (its highest point)
+      // irregular rounded ring: an ellipse (rx × rz, major axis turned by rot°) with a wobble, scaled so its area is area × Radim's
+      ring: { rx: 51, rz: 30.5, rot: -10, wobble: .055, area: 2.5,
+              crest: 1.8, rampart: [-6, -1.2],           // rampart: rises from s = -6 to its crest (−1.2 … 1.0), 1.8 above the town
+              moat: { inner: [1, 2.6], outer: [6.8, 8.8], depth: 2.9, water: 1.1, silt: { share: .3, depth: 1.45, scale: 2.2 } },
+              lip: 11,                                    // flat counterscarp beyond the moat; the hill's flank starts there
+              gates: [243, 50], towerHalf: 2.6, passageHalf: 1.8, passH: 3.3, wallH: 4.4,   // gate A faces the ford
+              bridge: { from: .8, to: 9.8, rise: .25 },  // over the moat: from the tower's outer face to the counterscarp
+              posts: { spacing: .5, height: 1.3, girth: 1.15 },   // logs 1.3 × Radim's, a little thicker
+              walkway: { y: 2.35, width: 1.05, inset: .75, postStep: 2.2, railH: .85, stairs: [270, 335, 20, 120, 165, 200] } },
+      // the town plan: positions [dx, dz] from Lhota's centre (world axes); doors face `face` (default: the market)
+      town: {
+        market: { at: [1, -1], r: 8.5, well: [-3.5, 3.5],
+                  stalls: [{ at: [-7.5, .5], w: 3.2, d: 2 }, { at: [-4, 7.2], w: 3, d: 2 }, { at: [5.2, -7.2], w: 3.2, d: 2 }, { at: [8.6, 2.6], w: 2.8, d: 1.9 }] },
+        houses: [
+          { type: 'long', at: [-17, -10], w: 7.5, d: 4.4, smoke: true }, { type: 'log', at: [-27, -12], w: 5, d: 4 },
+          { type: 'wattle', at: [-23, -1], w: 4.6, d: 3.6 }, { type: 'pit', at: [-35, -4], w: 4, d: 4 },
+          { type: 'log', at: [-27, 9], w: 5, d: 4.2 }, { type: 'log', at: [-14, 10], w: 5.2, d: 4 },
+          { type: 'long', at: [-24, 16], w: 7, d: 4.2, smoke: true }, { type: 'wattle', at: [-5, 17], w: 4.6, d: 3.6 },
+          { type: 'pit', at: [-13, 20], w: 3.6, d: 3.6 }, { type: 'log', at: [6, -16], w: 5, d: 4 },
+          { type: 'wattle', at: [14, -16], w: 4.4, d: 3.6 }, { type: 'log', at: [-4, -19.5], w: 4.8, d: 3.8 },
+        ],
+        workshops: [{ at: [7, 16], w: 4.6, d: 3.4, forge: true }, { at: [-35, 3.5], w: 4.2, d: 3.2 }, { at: [22, 12], w: 4.4, d: 3.2, forge: true }],
+        pits: [[-20, 6], [-29, -5], [10, 19], [-1, 21]],                   // covered storage pits
+        woodpiles: [[-11, -6], [-32, 14], [17, -11], [16, 6], [-19, 22], [4, 11]],
+        gardens: [{ at: [-20, -17], w: 6, d: 4 }, { at: [-38, 10], w: 5, d: 4 }, { at: [8, -22], w: 5.5, d: 3.6 }],
+        court: { at: [30, -3], face: [1, -1], len: 19, wid: 7, porch: 2.2, porchLen: .7, yardDepth: 3.6, yardHalf: 6.5, yardGate: 1.3, raise: .3,
+                 granary: [6.5, -5.8], stable: [-11.8, 3.9],    // court-local: x along the long house, z toward its front
+                 fence: { cz: 1.2, rx: 15.5, rz: 10.5, gateHalf: 1.6, posts: { spacing: .5, height: .8, girth: .9 } } },   // inner palisade, lower than the town's
+        cart: { gate: 1, at: 3.5, side: 4.2 } } },                       // the cart: outside gate B, beside the road
+    // routes between points of interest; 'VILLAGE', 'GATE_A' / 'GATE_B' (the two gate towers), 'BRIDGE', 'FORD' or [x, z];
+    // Lhota: 'LHOTA_A' / 'LHOTA_B' (over the moat bridge and through the gate), 'LHOTA_MARKET', 'LHOTA_COURT' (the court's gate)
     routes: [
-      ['VILLAGE', 'GATE_A', 'BRIDGE', [.31, .48]],
+      ['VILLAGE', 'GATE_A', 'BRIDGE', [.72, .55]],
       ['VILLAGE', 'GATE_B', [-.47, -.72]],
       ['VILLAGE', 'GATE_B', [-.55, .28]],
-      ['VILLAGE', 'GATE_B', 'FORD', [-.2, .69]],
+      ['VILLAGE', 'GATE_B', 'FORD', 'LHOTA_A', 'LHOTA_MARKET'],   // the main road: from the ford up to Lhota's river-side gate
       ['VILLAGE', 'GATE_A', [.98, -.31]],
       ['VILLAGE', 'GATE_A', [.16, -.78]],
-      [[.31, .48], [.72, .55]],
+      ['LHOTA_MARKET', 'LHOTA_B', [.72, .55]],                    // through the far gate into the countryside
+      ['LHOTA_MARKET', 'LHOTA_COURT'],
     ],
     pathHalfWidth: 1.1, pathMaxGrade: .24, pathGradeCost: 16, pathReuse: .55,
     // the ONLY sandstone: a rock town inside one upland forest (pillar sizes in world units)

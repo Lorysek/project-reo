@@ -8,6 +8,7 @@ import { C, HALF, LAY, WL } from './constants.js';
 import { injectCloudShadow } from '../shaders/cloudShadow.js';
 import { CS, NCH } from './chunks.js';
 import { RH, inRockTown, ringInfo } from './layout.js';
+import { LR, lhotaInfo, waterLevelAt } from './lhotaLayout.js';
 import { TC, TH, TN, TPM, TRD, TV, coarseHeightAt, heightAt, pathMaskAt, sampleV, shoreCell, slopeAt, vx } from './heightmap.js';
 import { VCOL } from './terrain.js';
 import { rockShader } from '../shaders/rock.js';
@@ -27,7 +28,8 @@ export function computeRockFaces() {
   const RF = LAY.rockFaces;
   for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) { const k = j * TV + i, x = vx(i), z = vx(j), h = TH[k];
     const slope = Math.hypot(TH[k + (i < TN ? 1 : 0)] - TH[k - (i > 0 ? 1 : 0)], TH[k + (j < TN ? TV : 0)] - TH[k - (j > 0 ? TV : 0)]) / (2 * TC);
-    const ri = ringInfo(x, z), ew = smooth(-4.4, -3.4, ri.s) * (1 - smooth(4.6, 5.6, ri.s));
+    const ri = ringInfo(x, z), ls = lhotaInfo(x, z).s, ew = Math.max(smooth(-4.4, -3.4, ri.s) * (1 - smooth(4.6, 5.6, ri.s)),
+      smooth(LR.rampart[0] - 1.5, LR.rampart[0] - .5, ls) * (1 - smooth(LR.lip, LR.lip + 1.5, ls)));   // no rock on Radim's or Lhota's earthworks
     RW[k] = smooth(RF.slope[0], RF.slope[1], slope) * (1 - ew) * (inRockTown(x, z, 6) ? 0 : 1) * smooth(WL + .4, WL + 1.4, h) * (1 - smooth(.05, .3, TPM[k]))
       * (1 - smooth(.04, .25, TCUT[k])) * smooth(RH + 4, RH + 8, TRD[k]); }   // not on path cuttings or river banks
   for (let j = 0; j < TN; j++) for (let i = 0; i < TN; i++) { const a = j * TV + i; if (!shoreCell[j * TN + i] && Math.max(RW[a], RW[a + 1], RW[a + TV], RW[a + TV + 1]) > .04) rockCell[j * TN + i] = 1; }
@@ -132,7 +134,7 @@ export function decorateRockFaces() {   // embedded outcrops & slabs, scree at t
   for (let i = 0, t = 0; i < RF.scree && t < 8000; t++) { let [x, z] = inCell();
     if (rand() < .6) {   // roll downslope to the foot of the face
       for (let s = 0; s < 14; s++) { const gx = heightAt(x + .5, z) - heightAt(x - .5, z), gz = heightAt(x, z + .5) - heightAt(x, z - .5), gl = Math.hypot(gx, gz) || 1; x -= gx / gl * .5; z -= gz / gl * .5; if (sampleV(RW, x, z) < .1) break; }
-      if (sampleV(RW, x, z) > .25 || slopeAt(x, z) > .5 || heightAt(x, z) < WL + .3 || pathMaskAt(x, z) > .3) continue;
+      if (sampleV(RW, x, z) > .25 || slopeAt(x, z) > .5 || heightAt(x, z) < waterLevelAt(x, z) + .3 || pathMaskAt(x, z) > .3) continue;
       const s = rr(.12, .38); GBOULDERS[Math.floor(rand() * 3)].add(x, heightAt(x, z) - s * .3, z, rr(0, 6), s, s * .7, s, .1); }
     else { if (rockNormalY(x, z) < .85) continue; const s = rr(.1, .28); GBOULDERS[Math.floor(rand() * 3)].add(x, rockY(x, z) - s * .25, z, rr(0, 6), s, s * .7, s, .1); }   // on ledges
     i++; }

@@ -12,6 +12,8 @@ import { WV } from '../world/rockFaces.js';
 import { TOWN_LOBES, lobeGapAt } from '../world/sandstone.js';
 import { COURT_RECTS, GARDEN, GATES, HOUSES, RING, TOWN, inRockTown, ringInfo } from '../world/layout.js';
 import { inFordZone, onBridge } from '../nav/ground.js';
+import { LGATES, LR, lhotaDeckAt, lhotaInfo, waterLevelAt } from '../world/lhotaLayout.js';
+import { LCOURT_GATE_IN, LCOURT_RECTS, LGARDENS, LHOUSES, LSTALLS, LWORKSHOPS, courtFenceAt } from '../world/lhotaTown.js';
 import { hash2, vnoise } from '../utils/noise.js';
 import { clamp, lerp, smooth } from '../utils/math.js';
 
@@ -55,14 +57,16 @@ export function buildMapImage() {
     } else if (fm > .2) mix(c, K.forest, smooth(.3, .65, fm) * (.7 + .3 * vnoise(x * .7 + 3, z * .7)));
     const rw = sampleV(WV, x, z); if (rw > .05) mix(c, K.rock, smooth(.1, .6, rw) * .8);   // grey rock faces
     // water (by depth), the ford (light, pebbly), the bridge (planks)
-    if (h < WL - .02) {
-      const deep = clamp((WL - h) / 2.2, 0, 1); tmp[0] = lerp(K.water[0], K.waterDeep[0], deep); tmp[1] = lerp(K.water[1], K.waterDeep[1], deep); tmp[2] = lerp(K.water[2], K.waterDeep[2], deep);
+    const wl = waterLevelAt(x, z);   // the river's and lake's level, or Lhota's moat's
+    if (h < wl - .02) {
+      const deep = clamp((wl - h) / 2.2, 0, 1); tmp[0] = lerp(K.water[0], K.waterDeep[0], deep); tmp[1] = lerp(K.water[1], K.waterDeep[1], deep); tmp[2] = lerp(K.water[2], K.waterDeep[2], deep);
       mix(c, tmp, 1);
       if (inFordZone(x, z)) { mix(c, K.ford, .8); if (hash2(Math.floor(x * 2.5), Math.floor(z * 2.5)) > .8) mix(c, K.rock, .5); }
     }
-    if (onBridge(x, z)) { mix(c, K.bridge, 1); if ((Math.floor(px / ppu * 2.2) & 1) === 0) mix(c, K.buildingEdge, .25); }
+    if (onBridge(x, z) || lhotaDeckAt(x, z) !== null) { mix(c, K.bridge, 1); if ((Math.floor(px / ppu * 2.2) & 1) === 0) mix(c, K.buildingEdge, .25); }
     // the palisade (a dark line along the ring, open at the gates)
     const ri = ringInfo(x, z); if (Math.abs(ri.s) < .45 && ri.lat > RING.passageHalf + .2) mix(c, K.palisade, 1);
+    const li = lhotaInfo(x, z); if (Math.abs(li.s) < .55 && li.lat > LR.passageHalf + .2) mix(c, K.palisade, 1);   // Lhota's town wall
     // hillshading: the slope's light against flat ground, kept subtle
     const gx = (hAt(x + TC * .5, z) - hAt(x - TC * .5, z)) / TC, gz = (hAt(x, z + TC * .5) - hAt(x, z - TC * .5)) / TC;
     const nl = Math.hypot(gx, 1, gz), lit = (-gx * L[0] + L[1] - gz * L[2]) / nl / L[1];
@@ -84,6 +88,18 @@ export function buildMapImage() {
   for (const r of [COURT_RECTS[0], COURT_RECTS[2], COURT_RECTS[3]]) rect(r.x, r.z, (r.hw - .4) * 2, (r.hd - .3) * 2, r.rot, M.colors.building, M.colors.buildingEdge);
   for (const H of HOUSES) rect(H.x, H.z, H.w, H.d, H.ry, M.colors.building, M.colors.buildingEdge);
   for (const G of GATES) rect(G.crest.x, G.crest.z, RING.towerHalf * 2, RING.towerHalf * 2, Math.atan2(G.dz, G.dx), M.colors.palisade, M.colors.buildingEdge);   // gate towers
+  // Lhota: gardens, the court's yard and enclosure (open at its gate), houses, workshops, stalls, the court's buildings, gate towers
+  for (const G of LGARDENS) rect(G.x, G.z, G.w, G.d, G.rot, 'rgba(110, 84, 52, .45)');
+  rect(LCOURT_RECTS[1].x, LCOURT_RECTS[1].z, LCOURT_RECTS[1].hw * 2, LCOURT_RECTS[1].hd * 2, LCOURT_RECTS[1].rot, M.colors.yard, 'rgba(78, 53, 34, .5)');
+  g.strokeStyle = M.colors.palisade; g.lineWidth = .45; g.beginPath(); let pen = false;
+  for (let i = 0; i <= 160; i++) { const p = courtFenceAt(i / 160 * Math.PI * 2), gap = Math.hypot(p.x - LCOURT_GATE_IN.x, p.z - LCOURT_GATE_IN.z) < 1.8;
+    if (gap) { pen = false; continue; } if (pen) g.lineTo(p.x, p.z); else g.moveTo(p.x, p.z); pen = true; }
+  g.stroke();
+  for (const r of [LCOURT_RECTS[0], LCOURT_RECTS[2], LCOURT_RECTS[3]]) rect(r.x, r.z, (r.hw - .4) * 2, (r.hd - .3) * 2, r.rot, M.colors.building, M.colors.buildingEdge);
+  for (const H of [...LHOUSES, ...LWORKSHOPS]) rect(H.x, H.z, H.w, H.d, H.ry, M.colors.building, M.colors.buildingEdge);
+  for (const S of LSTALLS) rect(S.x, S.z, S.w, S.d, S.ry, M.colors.yard, M.colors.buildingEdge);
+  for (const G of LGATES) rect(G.tower.x, G.tower.z, LR.towerHalf * 2, LR.towerHalf * 2, Math.atan2(G.dz, G.dx), M.colors.palisade, M.colors.buildingEdge);
+
   g.setTransform(1, 0, 0, 1, 0, 0);
   return { canvas: cv, ppu };
 }

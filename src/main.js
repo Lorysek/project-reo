@@ -25,6 +25,7 @@ import { buildBridge } from './world/bridge.js';
 import { banners } from './world/court.js';
 import { buildFord, updateFord } from './world/ford.js';
 import { buildReeds } from './world/reeds.js';
+import { buildLhota } from './world/lhota.js';
 import { buildVegetation, computeForest } from './world/vegetation.js';
 import { sortDrawOrder } from './world/drawOrder.js';
 import { buildSkyLife, updateSkyLife } from './world/sky.js';
@@ -102,6 +103,7 @@ await step('Painting the terrain…'); computeTerrainColors(); computeRockFaces(
   bakeShoreTextures(renderer); bakeRockTexture(renderer);   // shader noise → textures, once (GPU, no rand)
 await step('Raising the rocks…'); tagSystem(scene, 'rocks', () => buildRocks(scene)); tagSystem(scene, 'village', () => buildVillage(scene));
 const bridgeMesh = tagSystem(scene, 'village', () => buildBridge(scene)), fordMesh = tagSystem(scene, 'water', () => buildFord(scene)); tagSystem(scene, 'vegetation', () => buildReeds(scene));
+tagSystem(scene, 'village', () => buildLhota(scene));   // the town of Lhota on the hill south of the river (before the forests: its footprints keep them out)
 await step('Planting the forests…'); tagSystem(scene, 'vegetation', () => buildVegetation(scene)); finalizeGrid();
 tagSystem(scene, 'village', () => buildHitching(scene));   // the hitching post in Radim (no rand; blocks its cells)
 sortDrawOrder(scene);   // static meshes front to back along the fixed view direction: less overdraw, same image
