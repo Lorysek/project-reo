@@ -11,6 +11,9 @@
 //     Saving: the current file is copied to data/backup/<file>.<timestamp> (the last 10 per file are kept), the new content is
 //     written to a temp file in /data and renamed over the original (atomic replace). CSV is always UTF-8 with BOM; JSON must
 //     parse. Answer: { ok: true, file, mtime, size, backup } or { ok: false, error: <the real error message>, code }.
+// - GET  /api/results           → { ok: true, files: [...] }: the world-size benchmark's saved runs (tools/results/*.json, newest first)
+// - PUT  /api/results/<file>    → saves a benchmark result (tools/worldbench.html). Body: JSON { text }. Only files named
+//     worldbench_*.json / worldbench_*.csv directly in tools/results/ (created when missing); JSON must parse.
 // Security: listens on 127.0.0.1 only, and the API answers only requests whose Host is localhost / 127.0.0.1.
 'use strict';
 const http = require('http');
@@ -20,6 +23,7 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const DATA = path.join(ROOT, 'data');
 const BACKUP = path.join(DATA, 'backup');
+const RESULTS = path.join(ROOT, 'tools', 'results');
 const KEEP_BACKUPS = 10;
 const MAX_BODY = 8 * 1024 * 1024;
 const HOST = '127.0.0.1';
@@ -117,6 +121,26 @@ async function saveData(req, res, name) {
   }
 }
 
+/* ---------- world-size benchmark results (tools/worldbench.html) ---------- */
+async function saveResult(req, res, name) {
+  if (!/^worldbench_[A-Za-z0-9_.-]+\.(json|csv)$/.test(name) || name.includes('..')) return fail(res, 403, `"${name}" cannot be saved: only worldbench_*.json / .csv`);
+  let body;
+  try { body = JSON.parse(await readBody(req)); } catch (e) { return fail(res, e.status || 400, e.status ? e.message : `the body is not valid JSON: ${e.message}`); }
+  if (typeof body?.text !== 'string') return fail(res, 400, 'the body needs "text" (the whole file as a string)');
+  if (/\.json$/.test(name)) { try { JSON.parse(body.text); } catch (e) { return fail(res, 400, `${name} is not valid JSON: ${e.message}`); } }
+  try {
+    fs.mkdirSync(RESULTS, { recursive: true });
+    const file = path.join(RESULTS, name); fs.writeFileSync(file, body.text, 'utf8');
+    console.log(`saved tools/results/${name} (${fs.statSync(file).size} B)`);
+    sendJson(res, 200, { ok: true, file: `tools/results/${name}` });
+  } catch (e) { fail(res, 500, e.message, e.code); }
+}
+function listResults(res) {
+  let files = [];
+  try { files = fs.readdirSync(RESULTS).filter(f => /^worldbench_.*\.json$/.test(f)).sort().reverse(); } catch { /* no results yet */ }
+  sendJson(res, 200, { ok: true, files });
+}
+
 /* ---------- the server ---------- */
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -124,6 +148,13 @@ const server = http.createServer((req, res) => {
   if (p.startsWith('/api/')) {
     if (!localHost(req)) return fail(res, 403, 'the API answers only localhost');
     if (p === '/api/ping' && req.method === 'GET') return sendJson(res, 200, { ok: true, server: 'devserver', data: '/data' });
+    if (p === '/api/results' && req.method === 'GET') return listResults(res);
+    const rm = /^\/api\/results\/([^/]+)$/.exec(p);
+    if (rm) {
+      if (req.method !== 'PUT') { res.setHeader('Allow', 'PUT'); return fail(res, 405, 'use PUT to save a result'); }
+      let name; try { name = decodeURIComponent(rm[1]); } catch { return fail(res, 400, 'bad file name'); }
+      return saveResult(req, res, name).catch(e => fail(res, 500, e.message, e.code));
+    }
     const m = /^\/api\/data\/([^/]+)$/.exec(p);
     if (m) {
       if (req.method !== 'PUT') { res.setHeader('Allow', 'PUT'); return fail(res, 405, 'use PUT to save a data file'); }
@@ -144,5 +175,6 @@ server.listen(PORT, HOST, () => {
   console.log(`Serving ${ROOT}`);
   console.log(`  game:        http://localhost:${PORT}/`);
   console.log(`  data tables: http://localhost:${PORT}/tables.html  (saving into data/, backups in data/backup/)`);
+  console.log(`  benchmark:   http://localhost:${PORT}/tools/worldbench.html  (results into tools/results/)`);
   console.log('Close this window or press Ctrl+C to stop.');
 });

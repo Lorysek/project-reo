@@ -58,6 +58,7 @@
   #menu button.armed { background: #F3D2C8; border-color: #A8442E; color: #7A281C; }
   #menu hr { width: 100%; border: 0; border-top: 1px solid #E2D6BA; margin: 2px 0; }
   #menu .keys { font-size: 12px; opacity: .65; text-align: center; }
+  #menu .group { margin: 2px 0 -2px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #8A6440; text-align: center; }
   /* debug panel (F3) */
   #debug { position: fixed; right: 14px; top: 224px; padding: 8px 12px; background: rgba(20, 24, 18, .78); color: #DDE8C8; border-radius: 8px;
            font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre; pointer-events: none; user-select: none;
@@ -418,6 +419,8 @@
     <input type="file" accept=".json,application/json" hidden>
     <hr>
     <button data-action="tables" title="Every data file as a table (opens in a new tab)">Data tables ↗</button>
+    <div class="group">Debug</div>
+    <button data-action="worldbench" title="World-size benchmark: synthetic worlds 1×–25×, whole vs. chunked (opens in a new tab)">World benchmark ↗</button>
     <hr>
     <button data-action="new">New game</button>
     <div class="keys">F5 save · F9 load · F3 debug · Esc close</div>

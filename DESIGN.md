@@ -434,7 +434,7 @@ Shown before the world on the **first start without a save**, and from **New gam
 | **Wheel** | Zoom, clamped to 0.5–2.4 and smoothed. |
 | **F5** | Save the game (§19.3). |
 | **F9** | Load the saved game. |
-| **Esc** | Close the full map, the dialogue, the journal, the trade window or the character window; else clear the combat target; with no target, open / close the menu: Resume, Save game, Load game, Export save, Import save, Data tables, New game. The game pauses while it is open. |
+| **Esc** | Close the full map, the dialogue, the journal, the trade window or the character window; else clear the combat target; with no target, open / close the menu: Resume, Save game, Load game, Export save, Import save, Data tables, World benchmark (Debug), New game. The game pauses while it is open. |
 | **E** | Near a riderless animal (within `mount.range` 2): mount it (the prompt "E – nasednout" floats over it); mounted: dismount (§30.2). |
 | **1 / 2 / 3 / 4** | Equip the first dagger / sword / axe / mace-class weapon from the pack (swapping with the one in hand). |
 | **F3** | Toggle debug mode (§19.5). **G** in debug mode: one of every item into the pack; **H**: half resolution (CPU / GPU test); **K**: shield clearance check; **R**: reveal the whole map. **P** (any time): mark "FLASH SEEN" in the render event log (§19.6). |
@@ -619,7 +619,7 @@ One central object, `gameState`, holds **all data that changes during play**, as
 - **Applying a save:** `replaceGameState(state)`, then `entities.applyState()`: dynamic entities are removed and rebuilt from their records, `spawners.sync()` fills spawn points that have no state, the death screen resets, world entities take their record or go back to their spawn record, fighters re-dress from their equipment, the player is placed on the ground with a fresh transient state, the camera snaps to the hero, the skill-message baseline is reset, the exploration mask is read back (`loadExploration`) and the hero's surroundings revealed, and the windows re-render.
 - **Storage:** `localStorage` key `bohemian-diorama.save`.
 - **When:** **F5** saves; **autosave every 60 s** (real time, counted from the last save) and **whenever the page is hidden** (tab switch, minimise, reload, close). **F9** loads; on start, a stored save is **loaded automatically** (with none, the character creation opens first). Nothing is saved while the creation dialog is open. A message appears at the bottom of the screen for 2.2 s (errors for about 4 s): "Game saved", "Game saved (auto)", "Game loaded", "No saved game", "Could not load the save: …".
-- **Menu (Esc):** Resume, Save game, Load game, **Export save** (downloads `bohemian-diorama-save-YYYYMMDD-HHMM.json`, pretty-printed), **Import save** (reads a `.json` file, applies it and stores it), **Data tables ↗** (`tables.html` in a new tab, §28.4), **New game** (asks again on the first click, then opens the character creation; **Začít hru** deletes the stored save and resets the state with the new hero: the hero back at the start with the starter set and zero skills, bandits respawned by their spawn points, loot bags gone; the world is not rebuilt). The game pauses while the menu is open; ambient animation (water, smoke, birds) keeps running.
+- **Menu (Esc):** Resume, Save game, Load game, **Export save** (downloads `bohemian-diorama-save-YYYYMMDD-HHMM.json`, pretty-printed), **Import save** (reads a `.json` file, applies it and stores it), **Data tables ↗** (`tables.html` in a new tab, §28.4), under **Debug** the **World benchmark ↗** (`tools/worldbench.html` in a new tab, §35), **New game** (asks again on the first click, then opens the character creation; **Začít hru** deletes the stored save and resets the state with the new hero: the hero back at the start with the starter set and zero skills, bandits respawned by their spawn points, loot bags gone; the world is not rebuilt). The game pauses while the menu is open; ambient animation (water, smoke, birds) keeps running.
 
 ### 19.4 Frame order
 food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spawners.update` and the place name (all skipped while paused, and `gameState.time` advances) → `entities.syncMeshes` → effects (straw, splinters, marker), sky, ford, village animation → camera and shadow follow → combat effects (`fx.update`: target ring, thunks, whooshes, numbers, health bar, then the camera shake offset) → render → character window (`charWin.update`: portrait render, stats, closing a loot panel that is out of reach) → creation dialog (`creation.update`: preview render while open) → death screen (frozen while paused) → walking to a clicked loot bag (opens it within reach) → walking to a right-clicked NPC (talks within reach) → trade window and dialogue window (close out of range) → health bar and food effects (`healthHud.update`) → exploration (`revealAround`, `syncExploration`) → minimap and full map → autosave timer → debug panel → HUD → the dynamic resolution decision (queued; applied right before the next render). The render event log marks the phases (`frameStart`, `beforeRender`, `afterRender`, `frameEnd`; §19.6). In debug mode the profiler wraps the frame (`frameStart` / `frameEnd`), each step above (`pBegin` / `pEnd`) and the render (`renderBegin` / `renderEnd`).
@@ -1087,6 +1087,7 @@ Every column named `note` is ignored (designer comments); unknown columns give a
 - **Static files** from the project folder like `npx serve`: MIME types for .html / .js / .json / .csv / .css …, `index.html` for folders, `/tables` → `tables.html`, `Cache-Control: no-cache`, `Last-Modified` and **`X-File-Mtime`** (modification time in ms). Paths cannot leave the project folder.
 - `GET /api/ping` → `{ ok: true, server: 'devserver' }`.
 - `PUT /api/data/<file>` (body `{ text, mtime?, force? }`): only a bare file name with `.csv` / `.json` that **already exists directly in `/data`** (whitelist; no paths, no `..`); JSON must parse. When `mtime` differs from the file on disk and `force` is not set: 409 `{ ok: false, error: 'changed', mtime }`. Otherwise the current file is copied to **`data/backup/<file>.<local time>`** (e.g. `foods.csv.2026-12-12_22-27-28-299`; the last **10** per file are kept), the new text is written to a temp file in `/data` and **renamed over the original** (atomic replace); CSV always gets the UTF-8 BOM. Answer `{ ok: true, file, mtime, size, backup }`, or `{ ok: false, error: <the real error message>, code }` (e.g. `EPERM` while Excel holds the file); a failed write leaves no temp file. `data/backup/` is ignored by git.
+- `GET /api/results` → `{ ok: true, files }` (the benchmark's saved runs, `tools/results/worldbench_*.json`, newest first); `PUT /api/results/<file>` (body `{ text }`) writes `tools/results/<file>`: only names `worldbench_*.json` / `worldbench_*.csv` (JSON must parse); the folder is created when missing (§35).
 - **`spustit.bat`** (opens the game) and **`tabulky.bat`** (opens `tables.html`): if something already listens on port 3000 they only open the browser; otherwise they check that Node.js is installed, start `node tools\devserver.js 3000` in their window and open the browser as soon as the port listens. Closing that window stops the server.
 
 ## 29. Combat simulation (`tools/simulate.js`)
@@ -1444,3 +1445,56 @@ An uncapped render loop (3 runs of 4 s each, frames timed in the page) and the F
   (deterministic), so trees, bushes and rocks across the map are placed differently from before (same rules, same
   density). Radim's buildings, fortification, NPCs and fixed objects are unchanged; the paths are re-planned (the routes
   south of the river changed), so their exact course may shift slightly.
+
+## 35. World-size benchmark (`tools/worldbench.html`, `tools/worldbench.js`, `tools/worldbench-case.js`)
+
+A standalone page (dev server: http://localhost:3000/tools/worldbench.html, or Esc menu → Debug → **World benchmark ↗**) that measures how the
+game scales with the world's size. It changes nothing in the game: it imports the real modules and generates synthetic worlds. The user runs
+it on their own machine (a normal, visible browser window, plugged in): the numbers depend entirely on that machine.
+
+- **Sizes:** area multiples 1×, 2×, 4×, 9×, 16×, 25× of today's 256 × 256 world; the side is rounded to the 32-unit chunk: 256, **352
+  (1.89×)**, 512, 768, 1024, 1280. **Spustit test** runs all six in both modes (12 cases); **Rychlý test** only 1×, 4× and 16×. Run length 60 s
+  (20 s and 8 s for checks). Modes A only / B only can be chosen.
+- **One case per page load.** The queue lives in `localStorage['worldbench.plan']` (never the game's save key). The page
+  `worldbench.html?case=N` waits up to 25 s for the previous case's memory to be freed (same-site reloads keep the process), scales
+  `CONFIG` (`scaleConfig`) and only then imports `worldbench-case.js`: every game module reads the world size when it is first evaluated.
+  It stores the result and reloads itself for the next case. A case found still "active" on load crashed (out of memory) or was reloaded:
+  it is recorded as failed and the queue goes on. **Stop the benchmark** ends the queue (the results so far are kept).
+- **Same density per area** (`scaleConfig` + the case module; the layout is in fractions of the world, so it stretches): the counts of
+  trees, bushes, grass, flowers, loose boulders, grey-rock areas, ridge-top outcrops, meadow groups, sandstone towers and fallen blocks,
+  rock-face outcrops / scree / ledge plants and shore tufts / pebbles × area; cliff and river rocks × side. **Rivers:** the missing river
+  length is carved into the heightmap edge to edge (valleys widen with the height they cut through, a walkable ford every ~140 units).
+  **Towns:** round(area) − 1 copies each of Lhota and Radim on dry, not too uneven sites: the heightmap patch (paths included) is copied
+  at an integer offset and blended in, the objects are cloned (own geometry buffers; instanced meshes share their template; fire-pit
+  lights left out), the walk-grid cells copied, the patch kept free of rocks and trees. **Spawn points:** offsets from Radim stretch with
+  the map, plus round(area) − 1 copies of each at random places. The benchmark's own choices use their own seeded stream, so the game's
+  `rand` sequence is untouched. Paths are planned only between today's points.
+- **Mode A "as now":** the whole world at startup in the game's boot order. **Mode B "chunked"** (prototype): the world data is still
+  generated whole (heightmap, shores, walk grid, placement); meshes exist only in the **64 × 64 chunks within 2 chunks of the hero (5 × 5)**.
+  Terrain chunks are built when their chunk loads and dropped on unload (the per-chunk copy of `buildTerrain`'s loop); all other world
+  objects are added on load and removed on unload, disposing their GPU buffers (geometries and instance buffers by reference count, and
+  materials no loaded object uses); at most 2 chunk loads per frame, one chunk of hysteresis. Entities outside loaded chunks are frozen
+  (no update) and hidden. World-wide objects (the diorama edge) stay loaded.
+- **Measured:** startup per step and per system (terrain, shoreline distance field, walk grid, map image + fog + minimap, vegetation and
+  rocks, buildings, entities, shaders, first streamed chunks); JS heap (`performance.memory`, relative to the page start, approximate),
+  a GPU-memory estimate (geometry and instance buffers in the scene, material and shader textures, the shadow map; the top consumers by
+  system), the renderer's geometry / texture / program counts, the map canvases; a 60 s run after a 2 s warm-up: the hero glides along a
+  loop through the world's four corners at 12 units/s (no path search), 20 provoked enemies are kept ahead of him (they chase with A*),
+  everything else updates as in `main.js` (entities, spawners, smoke, vanes, banners, fire pits, ford, sky, camera, shadow camera,
+  exploration, minimap); average FPS, 1 % low, CPU ms per frame (JS incl. render submission), GPU ms (`EXT_disjoint_timer_query_webgl2`),
+  draw calls, triangles, max frame, frames over 50 ms, in mode B the longest streaming update and the chunk loads; one long A* path
+  (¼ → ¾ of the world's width, to the reachable cell nearest the target) with the game's `findPath` (150 000-node cap) and uncapped,
+  the walk-grid memory; the save: the explored mask after the run, fully explored, and the whole `gameState` as JSON.
+- **Limits:** a case stops as **failed** when its load passes 60 s, the JS heap 1.5 GB, or the average FPS is under 25 (checked after
+  10 s of the run, and at its end); the larger sizes of that mode are then skipped.
+- **Results:** a table per mode (FPS cell green ≥ 55 / orange ≥ 30 / red, load cell green < 10 s / orange < 30 s / red; the size cell
+  carries the worse), charts (FPS, load time, JS heap, GPU memory against the size, A and B), and a conclusion written from the numbers
+  (largest playable size per mode, the first bottleneck and why, what would need to change). Saved through the dev server as
+  `tools/results/worldbench_<date>_<browser>[_quick].json` + `.csv` (UTF-8 BOM, ";", decimal comma, CRLF) with the date, browser,
+  GPU (`WEBGL_debug_renderer_info`), screen, refresh rate and power state; earlier runs can be shown again from the list.
+- **Checks only:** a plan with `timerLoop: true` (set by hand in localStorage) drives the frames by a timer instead of
+  requestAnimationFrame, so the page can be checked end to end in a hidden window; its FPS numbers mean nothing. `window.bench` holds the
+  case's renderer, scene and entities for console debugging.
+- **First observations (a hidden preview window, not meaningful as numbers):** the map image (world-sized canvas, 4 px per unit) and the
+  shore-noise texture baked for the terrain shader (it grows with the area: about 0.4 GB at 25×) grow fastest; at 25× the game's A* hits
+  its node cap on a half-world path; at 25× mode A updates ~1 000 entities every frame.

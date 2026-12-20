@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bohemian Diorama · World-size benchmark</title>
+<style>
+  html, body { margin: 0; background: #EFE4C8; color: #2E3A24; font: 13px/1.45 system-ui, "Segoe UI", sans-serif; }
+  body.results { padding: 18px 22px 40px; }
+  h1 { margin: 0; font: 600 22px Georgia, "Times New Roman", serif; color: #5A3B22; }
+  h2 { margin: 0 0 8px; font: 600 17px Georgia, serif; color: #5A3B22; }
+  h3 { margin: 12px 0 6px; font: 600 14px Georgia, serif; color: #5A3B22; }
+  .sub { margin: 2px 0 14px; color: #6B4A2F; opacity: .8; }
+  .win { background: rgba(250, 246, 236, .97); border: 1px solid #C9B58C; border-radius: 12px; box-shadow: 0 8px 26px rgba(70, 55, 30, .18); padding: 12px 14px 14px; margin-bottom: 14px; }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .tools label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  button, select { font: inherit; padding: 6px 12px; border: 1px solid #8A6440; border-radius: 8px; background: #F7F1E2; color: #3E2C1E; cursor: pointer; }
+  button:hover { background: #EFE3C4; }
+  button.primary { background: #6B4A2F; border-color: #6B4A2F; color: #FAF6EC; font-weight: 600; padding: 7px 18px; }
+  button.primary:hover { background: #5A3B22; }
+  button:disabled { opacity: .5; cursor: default; }
+  .note { color: #6B4A2F; }
+  .meta { font: 12px/1.6 ui-monospace, Consolas, monospace; color: #4A3520; }
+  .warn { color: #8A6418; } .bad { color: #9A2E1E; }
+  .scroll { overflow: auto; border: 1px solid #E2D6BA; border-radius: 8px; }
+  table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
+  th, td { padding: 4px 9px; border-bottom: 1px solid #EDE3CC; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  th { position: sticky; top: 0; z-index: 1; background: #EFE3C4; color: #5A3B22; font-weight: 600; border-bottom: 1px solid #C9B58C; text-align: center; }
+  th.grp { background: #E6D6AE; }
+  td.l, th.l { text-align: left; }
+  tr:hover td { background: #FFF8E4; }
+  td.g { background: #DDEBC8; } td.o { background: #F6DFB0; } td.r { background: #F1C6BA; }
+  td .tag { display: inline-block; min-width: 14px; margin-right: 4px; font-weight: 700; }
+  td.dim { color: #8C7D6A; }
+  .reason { max-width: 340px; white-space: normal; text-align: left; color: #7A281C; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; }
+  .chart { position: relative; background: #FFFDF6; border: 1px solid #E2D6BA; border-radius: 8px; padding: 8px 10px 4px; }
+  .chart h4 { margin: 0 0 2px; font: 600 13px system-ui, sans-serif; color: #3E2C1E; }
+  .chart .legend { display: flex; gap: 14px; font-size: 12px; color: #4A3520; margin-bottom: 2px; }
+  .chart .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .tip { position: absolute; pointer-events: none; padding: 5px 8px; background: rgba(46, 38, 28, .92); color: #FAF6EC; border-radius: 6px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -110%); }
+  .tip[hidden] { display: none; }
+  #conclusion p, #conclusion li { max-width: 980px; }
+  #conclusion ul { margin: 4px 0 8px; padding-left: 20px; }
+  details summary { cursor: pointer; color: #5A3B22; font-weight: 600; }
+  /* the running case */
+  body.running { overflow: hidden; background: #1D1F1C; }
+  #stage canvas { display: block; }
+  #overlay { position: fixed; left: 14px; top: 14px; min-width: 320px; max-width: 520px; padding: 10px 14px; background: rgba(250, 246, 236, .94); border: 1px solid #C9B58C; border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, .3); }
+  #overlay[hidden] { display: none; }
+  #overlay .case { font: 600 15px Georgia, serif; color: #5A3B22; }
+  #overlay .prog { margin: 4px 0 8px; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  #overlay .queue { font-size: 12px; color: #6B4A2F; margin-bottom: 8px; }
+  #minimap { position: fixed; right: 14px; top: 14px; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+  #minimap[hidden] { display: none; }
+</style>
+</head>
+<body class="results">
+<div id="stage"></div>
+<div id="minimap" hidden></div>
+<div id="overlay" hidden>
+  <div class="case" id="ovCase"></div>
+  <div class="prog" id="ovProg">Loading…</div>
+  <div class="queue" id="ovQueue"></div>
+  <button id="ovStop">Stop the benchmark</button>
+</div>
+
+<main id="results" hidden>
+  <h1>World-size benchmark</h1>
+  <div class="sub">Synthetic worlds from 1× to 25× today's area, built by the game's own modules: (A) the whole world at startup as today, (B) a chunk-streaming prototype. Run it in a normal browser window, plugged in, with nothing else heavy running.</div>
+
+  <section class="win">
+    <div class="tools">
+      <button class="primary" id="start">Spustit test</button>
+      <label title="Only the 1×, 4× and 16× worlds, both modes"><input type="checkbox" id="quick"> Rychlý test (1×, 4×, 16×)</label>
+      <label>Run length <select id="dur"><option value="60" selected>60 s (the benchmark)</option><option value="20">20 s (a shorter check)</option><option value="8">8 s (smoke test only)</option></select></label>
+      <label>Modes <select id="modes"><option value="AB" selected>A and B</option><option value="A">A only</option><option value="B">B only</option></select></label>
+      <span class="note" id="estimate"></span>
+    </div>
+    <p class="note" style="margin: 8px 0 0">The page reloads itself between the cases (a fresh page per world: the memory of one case does not leak into the next). Keep the tab in front and the window size unchanged until the results come back. A case stops early, recorded as failed, when its load takes over 60 s, the JS heap passes 1.5 GB or the average FPS falls under 25; the larger sizes of that mode are then skipped. If the tab crashes (out of memory), reload it: the case is recorded as crashed and the queue goes on.</p>
+  </section>
+
+  <section class="win" id="current">
+    <div class="tools" style="margin-bottom: 8px">
+      <h2 style="margin: 0" id="resTitle">Results</h2>
+      <label>Show <select id="saved"><option value="">the last run (this browser)</option></select></label>
+      <button id="dlJson">Download JSON</button><button id="dlCsv">Download CSV</button>
+      <span class="note" id="saveState"></span>
+    </div>
+    <div class="meta" id="meta"></div>
+    <div id="empty" class="note" hidden>No results yet: press <b>Spustit test</b>.</div>
+    <div id="tables"></div>
+  </section>
+
+  <section class="win" id="chartsBox">
+    <h2>Charts</h2>
+    <div class="charts" id="charts"></div>
+  </section>
+
+  <section class="win" id="conclusion">
+    <h2>Conclusion</h2>
+    <div id="concl"></div>
+  </section>
+
+  <section class="win">
+    <details>
+      <summary>How the worlds and the measurements are made</summary>
+      <div id="method" class="note"></div>
+    </details>
+  </section>
+</main>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="worldbench.js"></script>
+<script>
+  if (location.protocol === 'file:') document.body.innerHTML = '<p style="padding: 20px">Open this page through the local server: run <code>node tools/devserver.js</code> (or spustit.bat) and open http://localhost:3000/tools/worldbench.html.</p>';
+</script>
+</body>
+</html>
