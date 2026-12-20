@@ -1087,7 +1087,7 @@ Every column named `note` is ignored (designer comments); unknown columns give a
 - **Static files** from the project folder like `npx serve`: MIME types for .html / .js / .json / .csv / .css …, `index.html` for folders, `/tables` → `tables.html`, `Cache-Control: no-cache`, `Last-Modified` and **`X-File-Mtime`** (modification time in ms). Paths cannot leave the project folder.
 - `GET /api/ping` → `{ ok: true, server: 'devserver' }`.
 - `PUT /api/data/<file>` (body `{ text, mtime?, force? }`): only a bare file name with `.csv` / `.json` that **already exists directly in `/data`** (whitelist; no paths, no `..`); JSON must parse. When `mtime` differs from the file on disk and `force` is not set: 409 `{ ok: false, error: 'changed', mtime }`. Otherwise the current file is copied to **`data/backup/<file>.<local time>`** (e.g. `foods.csv.2026-12-12_22-27-28-299`; the last **10** per file are kept), the new text is written to a temp file in `/data` and **renamed over the original** (atomic replace); CSV always gets the UTF-8 BOM. Answer `{ ok: true, file, mtime, size, backup }`, or `{ ok: false, error: <the real error message>, code }` (e.g. `EPERM` while Excel holds the file); a failed write leaves no temp file. `data/backup/` is ignored by git.
-- `GET /api/results` → `{ ok: true, files }` (the benchmark's saved runs, `tools/results/worldbench_*.json`, newest first); `PUT /api/results/<file>` (body `{ text }`) writes `tools/results/<file>`: only names `worldbench_*.json` / `worldbench_*.csv` (JSON must parse); the folder is created when missing (§35).
+- `GET /api/results[?prefix=balance_]` → `{ ok: true, files }` (the benchmark's saved runs, `tools/results/worldbench_*.json`, or with `prefix=balance_` the balance test's `balance_*.json` (§36), newest first); `PUT /api/results/<file>` (body `{ text }`) writes `tools/results/<file>`: only names `worldbench_*.json` / `worldbench_*.csv` (JSON must parse); the folder is created when missing (§35).
 - **`spustit.bat`** (opens the game) and **`tabulky.bat`** (opens `tables.html`): if something already listens on port 3000 they only open the browser; otherwise they check that Node.js is installed, start `node tools\devserver.js 3000` in their window and open the browser as soon as the port listens. Closing that window stops the server.
 
 ## 29. Combat simulation (`tools/simulate.js`)
@@ -1096,6 +1096,7 @@ Every column named `note` is ignored (designer comments); unknown columns give a
 runs fights on the game's own combat code (`combat/swing.js`, `defense.js`, `skills.js`, the items) with the data from `/data`, in Node
 without a browser: a `fetch` shim reads the data files from disk, `Math.random` is replaced by a seeded generator, and every
 loadout gets the same rolls.
+For every weapon and armour tier against every enemy, with Monte Carlo statistics and proposals, see the balance test (§36).
 - **The hero** (50 HP, the starting armour of config.json: Prošívanice + Ovinky, skill and Blocking 20 by default) with every weapon
   type at the **bronze tier** (sax, sword, axe, bearded axe, mace, and the two-handed greatsword, greataxe and warhammer), **two
   bronze saxes** (dual wield), the **Dřevěný kyj** and the **sword at all three metal tiers**; one-handed weapons with the starting
@@ -1498,3 +1499,51 @@ it on their own machine (a normal, visible browser window, plugged in): the numb
 - **First observations (a hidden preview window, not meaningful as numbers):** the map image (world-sized canvas, 4 px per unit) and the
   shore-noise texture baked for the terrain shader (it grows with the area: about 0.4 GB at 25×) grow fastest; at 25× the game's A* hits
   its node cap on a half-world path; at 25× mode A updates ~1 000 entities every frame.
+
+## 36. Balance test (`tools/balance.js`, `tools/balance-sim.js`, `tools/balance-worker.js`, `tools/balance.html`)
+
+A Monte Carlo test of every weapon and armour against every enemy, on the game's own combat code (`combat/swing.js`, `defense.js`,
+`skills.js`, `items/items.js`) and the data in `/data`, in Node without a browser (the same `fetch` shim as §29). It never writes
+`/data`: proposed values are simulated next to the data as a second result set.
+
+`node tools/balance.js [--n 500] [--sensN 150] [--workers N] [--seed 1] [--proposal [file]] [--reuse file] [--quick] [--no-extra] [--name x]`
+- **Engine** (`balance-sim.js`, one copy per worker thread, `balance-worker.js`): the fight of §29 (Enemy.js AI, random order of
+  the fighters every step, instant knockback, open ground, enemies start 9 units away and all attack) at **1/60 s**, a draw after
+  **240 s**, plus: the hero's regeneration (`player.regen` after `player.regenDelay` s without a hit or a block), food (fed = the best
+  food of every category: + its hpBonus to the max and current health, + regenBonus), animals' regeneration all the time, bandits none;
+  armour sets, shields, dual wield; skill levels (every weapon skill and Blocking alike); **mounted** on the Válečný oř (speed ×
+  speedMult, reach + `mount.reachBonus`, damage × (1 − damageReduction), the rider's radius, no knockback); **overrides** of any value
+  of weapons / armor / enemies / foods / mounts / config.json (a number, or `*1.5`, `+1`, `-2`, `=0.3` relative to the data; row
+  selectors `*`, `@natural`, `@animal`, `@human`). Every cell has its own random stream (a hash of its key and the seed), so a cell's
+  numbers do not depend on the worker or the order, and the proposal set is simulated on the same rolls.
+- **Matrix** (skill 25): armour sets starter (Prošívanice + Ovinky, no helmet), kožená, bronzová, železná, ocelová (head, chest, legs
+  of one material) × the weapons of the armour's tier and one above (starter / kožená: Dřevěný kyj and bronze; ocelová: steel) ×
+  every weapon type (sax, meč, sekera, bradatice, palcát, obouruční meč, obouruční sekera, válečné kladivo, 2× sax), one-handed
+  with the shield of the armour's tier (Dřevěný up to bronze, Okovaný for iron, s ocelovou puklicí for steel) and without × hungry /
+  fed × standing / hit&run (the hit&run of §29, backing off out of every enemy's reach measured to the hero's edge); the iron and
+  steel sets also mounted. Against 20 scenarios: each bandit row, the armored bandit, 2 bandits (the pairs of §29 in turn), sheep,
+  goat, cow, doe, stag, moose, boar, 1 / 2 / 3 wolves, bear, 1 / 2 spiders, Chřestinoh. 576 loadouts × 20 = 11 520 cells, up to
+  `--n` fights each (**adaptive**: a cell stops after 40 fights when it won all or none).
+- **Per cell:** win / draw / loss rate, mean fight length, kill time (± sd) of the won fights, health left when won (share and HP),
+  damage taken per minute, landed hits and blocks per fight. **Class:** **zvládne** win ≥ 80 % and kill < 60 s; **nezvládne**
+  win < 40 % or kill > 120 s or never won; **riskantní** otherwise. A cell's **score** for comparisons = 100 × win + 25 × win ×
+  health left + 25 × win × (1 − kill / 120 s).
+- **Analyses:** dominance within a tier (types best or tied within 5 points in the contested scenarios); tier steps (weapon, armour,
+  both: median faster kill and less damage per minute, flagged < 15 % / > 60 %); shield vs two-handed vs two saxes; armour
+  penetration (mace / warhammer against armoured and unarmoured targets); hit&run against standing per weapon; mounted against on
+  foot; wildlife gating (the intended gear per animal, decided on the standing fight: yes ≥ 50 % of the types zvládne, no ≤ 25 %;
+  hit&run is shown apart and marked "bypass" where it beats a no-gate, because an attacking enemy steps in only at walkSpeed × 1.4);
+  food (fed vs hungry, and fed against the next gear tier); economy (loot sold at `trade.sellRatio`, bandits' gear at
+  `loot.equipmentChance`, the best weapon type and tactic of the level, a farm cycle = kill + healing + 20 s, limited by the respawn of all of that kind in the world; minutes to
+  afford the next gear level); skill progression (fights to weapon skill 25 / 50 and Blocking); analytic damage per second and
+  damage per enemy hit (exact expectation of the formulas). **Sensitivity:** skill 0 and 50, and 32 one-parameter changes (heldMoveMult,
+  holdLimit, armorPen, animal toughness / regen / naturalAR, armorK, hero regen and health, bandit damageScale, baseHit, recovery,
+  blockedDamage, animal attack damage, reach, dual wield damage) on a subset of 1 440 cells.
+- **Proposal file** (`tools/balance-proposal.json`): `{ findings: [{ severity, title, text }], changes: [{ table, id, column, to, why }] }`;
+  `--proposal [file]` (the flag is needed also for the default file) simulates the whole matrix again with those values; the report compares the two (class changes, gating, tier steps,
+  dominance, food, mounted, hit&run, economy). `--reuse` takes the data set from an earlier result file of the same `--n` / `--sensN` / `--seed`.
+- **Output** in `tools/results/`: `balance_<date>[_name].json` (every cell of every set and every analysis), `.csv` (every cell of the
+  data, proposal and skill sets; UTF-8 BOM, ";", decimal comma, CRLF), `.md` (the written summary). **`tools/balance.html`**
+  (parchment style of tables.html, code in `balance-view.js`): the run list from the dev server (`GET /api/results?prefix=balance_`)
+  or a file from disk; a heatmap of loadouts × enemies (green / orange / red, the win rate in the cell, details on hover; filters:
+  armour, weapon tier, weapon, shield, tactic, food, skill, enemy group; Data / Proposal / Δ), and tabs with the analyses as tables and charts.

@@ -11,7 +11,8 @@
 //     Saving: the current file is copied to data/backup/<file>.<timestamp> (the last 10 per file are kept), the new content is
 //     written to a temp file in /data and renamed over the original (atomic replace). CSV is always UTF-8 with BOM; JSON must
 //     parse. Answer: { ok: true, file, mtime, size, backup } or { ok: false, error: <the real error message>, code }.
-// - GET  /api/results           → { ok: true, files: [...] }: the world-size benchmark's saved runs (tools/results/*.json, newest first)
+// - GET  /api/results[?prefix=balance_] → { ok: true, files: [...] }: saved runs in tools/results/, newest first: the world-size
+//     benchmark's worldbench_*.json (default), or with prefix=balance_ the balance test's balance_*.json (tools/balance.js)
 // - PUT  /api/results/<file>    → saves a benchmark result (tools/worldbench.html). Body: JSON { text }. Only files named
 //     worldbench_*.json / worldbench_*.csv directly in tools/results/ (created when missing); JSON must parse.
 // Security: listens on 127.0.0.1 only, and the API answers only requests whose Host is localhost / 127.0.0.1.
@@ -135,9 +136,10 @@ async function saveResult(req, res, name) {
     sendJson(res, 200, { ok: true, file: `tools/results/${name}` });
   } catch (e) { fail(res, 500, e.message, e.code); }
 }
-function listResults(res) {
+function listResults(res, prefix) {
+  const pre = prefix === 'balance_' ? 'balance_' : 'worldbench_';
   let files = [];
-  try { files = fs.readdirSync(RESULTS).filter(f => /^worldbench_.*\.json$/.test(f)).sort().reverse(); } catch { /* no results yet */ }
+  try { files = fs.readdirSync(RESULTS).filter(f => f.startsWith(pre) && f.endsWith('.json')).sort().reverse(); } catch { /* no results yet */ }
   sendJson(res, 200, { ok: true, files });
 }
 
@@ -148,7 +150,7 @@ const server = http.createServer((req, res) => {
   if (p.startsWith('/api/')) {
     if (!localHost(req)) return fail(res, 403, 'the API answers only localhost');
     if (p === '/api/ping' && req.method === 'GET') return sendJson(res, 200, { ok: true, server: 'devserver', data: '/data' });
-    if (p === '/api/results' && req.method === 'GET') return listResults(res);
+    if (p === '/api/results' && req.method === 'GET') return listResults(res, url.searchParams.get('prefix'));
     const rm = /^\/api\/results\/([^/]+)$/.exec(p);
     if (rm) {
       if (req.method !== 'PUT') { res.setHeader('Allow', 'PUT'); return fail(res, 405, 'use PUT to save a result'); }

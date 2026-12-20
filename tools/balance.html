@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bohemian Diorama · Balance test</title>
+<style>
+  html, body { margin: 0; background: #EFE4C8; color: #2E3A24; font: 13px/1.45 system-ui, "Segoe UI", sans-serif; }
+  body { padding: 18px 22px 40px; }
+  h1 { margin: 0; font: 600 22px Georgia, "Times New Roman", serif; color: #5A3B22; }
+  h2 { margin: 0 0 8px; font: 600 17px Georgia, serif; color: #5A3B22; }
+  h3 { margin: 14px 0 6px; font: 600 14px Georgia, serif; color: #5A3B22; }
+  .sub { margin: 2px 0 14px; color: #6B4A2F; opacity: .85; max-width: 1100px; }
+  .win { background: rgba(250, 246, 236, .97); border: 1px solid #C9B58C; border-radius: 12px; box-shadow: 0 8px 26px rgba(70, 55, 30, .18); padding: 12px 14px 14px; margin-bottom: 14px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  select, input, button { font: inherit; }
+  select { padding: 4px 6px; border: 1px solid #C9B58C; border-radius: 7px; background: #FFFCF3; color: #2E3A24; }
+  button { padding: 5px 12px; border: 1px solid #8A6440; border-radius: 8px; background: #F7F1E2; color: #3E2C1E; cursor: pointer; }
+  button:hover { background: #EFE3C4; }
+  .seg { display: inline-flex; border: 1px solid #C9B58C; border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; border-right: 1px solid #C9B58C; background: #F7F1E2; }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: #6B4A2F; color: #FAF6EC; }
+  .seg button:disabled { opacity: .45; cursor: default; }
+  label.f { display: inline-flex; align-items: center; gap: 5px; color: #6B4A2F; }
+  .meta { color: #6B4A2F; font-size: 12px; margin-top: 6px; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+  nav button { border-color: #C9B58C; }
+  nav button.on { background: #6B4A2F; border-color: #6B4A2F; color: #FAF6EC; }
+  /* heatmap */
+  .scroll { overflow: auto; max-height: calc(100vh - 250px); border: 1px solid #E2D6BA; border-radius: 8px; background: #FFFCF3; }
+  table.hm { border-collapse: separate; border-spacing: 0; }
+  table.hm th, table.hm td { padding: 0; border-bottom: 1px solid #F1E8D3; }
+  table.hm thead th { position: sticky; top: 0; z-index: 2; background: #EFE3C4; color: #5A3B22; font-weight: 600; font-size: 11px; height: 118px; vertical-align: bottom; border-bottom: 1px solid #C9B58C; }
+  table.hm thead th.scen > div { writing-mode: vertical-rl; transform: rotate(180deg); padding: 6px 2px; white-space: nowrap; width: 36px; text-align: left; }
+  table.hm thead th.scen.gsep, table.hm td.gsep { border-left: 2px solid #C9B58C; }
+  table.hm thead th.rowh { left: 0; z-index: 3; text-align: left; padding: 6px 8px; min-width: 330px; }
+  table.hm td.rh { position: sticky; left: 0; z-index: 1; background: #FBF6E8; padding: 2px 8px; white-space: nowrap; font-size: 12px; border-right: 1px solid #E2D6BA; }
+  table.hm td.rh .t { opacity: .6; font-size: 11px; margin-left: 6px; }
+  table.hm tr.grp td { background: #E5D9B8; font-weight: 600; padding: 4px 8px; position: sticky; left: 0; color: #5A3B22; }
+  table.hm td.c { width: 36px; min-width: 36px; height: 20px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; color: #FFF; cursor: default; border-right: 2px solid #FFFCF3; }
+  td.c.g { background: #4F7A2C; } td.c.o { background: #C98A1E; } td.c.r { background: #A8402C; } td.c.na { background: #EEE6D2; color: #B5A688; }
+  td.c.d { opacity: .55; }
+  td.c.up { box-shadow: inset 0 -3px #1E4D0E; opacity: 1; } td.c.down { box-shadow: inset 0 -3px #4A0F06; opacity: 1; }
+  table.hm tr:hover td.rh { background: #F0E2BF; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin-top: 8px; font-size: 12px; color: #6B4A2F; }
+  .sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -3px; margin-right: 4px; }
+  /* tables */
+  table.t { border-collapse: separate; border-spacing: 0; margin: 4px 0 6px; }
+  table.t th, table.t td { padding: 3px 10px; border-bottom: 1px solid #EDE3CC; text-align: left; white-space: nowrap; }
+  table.t th { background: #EFE3C4; color: #5A3B22; font-weight: 600; border-bottom: 1px solid #C9B58C; position: sticky; top: 0; }
+  table.t td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  table.t td.w { white-space: normal; min-width: 240px; max-width: 560px; }
+  table.t tr:hover td { background: rgba(232, 214, 170, .35); }
+  .flag { display: inline-block; padding: 0 6px; border-radius: 8px; font-size: 11px; font-weight: 600; }
+  .flag.bad { background: #F3D3C9; color: #7A281C; } .flag.warn { background: #F4E2B8; color: #6E4B0E; } .flag.ok { background: #D9E6C6; color: #2F5214; }
+  .tw { overflow: auto; max-width: 100%; }
+  .note { color: #6B4A2F; max-width: 1100px; margin: 4px 0 8px; }
+  .charts { display: flex; flex-wrap: wrap; gap: 18px; }
+  .chart { background: #FFFCF3; border: 1px solid #E2D6BA; border-radius: 8px; padding: 8px 10px; }
+  .chart .ct { font: 600 13px Georgia, serif; color: #5A3B22; margin-bottom: 4px; }
+  .chart .cl { display: flex; gap: 12px; font-size: 11px; color: #6B4A2F; margin-bottom: 4px; }
+  .findings li { margin-bottom: 6px; max-width: 1100px; }
+  #tip { position: fixed; z-index: 20; pointer-events: none; display: none; max-width: 360px; padding: 8px 10px; border-radius: 8px; background: rgba(46, 36, 24, .95); color: #FAF6EC; font-size: 12px; line-height: 1.45; box-shadow: 0 6px 18px rgba(0, 0, 0, .3); }
+  #tip b { color: #FFF; } #tip .k { opacity: .7; }
+  #err { color: #9A2E1E; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<h1>Balance test</h1>
+<div class="sub">Weapons and armour against every enemy, on the game's own combat code and the data in <code>/data</code>
+(<code>node tools/balance.js</code>, many fights a cell). Nothing in the data is changed here: a proposal is simulated next to the data.</div>
+
+<div class="win bar">
+  <label class="f">Run <select id="file"></select></label>
+  <label class="f">or open a file <input type="file" id="pick" accept=".json"></label>
+  <span class="seg" id="set"><button data-v="data" class="on">Data</button><button data-v="proposal">Proposal</button><button data-v="delta">Δ proposal − data</button></span>
+  <span id="err"></span>
+  <div class="meta" id="meta" style="flex-basis:100%"></div>
+</div>
+
+<nav id="tabs">
+  <button data-t="matrix" class="on">Matrix</button>
+  <button data-t="summary">Summary &amp; proposal</button>
+  <button data-t="tiers">Tiers &amp; dominance</button>
+  <button data-t="styles">Shield / 2H / dual · tactics · mount</button>
+  <button data-t="wild">Wildlife &amp; food</button>
+  <button data-t="eco">Economy &amp; skills</button>
+  <button data-t="sens">Sensitivity</button>
+</nav>
+
+<section class="win" id="t-matrix">
+  <div class="bar" id="filters"></div>
+  <div class="legend">
+    <span><span class="sw" style="background:#4F7A2C"></span>● zvládne: win ≥ 80 % and kill &lt; 60 s</span>
+    <span><span class="sw" style="background:#C98A1E"></span>▲ riskantní: win 40–80 % or kill 60–120 s</span>
+    <span><span class="sw" style="background:#A8402C"></span>✕ nezvládne: win &lt; 40 % or kill &gt; 120 s</span>
+    <span>Cell text: win rate (Δ view: change in percentage points; a dark bar under a cell = its class got better / worse). Hover a cell for the details.</span>
+    <span id="count"></span>
+  </div>
+  <div class="scroll" id="hmwrap" style="margin-top:8px"></div>
+</section>
+<section class="win hidden" id="t-summary"></section>
+<section class="win hidden" id="t-tiers"></section>
+<section class="win hidden" id="t-styles"></section>
+<section class="win hidden" id="t-wild"></section>
+<section class="win hidden" id="t-eco"></section>
+<section class="win hidden" id="t-sens"></section>
+<div id="tip"></div>
+<script type="module" src="balance-view.js"></script>
+</body>
+</html>
