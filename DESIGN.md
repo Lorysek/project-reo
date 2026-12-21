@@ -323,31 +323,60 @@ and a new village is a new site entry.
 - **Gates:** the first faces the road that reaches the site (a gate that several roads name faces their mean direction; roads name
   gates by the `<site>/gate-a` … tokens, §6), the others spread round the ring at least `minGateGap` apart. `params.gateAt`
   [deg, …] pins them (art direction, world angles `atan2(z, x)`).
-- **Terrain adaptation** (`sites/terrace.js`): a plane fitted to the natural ground under the site; up to `flatSlope` (about 8°) one
-  tilted terrace, steeper ground 2–3 stepped terraces with banks between them (nothing stands on a bank). Next to a **river** the wall
-  runs on the bank without a ditch and no house stands within `bankGap` (4) of the water; on a **lake shore** the wall stays open on
-  the water side and jetties go out. Every settlement stamps its clearing and its fields.
+- **Terrain adaptation** (`sites/terrace.js`, `worldgen/elevation.js` `flattenPads`; `CONFIG.sites.<prefab>.terrace`,
+  `CONFIG.sites.pads`): a plane is fitted to the natural ground under the site.
+  - **Gentle ground** (up to `flatSlope` .114, ≈ 6.5°): one terrace, tilted at most `maxTilt` (village .02, town .01), blended out
+    to the natural ground over `blend` beyond the wall. A town's moat holds water only here.
+  - **Steeper ground: the natural slope, no terraces.** Inside the ring the ground keeps its own shape, smoothed (its difference
+    from the fitted plane blurred over `smoothR` 6: the small bumps go, a ridge or a hollow stays) and eased to at most `maxGrade`
+    .18 (≈ 10°), so a lane straight up the slope stays under 12°; the difference blends out beyond the wall like the terrace.
+    There are no steps or banks across the footprint, so nothing can run along a lane or through a gate.
+  - **Every building on its own pad** (`flattenPads`, also on a terrace): the pad's level is the ground at its centre before any pad
+    (a court: one level for all its pads, read at the hall on a terrace, at the yard's front on a slope; `raise` on top). Uphill
+    it is cut into the slope, downhill filled. Round it a soft bank: `minBank` 2.2 wide, wider as the cut or fill at its edge
+    grows (1.5 × depth / (`bankSlope` − .3)), so the bank stays under ≈ 35° (`bankSlope` .7) and is never vertical. Where one
+    pad's bank reaches another pad at another level, that pad's bank reaches back and the two levels mix by inverse distance: the
+    ground runs evenly from one edge to the other. Inside overlapping pads the one the point lies deepest in wins. On level ground
+    with no pad close this is the old 2.2 blend exactly. On a slope the well gets a pad too.
+  - **Room for the banks** (sloped sites): two buildings at different heights stay apart edge to edge by `padGap` = `gapBase` (1)
+    + 1.5 × Δh / `bankSlope`, so neither bank reaches the other's footprint. A building keeps its bank's run from the rampart (an
+    open village: from the ring's edge) and, past 1.5, from the gate lanes and streets. For that room the ring may grow
+    `grow.slope` × further (village 1.25, town 1.15).
+  - **Lanes** (`SITES.ramps`, sloped sites): the lane from each gate to the centre (an open village: from each road's end; a town:
+    each gate street and the court's street to the market's edge) is eased after the pads to at most `rampGrade` .19 (≈ 11°).
+    The new profile is the one nearest the ground that keeps the grade, fixed at the gate; all lanes are eased `rampRounds` (6)
+    times over, where they meet. The change fades out sideways over a soft bank, and toward a pad over the run its depth needs,
+    never into a pad.
+  - **The court on a slope** lies above or below the centre, so its long side, tangent to the ring, runs along the contour (the
+    least cut and fill). A town's court gets no mound there.
+  - **The palisade** follows the ground: every post stands on the local height (`heightAt − .25`). The gate towers stand on
+    footings `ring.footing` deep (village 2.2, town 2.4), because the ditch side drops up to 2 there.
+  - **Water:** next to a **river** the wall runs on the bank without a ditch and no house stands within `bankGap` (4) of the water;
+    on a **lake shore** the wall stays open on the water side and jetties go out. Every settlement stamps its clearing and its
+    fields.
 - **Hooks** (`sites/index.js` `combine`): the plans of all sites as one object, `SITES` (`world/sites.js`), which the later passes
   ask: terrain stamps and pads (elevation, `worldgen/elevation.js` `applyStamps`, `flattenPads`), road anchors and the cells roads
   avoid (§6), ground colours and earthworks (§5, §7.3), site water (a town's moat, through `Wd.hooks.siteWater`), forest clearings and
   the exclusion rules for rocks and plants (§10), the walk grid (`walk`, `roomy`, §15), the decks (`deckAt`, `groundY`) and the
   map (`mapShapes`, `wallAt`, §25.1). Each hook asks only the sites whose box holds the point.
-- **Boot order** (`world/heightmap.js`): elevation without sites → probe → `planWorldSites()` → the sites' stamps → the pads → the later
+- **Boot order** (`world/heightmap.js`): elevation without sites → probe → `planWorldSites()` → the sites' stamps → the pads and the eased lanes → the later
   passes with the hooks.
 - **Meshes** (`sites/build/`), each site in its own random stream `inStream(['site', id])`: `buildSites(scene)` (villages:
   `build/village.js` with `court.js` and `hitching.js`; towns: `build/town.js`), the rock town (`build/rocktown.js`, from
   `world/rocks.js`), the fire pits (`build/firePits.js`, §32). The crossings are not sites (§8.5).
 - **Fitting** (`planVillage` / `planTown` around `layoutVillage` / `layoutTown`, `CONFIG.sites.<prefab>.grow` and `.priority`):
   - **The court first.** With `params.court` the court's space is reserved before any house. Without `courtAt` it goes where it fits
-    best, away from the ways in (the gates, in an open village the roads) and the gate lanes, on higher ground, away from the water
+    best, away from the ways in (the gates, in an open village the roads) and the gate lanes, on higher ground (on a slope: above or
+    below the centre, along the contour), away from the water
     (village: 48 directions scored by the clearance from the ways, the height and the water, radii from the outermost that fits
     inward, the granary and shed round the ring or, where the ring is tight, beside the yard; town: the same directions × a few
-    radii, the fence clear of the wall, the gate streets, the market and the terrace banks). The ring also turns to put its long
+    radii, the fence clear of the wall, the gate streets and the market). The ring also turns to put its long
     axis toward the widest arc between the gates (`fitRing`'s `roomFor`). `gateAt` and `courtAt` stay as overrides; a pinned
     court tries the directions nearest its angle first.
   - **A small village with a court becomes medium** (a note says so): a court needs at least a medium ring.
   - **The ring grows** when the planned buildings or the court do not fit: the whole layout is planned again with the mean radius
-    × 1.04, 1.08 … up to `grow.max` per size (village small 1.3, medium 1.6, large 1.35; town medium 1.45, large 1.3). Each
+    × 1.04, 1.08 … up to `grow.max` per size (village small 1.3, medium 1.6, large 1.35; town medium 1.45, large 1.3; on a slope
+    × `grow.slope`, village 1.25, town 1.15). Each
     try is a fresh layout from the site's own streams, so the result is still deterministic.
   - **Only at the largest ring are buildings left out**, the lowest priority first (village: granary, pit house, barn, workshop,
     wattle, log, long house; town: pit, wattle, workshop, log, long house), and a **problem** names them.
@@ -356,7 +385,7 @@ and a new village is a new site entry.
   - The plan carries `grow` (the factor), `sizeAsked` and `dropped`; the notes go to `SITES.notes`.
 - **Problems** (`SITES.problems`, one console warning at boot, listed by the debug page and `tools/bake/verify.js`): buildings left
   out at the largest ring, a court that does not fit even then (with the reasons counted: "fence outside the ring ×…", "over a gate
-  street ×…"), a hitching post or stalls that do not fit, a moat that became a dry ditch on stepped terraces. **Notes**
+  street ×…"), a hitching post or stalls that do not fit, a moat that became a dry ditch on sloping ground. **Notes**
   (`SITES.notes`, `console.info`): what the plan changed to make everything fit (the size raised, the ring grown, and why).
 
 ### 8.0.1 Params (ARCHITECTURE-WORLD.md §9.2)
@@ -371,8 +400,8 @@ and a new village is a new site entry.
 | | `style` | `inland` / `lake` |
 | town | `size` | `medium` / `large` (seeded, 60 % medium): ring mean radius 34 / 46, market stalls 3 / 4, market radius 7 / 8.5 |
 | | `gates`, `gateAt` | 2–4; `gateAt` pins them (an override) |
-| | `moat` | `none` / `dug` / `river` / `lake` (default: river near a river, lake near a lake, else dug); a dry ditch on stepped terraces |
-| | `court`, `courtAt` | no; placed first, on high ground away from the gates, the streets and the water, on a low mound; `courtAt` pins its direction |
+| | `moat` | `none` / `dug` / `river` / `lake` (default: river near a river, lake near a lake, else dug); a dry ditch on sloping ground (over ≈ 6.5°) |
+| | `court`, `courtAt` | no; placed first, on high ground (on a slope: above or below the centre, no mound) away from the gates, the streets and the water, on a low mound; `courtAt` pins its direction |
 | | `market` | yes |
 | rocktown | `r` | its radius (15) |
 
@@ -392,37 +421,71 @@ and a new village is a new site entry.
 One site on test ground (flat, a 6° slope, a 14° slope, a river bank, a lake shore, a hill top; `tools/sitesGround.js`, shared with
 `tools/bake/verify.js`) with a road from any direction: the prefab, the seed and the params on the left; the 2D plan (the ground after
 the stamps and pads, water, the wall, the shapes the map draws, gates, the storage pits, the reach), a 3D view of the same as blocks,
-and the plan's numbers (the size asked for if it was raised, the ring's growth, the buildings left out), problems and notes. The
-prefabs run unchanged, as at boot. The rock town shows
+and the plan's numbers (the size asked for if it was raised, the ring's growth, the buildings left out, the ground: one terrace
+with its tilt or the natural slope eased to its grade, and the ground check of §8.0.4: the steepest lane, the steepest slope inside,
+the buildings not level, its flags listed with the problems), problems and notes. The prefabs run unchanged, as at boot.
+`window.siteResult`, `window.siteErrors` and `window.siteView` (camera and controls, for fixed screenshots) are there for checks.
+The rock town shows
 its sandstone disk only (its pillars need the game world). A failing stage (plan, report, 2D, 3D) does not blank the others; its
 full error and stack show in Result. The 2D canvas is sized in whole device pixels (with a fractional `devicePixelRatio` such as
 1.25, CSS size × ratio is fractional and the pixel loop overran the buffer: "offset is out of bounds").
 
 ### 8.0.4 The site check (`tools/bake/verify.js`)
 Node, no browser (the game's modules with a `fetch` for `file:` URLs); exit code 1 on a failure: a court asked for and not placed,
-a building left out, an error. Growth, raised sizes and the other problems are listed, not failures.
+a building left out, an error, or a flag of the **ground check** (`tools/sitesGround.js` `checkGround`, on the finished terrain
+after the stamps, pads and lanes):
+- a **lane steeper than 12°** over any 2 units: from each gate's inner end (an open village: each road's end) to the centre, a town's
+  gate streets and its court's street to the market's edge;
+- a **step** inside the footprint (inside the rampart; an open village: inside the ring): a slope over 40° (the banks are made for
+  35°);
+- a **building not level on its pad**: houses, workshops, stalls and the court's buildings, the ground under the footprint (a grid
+  cell in from its edge) varying by more than 0.15;
+- a **gap under a gate tower**: the ground below the bottom of its footing.
+
+Growth, raised sizes and the other problems are listed, not failures.
 - `node tools/bake/verify.js`: the sites of the layer set the game uses, planned as at boot.
 - `--sweep [n]`: every prefab on every test ground × seeds 1…n (10) × size × (open, 1–3 gates) × court on / off for villages,
-  size × 2–4 gates × court for towns, and the rock town: 2 220 plans, about 90 s.
+  size × 2–4 gates × court for towns, and the rock town: 2 220 plans, about 190 s.
+- `--slopes [n]`: villages and towns only, every size, gate count and court on / off on the 6° and the 14° slope × seeds 1…n:
+  720 plans, about 75 s.
 - `--real [n]`: the planned real sites: Brod nad Šumnou (village, large, court, palisade, 2 gates; river, flat and slope ground),
   Kamenný Brod (town, large, 3 gates, river moat, court), Dvojhradí (town, large, 4 gates, river moat, court), Králův Dvůr (town,
   large, 2 gates, no moat, court, 14° slope).
 - `--json <file>`: every plan's result.
 
-**Result** (2026-12-21): the sweep has **0 failures** (before: 54 courts missing, mostly medium towns, and villages leaving 1–4
-buildings out). Ring growth, plans grown / all, mean and largest factor of those grown:
+**Result** (2026-12-21, with the natural slope and the ground check): `--sweep 10`, 2 220 plans in 191 s: no court missing, no
+building left out, no error. The ground check per test ground (the steepest lane, the steepest slope inside, buildings not level):
+
+| ground | plans | lanes ≤ | inside ≤ | not level | flagged | ground mode |
+|---|---|---|---|---|---|---|
+| flat | 360 | 10.2° | 22° | 0 | 0 | terrace |
+| slope (6°) | 360 | 11.6° | 26° | 0 | 0 | terrace |
+| steep (14°) | 360 | 13.0° | 41° | 0 | 2 | natural slope, all 360 |
+| hill top | 360 | 10.2° | 22° | 0 | 0 | terrace |
+| river bank | 360 | 54.7° | 33° | 0 | 50 | terrace |
+| lake shore | 360 | 44.4° | 49° | 0 | 106 | terrace |
+
+- On the 14° slope 2 plans are flagged, both towns: a gate street at 13.0° where it passes between a market stall and the well
+  (seed 5, medium, 4 gates), and one 41° spot at a court's corner (seed 4, large, court, 4 gates).
+- The flags on the water grounds are **older than this change**:
+  - an open village's road end lies on the bank below the clearing, so the road climbs up to 55° outside the ring (110 plans);
+  - inside a lakeside ring's footprint the shore drops to the water at up to 49° (60 plans).
+  The code of the last commit, checked the same way, flagged 419 of these 720 water plans: the same 110 road ends, 90 shores, and
+  courts whose hall was not level (by up to 0.37), because the yard, granary and shed pads overwrote its front strip.
+- `--slopes 10` (720 plans): the same 2 flags. `--real 10` (60 plans): no failure. Králův Dvůr (14°): lanes ≤ 11.3°, nothing
+  steeper than 36° inside. Brod nad Šumnou grows ×1.04–1.28 (15–20 houses); every town has its 4 stalls.
+
+Ring growth, plans grown / all, mean and largest factor of those grown (on the 14° slope the rings grow more: the pads need room):
 
 | | grown | mean | max |
 |---|---|---|---|
-| village small (with a court: planned medium, 240 / 240) | 3 / 240 · with a court 230 / 240 | 1.04 · 1.29 | 1.04 · 1.56 |
-| village medium | 169 / 240 · with a court 230 / 240 | 1.14 · 1.29 | 1.28 · 1.56 |
-| village large | 38 / 240 · with a court 219 / 240 | 1.05 · 1.12 | 1.08 · 1.32 |
-| town medium | 0 / 180 · with a court 180 / 180 | — · 1.12 | — · 1.44 |
-| town large | 0 / 180 · with a court 5 / 180 | — · 1.06 | — · 1.08 |
+| village small (with a court: planned medium, 240 / 240) | 25 / 240 · with a court 232 / 240 | 1.14 · 1.35 | 1.48 · 1.84 |
+| village medium | 182 / 240 · with a court 232 / 240 | 1.18 · 1.35 | 1.52 · 1.84 |
+| village large | 74 / 240 · with a court 224 / 240 | 1.12 · 1.17 | 1.36 · 1.64 |
+| town medium | 17 / 180 · with a court 180 / 180 | 1.07 · 1.13 | 1.16 · 1.44 |
+| town large | 2 / 180 · with a court 21 / 180 | 1.04 · 1.05 | 1.04 · 1.12 |
 
-The only other problem is the dry ditch on stepped terraces (120 towns on the 14° slope and the hill top). The real sites, seeds
-1–10: every court placed, no building left out, no problem; Brod nad Šumnou grows ×1.00–1.28 (15–20 houses), Kamenný Brod
-×1.00–1.08, Dvojhradí ×1.00–1.04, Králův Dvůr not at all; every town has its 4 stalls.
+The only other problem is the dry ditch on sloping ground (120 towns on the 14° slope).
 
 The village builder's look (`sites/build/village.js`, the same for every village):
 
@@ -447,15 +510,16 @@ The village builder's look (`sites/build/village.js`, the same for every village
 
 ### 8.3 Gates and gate towers
 - **Gates** where the roads enter (§8.0); Radim's at **30° (Gate A, south-east)** and **210° (Gate B, north-west)**.
+- The tower's stone footing goes `ring.footing` deep (village 2.2, town 2.4): beside the causeway the ditch side drops up to 2.
 - **Causeways:** at each gate the ditch becomes an earthen causeway (half-width 1.25). Four wooden **steps** lead from the causeway up the bank to the gate.
 - **Gate towers:**
-  - a 3.4 × 3.4 tower of horizontal logs on a grey stone footing sunk into the rampart
+  - a 3.4 × 3.4 tower of horizontal logs on a grey stone footing sunk into the rampart (`T.footing` deep)
   - a gate passage (1.8 wide, 2.3 high) with two **open door leaves**
   - an **open lookout gallery**, wider than the base, with posts, parapet boards, a railing and window openings
   - a **steep four-sided roof** of dark shingles `#4A4540`, with a finial and a slowly turning **weather vane**
 - **Seamless join:** the palisade runs right up to both sides of each tower.
 - **Walkability:** the rampart band (s from −3.2 to 4.4) is blocked, except the two gate corridors (half-width 1.0). The **only way in or out** is over the causeways and through the gates.
-- `buildGateTower(scene, g, T)` takes optional sizes `T = { B, P, wallH, passH, steps }`; Radim's towers use the defaults above, Lhota's are larger (§34.3).
+- `buildGateTower(scene, g, T)` takes optional sizes `T = { B, P, wallH, passH, steps, footing }`; Radim's towers use the defaults above, Lhota's are larger (§34.3).
 
 ### 8.4 Princely court
 - **Placement** (`params.court`): reserved before the houses, away from the gates, the roads and the water, or toward `courtAt` (Radim: 300°), as far out as it fits (§8.0 Fitting), facing the centre, on a pad **raised 0.35**, with open space in front of it.
@@ -892,6 +956,15 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
   stand further out, so the roads are routed again: heights, path masks, forest and the walk grid differ in the chunks along them
   (the rock-town and ford views by their trees and road edges), the ford's stones and the entities (Radim's NPCs and animals)
   with them; the reeds view is identical.
+- **Sites on slopes** (2026-12-21, `?regress=slopes&against=slopes_head`, the code of the last commit served from a `git archive`
+  on another port): shaders identical. Radim (3.0°) and Lhota (4.1°) stay on one terrace each, with every house at the same place;
+  their ground differs a little because the pads are new: levels read before any pad, the inverse-distance mix where banks meet,
+  banks widened for deeper cuts, the court read as one level. Gate towers' footings are deeper. In Lhota the well moved off the gate
+  street (it was retried there), and the market stalls shifted around it. Heights changed in 17 of the 64 chunks (all at the two
+  sites), the vertex colours, the walk grid, the map image and the entities with them; 96 scene objects; views: Radim 68 589 pixels,
+  Lhota 31 947, its moat 1 596, the bridge 1 187, the four quarters 4 365–16 610. The ford, reeds, rock-town and lake views are
+  identical. `tools/results/cmp_slopes_<view>.png` (before | after), `diff_slopes_<view>.png`; the debug page before | after of
+  a large village on the 14° slope, seed 10: `tools/results/slopes_before_v10_large_steep.jpg`, `slopes_after_v10_large_steep.jpg`.
 - **Comparing with older code:** run the old commit from a git worktree with the check copied in (the same 3 lines in `main.js`) on
   another port, and copy its `regress_<label>*` files into `tools/results/`.
 

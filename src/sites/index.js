@@ -36,7 +36,7 @@ export function planSites({ L, probe, noise, seed, K, water, reserve = {} }) {
     const pf = PREFABS[s.prefab]; if (!pf) { problems.push(`site "${s.id}": no prefab "${s.prefab}"`); continue; }
     const S = { id: s.id, name: s.name || s.id, x: s.x, z: s.z, rot: (s.rot || 0) * Math.PI / 180, params: s.params || {}, style: s.params?.style,
       probe, noise, rng: pass => mulberry32(seedOf(seed, 'site', s.id, pass)), salt: seedOf(seed, 'site', s.id, 'salt') % 1000 / 10,
-      roads: roadsAt(L, water, s), reserve: reserve[s.id] || [], others: sites.map(q => ({ x: q.x, z: q.z, r: (q.R || 0) + 12 })) };
+      roads: roadsAt(L, water, s), reserve: reserve[s.id] || [], others: sites.map(q => ({ x: q.x, z: q.z, r: (q.R || 0) + 12 })), padK: K.pads };
     const P = pf.plan(S, K[s.prefab]);
     for (const m of P.problems || []) problems.push(`site "${s.id}" (${s.prefab}): ${m}`);
     for (const m of P.notes || []) notes.push(`site "${s.id}" (${s.prefab}): ${m}`);
@@ -57,7 +57,7 @@ export function combine(sites, problems = [], notes = []) {
     settlements: sites.filter(P => SETTLEMENT_PREFABS.includes(P.prefab)),
     // terrain: [{ ...box, fn(h, x, z, riverDist, lakeDist, riverHalfWidth) }] for worldgen/elevation.js applyStamps
     stamps: sites.filter(P => P.stamp).map(P => ({ ...box(P), fn: P.stamp })),
-    pads: sites.flatMap(P => P.pads || []),
+    pads: sites.flatMap(P => P.pads || []), ramps: sites.flatMap(P => P.ramps || []),
     paintSite(c, x, z, Cl, noise) { for (let i = 0; i < sites.length; i++) if (sites[i].paint && inBox(B[i], x, z)) sites[i].paint(c, x, z, Cl, noise); },
     earthworks(x, z) { let w = 0; for (let i = 0; i < sites.length; i++) if (sites[i].earthworks && inBox(B[i], x, z)) w = Math.max(w, sites[i].earthworks(x, z)); return w; },
     paintEarthworks(c, x, z, Cl) { let w = 0; for (let i = 0; i < sites.length; i++) if (sites[i].paintEarthworks && inBox(B[i], x, z)) w = Math.max(w, sites[i].paintEarthworks(c, x, z, Cl)); return w; },

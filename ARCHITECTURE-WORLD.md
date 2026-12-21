@@ -747,8 +747,10 @@ The names Radim and Lhota are retired. Their code becomes two **parametric gener
 **Variation and adapting to the terrain** (in `plan()`):
 - No two settlements look the same: the seed varies the rotation (beyond `rot`), house positions on their rings, house variants,
   roof materials (thatch, shingle), palisade wood tones, the green and the fields.
-- **Slope**: the terrain probe measures the slope under the footprint. Up to ~8° the site gets one flat terrace (as Radim today);
-  steeper ground gets **2–3 stepped terraces** with banks between them, and the ring follows the contour (Králův Dvůr in Železné hory).
+- **Slope**: the terrain probe measures the slope under the footprint. Up to ~6.5° the site gets one flat terrace (as Radim today);
+  steeper ground keeps its **natural slope**, smoothed and eased to at most 10°, with a level pad cut into the slope under every
+  building (soft banks, never vertical), the lanes eased to under 12°, the court along the contour (Králův Dvůr in Železné hory;
+  DESIGN.md §8.0).
 - **River**: the ring keeps out of the channel and its banks. On the river side the palisade runs along the bank (the river is the
   moat), and no houses stand within 4 units of the water. The main road's crossing is placed next to the gate facing the river.
 - **Lake**: the ring becomes a half ring anchored on the shore (Erkendela), with a waterfront of jetties instead of a wall on the
@@ -762,7 +764,7 @@ The names Radim and Lhota are retired. Their code becomes two **parametric gener
 | **Kamenný Brod** | On the Bystrá in the west, the town of the stone ford; the peak Stínový pahorek beside it | large, gates 3, moat river, court true; the Bystrá crossing is a ford (override) |
 | **Dvojhradí** | On the **south bank** of the Bystrá east of Suché skály (K3), the end of the first region; a **bridge** over the Bystrá at the town carries both main roads to the north bank, the barracks (N6) guards its bridgehead | large, gates 4, moat river, court true; twin true from step 13 |
 | **Velenov** | Where the Vydra joins the Bystrá, east | medium, gates 3, moat river |
-| **Králův Dvůr** | In Železné hory on the Šumná | large, gates 2, moat none, court true (the king's court), terraces |
+| **Králův Dvůr** | In Železné hory on the Šumná | large, gates 2, moat none, court true (the king's court), on the natural slope with pads |
 | **Erkendela** | On the north shore of Kamencové jezero under Černohoří | medium, gates 2, moat lake, half ring with jetties |
 | **(Vyrmasey)** | The only town on the islands (X7); no black dot on the map | medium, style lake, moat lake |
 

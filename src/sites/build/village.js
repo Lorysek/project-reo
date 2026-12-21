@@ -95,7 +95,8 @@ export const vanes = [];
 // T (optional) resizes it: { B tower half-width, P passage half-width, wallH, passH, steps } (Lhota's towers: a wagon-wide passage)
 export function buildGateTower(scene, g, T = {}) {
   const B = T.B ?? RING.towerHalf, P = T.P ?? RING.passageHalf, wallH = T.wallH ?? 3.4, passH = T.passH ?? 2.3, lh = .34, parts = [], wood = () => pickR(C.palisade);
-  parts.push(paint(new THREE.BoxGeometry(2 * B + .3, 1.5, 2 * B + .3), C.greyB, M4(0, -.75, 0), .1));                   // footing sunk into the rampart
+  const foot = T.footing ?? 1.5;   // the footing sunk into the rampart: deep enough for the ditch side of the tower
+  parts.push(paint(new THREE.BoxGeometry(2 * B + .3, foot, 2 * B + .3), C.greyB, M4(0, -foot / 2, 0), .1));
   for (let y = lh / 2; y < wallH; y += lh) {                                                                             // horizontal log walls
     for (const s of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.26, lh * .9, 2 * B), wood(), M4(s * B, y, 0)));
     for (const s of [-1, 1]) { if (y > passH) parts.push(paint(new THREE.BoxGeometry(2 * B + .26, lh * .9, .26), wood(), M4(0, y, s * B)));
@@ -136,7 +137,7 @@ export function buildFortification(scene, V) {
     posts.add(x, heightAt(x, z) - .25, z, rr(0, 6), rr(.9, 1.1), rr(.85, 1.12), rr(.9, 1.1), 0, pickR(C.palisade).clone().multiplyScalar(rr(.9, 1.1)), rr(-.05, .05), rr(-.05, .05));
     markBlocked(x, z, .3); }
   posts.build(scene);
-  V.gates.forEach(g => buildGateTower(scene, g, { B: KR.towerHalf, P: KR.passageHalf, steps: KR.steps }));
+  V.gates.forEach(g => buildGateTower(scene, g, { B: KR.towerHalf, P: KR.passageHalf, steps: KR.steps, footing: KR.footing }));
   const cand = [];   // small shallow puddles in the lowest spots of the ditch
   for (let a = 0; a < Math.PI * 2; a += .05) { if (!ditch(a)) continue; const F = R.frame(a), q = F.at(2.25), x = q.x, z = q.z; if (R.info(x, z).lat > 3.5) cand.push({ x, z, a, h: heightAt(x, z) }); }
   cand.sort((p, q) => p.h - q.h);

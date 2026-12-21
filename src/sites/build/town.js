@@ -37,7 +37,7 @@ export function buildTown(scene, plan) {
   buildPalisade(posts, statics);
   if (T.court) buildCourtEnclosure(scene, posts, statics);
   posts.build(scene);
-  for (const G of T.gates) buildGateTower(scene, { crest: G.tower, dx: G.dx, dz: G.dz }, { B: LR.towerHalf, P: LR.passageHalf, wallH: LR.wallH, passH: LR.passH, steps: 0 });
+  for (const G of T.gates) buildGateTower(scene, { crest: G.tower, dx: G.dx, dz: G.dz }, { B: LR.towerHalf, P: LR.passageHalf, wallH: LR.wallH, passH: LR.passH, steps: 0, footing: LR.footing });
   for (const Bd of T.bridges) buildMoatBridge(statics, Bd);
   if (T.wet) buildMoat(scene);
   for (const H of T.houses) { const { geo, yR } = houseGeometry(H), y = heightAt(H.x, H.z) - .05, m = M4(H.x, y, H.z, 0, H.ry, 0);

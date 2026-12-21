@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { clamp, lerp } from '../src/utils/math.js';
-import { HALFN, N, WL, planOn } from './sitesGround.js';
+import { HALFN, N, WL, planOn, checkGround } from './sitesGround.js';
 
 const $ = id => document.getElementById(id);
 
@@ -62,6 +62,7 @@ function drawPlan(R) {
 
 /* ---------- 3D view: the ground, the water, the site as blocks ---------- */
 const view = { renderer: null, scene: null, camera: null, controls: null, group: null };
+window.siteView = view;   // for checks and screenshots: a fixed camera (view.camera, view.controls)
 function initView() {
   const cv = $('view'); view.renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true }); view.renderer.setPixelRatio(devicePixelRatio);
   view.scene = new THREE.Scene(); view.scene.background = new THREE.Color('#BFD3DA');
@@ -106,7 +107,8 @@ function report(R) {
   const lines = [`prefab   ${P.prefab}${P.size ? ' · ' + P.size : ''}${P.sizeAsked && P.sizeAsked !== P.size ? ` (asked ${P.sizeAsked})` : ''}`,
     `ring R   ${(P.R || P.r || 0).toFixed(1)} (mean), reach ${(P.reach || 0).toFixed(1)}${P.grow > 1 ? `, grown ×${P.grow.toFixed(2)}` : ''}`];
   if (P.gates) lines.push(`gates    ${P.gates.map(g => deg(g.a) + '°').join(', ') || '—'}`);
-  if (T) lines.push(`terrace  ${T.steps} step${T.steps > 1 ? 's' : ''}, ground slope ${(Math.atan(T.slope) * 180 / Math.PI).toFixed(1)}°`);
+  const dg = t => (Math.atan(t) * 180 / Math.PI).toFixed(1) + '°';
+  if (T) lines.push(`ground   ${dg(T.slope)} slope: ${T.natural ? `natural slope (eased to ${dg(T.grade)}), a pad under every building` : `one terrace (tilt ${dg(T.grade)})`}`);
   if (P.houses) lines.push(`houses   ${P.houses.length}${P.workshops ? ` + ${P.workshops.length} workshops` : ''}${P.stalls ? `, ${P.stalls.length} stalls` : ''}${P.dropped?.length ? ` (${P.dropped.length} left out)` : ''}`);
   if ('court' in P) lines.push(`court    ${P.court ? 'yes' : 'no'}`);
   if ('moat' in P) lines.push(`moat     ${P.moat}${P.wet === false ? ' (dry ditch)' : ''}`);
@@ -114,8 +116,12 @@ function report(R) {
   if (P.pits) lines.push(`pits     ${P.pits.length} storage pits`);
   if (P.jetties?.length) lines.push(`jetties  ${P.jetties.length}`);
   if (P.prefab === 'rocktown') lines.push(`ground   sandstone disk r ${P.r.toFixed(1)}, forest kept ${(P.reach - P.r).toFixed(0)} units off`, `pillars  not drawn here: the game's builder (sites/build/rocktown.js) places them from the world's ground`);
+  // the ground check (tools/sitesGround.js): lanes ≤ 12°, nothing steeper than 40° inside, every building level on its pad
+  const C = P.prefab === 'rocktown' ? null : checkGround(P, R.Wd);
+  if (C) lines.push(`check    lanes ≤ ${C.lane.toFixed(1)}°, steepest inside ${C.step.toFixed(0)}°, ${C.unlevel} building${C.unlevel === 1 ? '' : 's'} not level`);
   lines.push(`planned  ${R.ms.toFixed(0)} ms (plan + stamps + pads)`);
-  const probs = (S.problems.length ? S.problems.map(p => `<div class="bad">• ${p.replace(/^site "test" \(\w+\): /, '')}</div>`).join('') : '<div class="ok">no problems</div>')
+  const probs = (C?.flags.length ? C.flags.map(p => `<div class="bad">• ground: ${p}</div>`).join('') : '')
+    + (S.problems.length ? S.problems.map(p => `<div class="bad">• ${p.replace(/^site "test" \(\w+\): /, '')}</div>`).join('') : C?.flags.length ? '' : '<div class="ok">no problems</div>')
     + S.notes.map(p => `<div class="note">· ${p.replace(/^site "test" \(\w+\): /, '')}</div>`).join('');
   $('out').innerHTML = lines.join('\n') + '\n\n' + probs;
 }

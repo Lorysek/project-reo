@@ -106,13 +106,18 @@ const CODE = {
   // The settlement prefabs (src/sites/, ARCHITECTURE-WORLD.md §9.2): the generator's constants. A site's own params (vectors.json
   // sites[].params) choose among them; the seed varies the rest. World units unless said otherwise.
   sites: {
+    // the level pad under every building (worldgen/elevation.js flattenPads): its bank back to the ground at most bankSlope (35°),
+    // at least minBank wide; on sloped sites two pads at different heights stay gapBase + their banks' run apart (sites/terrace.js
+    // padGap), and the lanes are eased to rampGrade (≈ 11°) over rampHalf each side of their line, rampRounds times over
+    pads: { bankSlope: .7, minBank: 2.2, rampGrade: .19, rampHalf: 1.4, rampRounds: 6, gapBase: 1 },
     village: {
       sizes: { small: { houses: [4, 7], ring: 0, reach: 15, fields: [1, 2] }, medium: { houses: [8, 13], ring: 22, reach: 20, fields: [2, 4] },
                large: { houses: [14, 20], ring: 30, reach: 24, fields: [4, 6] } },   // ring: the palisade's mean radius; reach: an open village's
       palisadeChance: { small: 0, medium: .5, large: 1 },
       // when the houses, the court or the well do not fit: the ring grows by step (a share of its radius) up to max[size]; only there
       // are houses left out, the lowest priority first (DESIGN.md §8.0)
-      grow: { step: .04, max: { small: 1.3, medium: 1.6, large: 1.35 } },   // medium: up to a large ring for a court with 3 gates by water
+      // medium: up to a large ring for a court with 3 gates by water; slope: × max on sloped ground (the pads need room between them)
+      grow: { step: .04, max: { small: 1.3, medium: 1.6, large: 1.35 }, slope: 1.25 },
       priority: { long: 7, log: 6, wattle: 5, workshop: 4, barn: 3, pit: 2, granary: 1 },
       houseMix: { house: .74, longhouse: .1, workshop: .07, granary: .05, barn: .04 },   // params.houseMix overrides these weights
       houseShare: { log: .45, wattle: .3, pit: .25 },                                    // a 'house' is one of these
@@ -121,9 +126,11 @@ const CODE = {
       smoke: .35,                 // share of the log, long and wattle houses with smoke seeping through the thatch
       green: 7,                   // the open green round the centre (the fire pit and the well stand there)
       houseGap: 1.4, waterGap: 4, gateLane: 3,   // between buildings; from the water; the lanes from the gates to the centre
-      terrace: { blend: 16, maxTilt: .02, flatSlope: .14, steps3: .26, bank: 2.5 },   // flatSlope ≈ 8°: above it 2 (above steps3 3) stepped terraces
+      // the ground (sites/terrace.js): up to flatSlope (≈ 6.5°) one terrace tilted at most maxTilt; steeper, the natural slope smoothed
+      // over smoothR and eased to at most maxGrade (≈ 10°: a lane straight up stays under 12°), a level pad per building
+      terrace: { blend: 16, maxTilt: .02, flatSlope: .114, maxGrade: .18, smoothR: 6 },
       ring: { aspect: [1, 1.15], wobble: .05, crest: 1.0, ditchDepth: 1.25, towerHalf: 1.7, passageHalf: .9, causewayHalf: 1.25,
-              innerReach: -3.9, outerReach: 5.4, postSpacing: .42, puddles: 6, steps: 4, stepRun: .4, minGateGap: 70,
+              innerReach: -3.9, outerReach: 5.4, postSpacing: .42, puddles: 6, steps: 4, stepRun: .4, minGateGap: 70, footing: 2.2,   // footing: the gate tower's, sunk into the rampart (its ditch side)
               bankGap: 4, shoreGap: 1.5 },   // the palisade's distance from a river's water (no ditch there) and from a lake's (no wall there)
       // princely court (params.court): long house (len × wid), porch on the front long side, fenced courtyard in front of it;
       // r = its distance from the centre as a share of the ring's radius; granary and shed: angle offset (deg) and share
@@ -140,18 +147,18 @@ const CODE = {
       aspect: [1.25, 1.75], wobble: .055, minGateGap: 60,
       density: { houses: 410, workshops: 1650, pits: 1250, woodpiles: 820, gardens: 1650 },   // one per so many square units inside the ring
       // the counts come from the ring's own area; when the houses, workshops or the court do not fit, the ring grows as a village's
-      grow: { step: .04, max: { medium: 1.45, large: 1.3 } },
+      grow: { step: .04, max: { medium: 1.45, large: 1.3 }, slope: 1.15 },
       priority: { long: 6, log: 5, workshop: 4, wattle: 3, pit: 2 },
       houseShare: { log: .45, wattle: .3, pit: .25 }, longShare: .17, smoke: .1,
       types: { log: { w: [4.8, 5.2], d: [3.8, 4.2] }, wattle: { w: [4.4, 4.6], d: [3.6, 3.6] }, pit: { w: [3.6, 4], d: [3.6, 4] }, long: { w: [7, 7.5], d: [4.2, 4.4] } },
       street: 3.2, houseGap: 1.6, waterGap: 4,
-      terrace: { maxTilt: .01, flatSlope: .14, steps3: .26, bank: 3 },
+      terrace: { maxTilt: .01, flatSlope: .114, maxGrade: .18, smoothR: 6 },   // as the village's; a wet moat only on the terrace
       flank: { slope: [17, 27], gentle: { width: 34, spread: 26 } },   // the terrace's edge down to the natural ground: wider round the gates
       dome: { h: .8, flat: 11, R: 18 },                                 // a gentle rise under the princely court
       ring: { crest: 1.8, rampart: [-6, -1.2],                          // rampart: rises from s = -6 to its crest (−1.2 … 1.0), 1.8 above the town
               moat: { inner: [1, 2.6], outer: [6.8, 8.8], depth: 2.9, dryDepth: 1.6, water: 1.1, silt: { share: .3, depth: 1.45, scale: 2.2 } },
               lip: 11,                                                  // flat counterscarp beyond the moat
-              towerHalf: 2.6, passageHalf: 1.8, passH: 3.3, wallH: 4.4, bankGap: 4, shoreGap: 1.5,
+              towerHalf: 2.6, passageHalf: 1.8, passH: 3.3, wallH: 4.4, bankGap: 4, shoreGap: 1.5, footing: 2.4,
               bridge: { from: .8, to: 9.8, rise: .25 },                 // over the moat: from the tower's outer face to the counterscarp
               posts: { spacing: .5, height: 1.3, girth: 1.15 },
               walkway: { y: 2.35, width: 1.05, inset: .75, postStep: 2.2, railH: .85, stairs: 6 } },

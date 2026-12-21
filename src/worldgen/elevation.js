@@ -82,14 +82,73 @@ export function applyStamps(Wd, water, stamps, maxHeight) {
       TH[k] = clamp(st.fn(TH[k], x, z, TRD[k], ld, TRD[k] < 900 ? TRH[k] : 3), 0, maxHeight); } }
 }
 
-// Flattens the terrain exactly under each pad (houses, gardens, courts): { x, z, hw, hd, rot, raise? }
-export function flattenPads(Wd, pads) {
+// Levels the terrain under each pad (houses, gardens, courts, gate towers): { x, z, hw, hd, rot, raise?, at?: { x, z } }.
+// A pad's level is the ground at its centre (or at `at`: one level for a group, a court) before any pad, + raise. Round the pad
+// the ground blends back to its own height over a soft bank: `minBank` wide, wider where the pad is cut deeper into a slope, so the
+// bank stays under about `bankSlope` (35°) and is never vertical. Where one pad's bank reaches another pad at another level, that
+// pad's bank widens to reach back, and the levels mix by inverse distance: between the two the ground runs evenly from one edge to
+// the other; a pad's own footprint keeps its level (the plans keep pads at different heights far enough apart, terrace.js padGap).
+// On level ground, with no two pads close, this is the old 2.2-wide blend exactly.
+// ramps: [{ a, b }] lanes (a: the fixed end, a gate or a court) eased afterwards to at most rampGrade along their centre line, the
+// change spread sideways over a soft bank, never into a pad's footprint (sites on a slope only: there pads' banks cross the lanes).
+export function flattenPads(Wd, pads, { bankSlope = .7, minBank = 2.2, rampGrade = .19, rampHalf = 1.4, rampRounds = 3 } = {}, ramps = []) {
   const { TH, VNX, VNZ, vx, vz } = Wd;
-  for (const Pd of pads) {
-    const pad = Wd.coarseHeightAt(Pd.x, Pd.z) + (Pd.raise || 0), R = Math.hypot(Pd.hw, Pd.hd) + 3;
+  const rim = (Pd, m, fn) => { const c = Math.cos(Pd.rot), s = Math.sin(Pd.rot), hw = Pd.hw + m, hd = Pd.hd + m;   // 32 points round a pad
+    for (let q = 0; q < 32; q++) { const t = q / 32 * 4, e = t | 0, f = t - e;
+      const lx = e === 0 ? -hw + 2 * hw * f : e === 1 ? hw : e === 2 ? hw - 2 * hw * f : -hw, lz = e === 0 ? -hd : e === 1 ? -hd + 2 * hd * f : e === 2 ? hd : hd - 2 * hd * f;
+      fn(Pd.x + lx * c + lz * s, Pd.z - lx * s + lz * c); } };
+  const outOf = (Pd, x, z) => { const [lx, lz] = toLocal(x, z, Pd.x, Pd.z, Pd.rot); return Math.hypot(Math.max(0, Math.abs(lx) - Pd.hw), Math.max(0, Math.abs(lz) - Pd.hd)); };
+  const lev = pads.map(Pd => {
+    const a = Pd.at || Pd, y = Wd.coarseHeightAt(a.x, a.z) + (Pd.raise || 0);
+    let D = 0;   // the deepest cut or fill just outside the pad's edge
+    rim(Pd, .5, (x, z) => { D = Math.max(D, Math.abs(Wd.coarseHeightAt(x, z) - y)); });
+    return { y, w: Math.max(minBank, 1.5 * D / Math.max(.2, bankSlope - .3)) };   // a smoothstep's steepest part is 1.5× its mean; the slope of the ground adds the rest
+  });
+  const w0 = lev.map(L => L.w);   // a bank that reaches another pad at another level: that pad's bank reaches back
+  pads.forEach((Pi, i) => pads.forEach((Pj, j) => { if (i === j || Math.abs(lev[i].y - lev[j].y) < .1) return;
+    if (Math.hypot(Pi.x - Pj.x, Pi.z - Pj.z) > Math.hypot(Pi.hw, Pi.hd) + Math.hypot(Pj.hw, Pj.hd) + w0[j]) return;
+    let G = Infinity; rim(Pi, 0, (x, z) => { G = Math.min(G, outOf(Pj, x, z)); });
+    if (G > 0 && G < w0[j]) lev[i].w = Math.max(lev[i].w, G + 1); }));
+  const acc = new Map();
+  pads.forEach((Pd, n) => {
+    const { y, w } = lev[n], R = Math.hypot(Pd.hw, Pd.hd) + w + 1;
     for (let j = 0; j < VNZ; j++) { const z = vz(j); if (Math.abs(z - Pd.z) > R) continue;
       for (let i = 0; i < VNX; i++) { const x = vx(i); if (Math.abs(x - Pd.x) > R) continue;
         const [lx, lz] = toLocal(x, z, Pd.x, Pd.z, Pd.rot), out = Math.hypot(Math.max(0, Math.abs(lx) - Pd.hw), Math.max(0, Math.abs(lz) - Pd.hd));
-        const k = j * VNX + i; TH[k] = lerp(TH[k], pad, 1 - smooth(0, 2.2, out)); } }
+        if (out >= w) continue;
+        const k = j * VNX + i, b = 1 - smooth(0, w, out), om = b / (out + .15);
+        let A = acc.get(k); if (!A) acc.set(k, A = [0, 0, 0, null, -1]); A[0] += om; A[1] += om * y; A[2] = Math.max(A[2], b);
+        if (out <= 0) { const inset = Math.min(Pd.hw - Math.abs(lx), Pd.hd - Math.abs(lz)); if (inset >= A[4]) { A[3] = y; A[4] = inset; } } } }
+  });
+  for (const [k, A] of acc) TH[k] = A[3] !== null ? A[3] : lerp(TH[k], A[1] / A[0], A[2]);   // inside overlapping pads: the one it lies deepest in
+  // the ramps
+  // a ramp leaves the pads alone: its change fades out toward a pad over a bank as wide as the change needs (a cut or fill beside a
+  // pad keeps the bank slope, never a wall at the pad's edge)
+  const padDist = (x, z, cap) => { let p = cap;
+    for (const Pd of pads) { const r = Pd.hw + Pd.hd + cap; if (Math.abs(x - Pd.x) > r || Math.abs(z - Pd.z) > r) continue;
+      const [lx, lz] = toLocal(x, z, Pd.x, Pd.z, Pd.rot); p = Math.min(p, Math.hypot(Math.max(0, Math.abs(lx) - Pd.hw), Math.max(0, Math.abs(lz) - Pd.hd))); }
+    return p; }, bankRun = dv => Math.max(1.2, 1.5 * Math.abs(dv) / Math.max(.2, bankSlope - .3));
+  for (const { a, b } of Array.from({ length: rampRounds }, () => ramps).flat()) {   // rounds: where the lanes meet, a later ramp's bank can steepen an earlier lane
+    const L = Math.hypot(b.x - a.x, b.z - a.z); if (L < 2) continue;
+    // the profile limited to the grade with the least change: the mean of the highest profile under it and the lowest over it (both
+    // keep the grade, so does their mean; where the lane keeps the grade already, nothing changes); none at the fixed end
+    const ux = (b.x - a.x) / L, uz = (b.z - a.z) / L, n = Math.ceil(L / .5), ds = L / n, g = rampGrade * ds, h0 = [];
+    for (let i = 0; i <= n; i++) h0.push(Wd.coarseHeightAt(a.x + ux * ds * i, a.z + uz * ds * i));
+    const U = h0.slice(), Lo = h0.slice();
+    for (let i = 1; i <= n; i++) { U[i] = Math.min(U[i], U[i - 1] + g); Lo[i] = Math.max(Lo[i], Lo[i - 1] - g); }
+    for (let i = n - 1; i >= 0; i--) { U[i] = Math.min(U[i], U[i + 1] + g); Lo[i] = Math.max(Lo[i], Lo[i + 1] - g); }
+    U[0] = Lo[0] = h0[0];   // the fixed end stays: from it both keep the grade again
+    for (let i = 1; i <= n; i++) { U[i] = clamp(U[i], U[i - 1] - g, U[i - 1] + g); Lo[i] = clamp(Lo[i], Lo[i - 1] - g, Lo[i - 1] + g); }
+    const dl = h0.map((h, i) => (U[i] + Lo[i]) / 2 - h), D = Math.max(...dl.map(Math.abs));
+    if (D < .02) continue;
+    const bw = Math.max(2, 1.5 * D / Math.max(.2, bankSlope - .3)), R = rampHalf + bw;
+    const delta = t => { const f = clamp(t / L * n, 0, n), i = Math.min(n - 1, f | 0), u = f - i; return lerp(dl[i], dl[i + 1], u); };
+    const x0 = Math.min(a.x, b.x) - R, x1 = Math.max(a.x, b.x) + R, z0 = Math.min(a.z, b.z) - R, z1 = Math.max(a.z, b.z) + R;
+    for (let j = 0; j < VNZ; j++) { const z = vz(j); if (z < z0 || z > z1) continue;
+      for (let i = 0; i < VNX; i++) { const x = vx(i); if (x < x0 || x > x1) continue;
+        const t = (x - a.x) * ux + (z - a.z) * uz, d = Math.abs(-(x - a.x) * uz + (z - a.z) * ux); if (d >= R) continue;
+        if (t < 0) continue; let w = 1 - smooth(rampHalf, R, d); if (t > L) w *= 1 - smooth(0, bw, t - L); if (w <= 0) continue;
+        const dv = delta(t) * w; if (dv === 0) continue;
+        const run = bankRun(dv); TH[j * VNX + i] += dv * smooth(0, run, padDist(x, z, run)); } }
   }
 }

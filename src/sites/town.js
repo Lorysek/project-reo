@@ -9,7 +9,7 @@
 // are laid out again on a ring grown up to K.grow.max[size]; only there are the lowest-priority ones left out, and reported.
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { angDist, ellipseShape, makeRing, ringLimits } from './ring.js';
-import { makeTerrace } from './terrace.js';
+import { makeTerrace, padGap } from './terrace.js';
 import { corners, facingTo, inRect, pickWeighted, rectSegDist, rectsOverlap } from './place.js';
 import { fitRing, gateAngles, streamOf, widestGap } from './village.js';
 
@@ -19,8 +19,9 @@ const STALL_TRIES = [...[0, .3, -.3, .6, -.6].map(d => [d, 1]), ...Array.from({ 
   ...Array.from({ length: 64 }, (_, i) => [(i >> 1) * .1 * (i % 2 ? -1 : 1), .72])];
 
 export function planTown(S, K) {
-  const P = S.params || {}, KG = K.grow, size = SIZES.includes(P.size) ? P.size : streamOf(S, 'size').rand() < .6 ? 'medium' : 'large', gMax = KG.max[size];
-  let g = 1, L = layoutTown(S, K, size, g, { specs: null, counts: null, drop: [] }), plan = { specs: L.specs, counts: L.counts, drop: [] }, why0 = L.fit.why;
+  const P = S.params || {}, KG = K.grow, size = SIZES.includes(P.size) ? P.size : streamOf(S, 'size').rand() < .6 ? 'medium' : 'large';
+  let gMax = KG.max[size], g = 1, L = layoutTown(S, K, size, g, { specs: null, counts: null, drop: [] }), plan = { specs: L.specs, counts: L.counts, drop: [] }, why0 = L.fit.why;
+  if (L.terrace.natural) gMax *= KG.slope;   // on a slope the pads need room between them: the ring may grow further
   while (!L.fit.ok && g < gMax - 1e-6) { g = Math.min(gMax, +(g + KG.step).toFixed(4)); L = layoutTown(S, K, size, g, plan); }
   while (L.fit.left > 0) {   // at the largest ring: leave out the lowest-priority buildings until the rest fit
     const all = [...plan.specs.houses.map((T, i) => ({ key: 'houses' + i, p: K.priority[T.type] ?? 0, area: T.w * T.d })),
@@ -45,11 +46,16 @@ function layoutTown(S, K, size, g, plan) {
   const ring = makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind, gates: gA, gateReach: 14 });
   const wallW = a => 1 - ring.side(a).lake, ditchW = a => 1 - Math.max(ring.side(a).water, ring.side(a).lake);
   const meanR = Math.sqrt(ring.area / Math.PI), Rt = ring.reach + KR.lip;
-  const terrace = makeTerrace(probe.plane(cx, cz, Rt), cx, cz, Rt, K.terrace);
+  const terrace = makeTerrace(probe.plane(cx, cz, Rt), cx, cz, Rt, K.terrace, probe);
+  // pads at different heights stay apart by their banks (their real levels: the plateau with the court's mound, the court one level)
+  // on a slope a building keeps room for its pad's bank from the rampart (about the bank's run) and from the streets (where a deep
+  // cut's bank would reach them)
+  const bankRoom = r => terrace.natural ? 1.5 * (terrace.grade * (r.w + r.d) / 4 + .2) / Math.max(.2, S.padK.bankSlope - .3) : 0, laneRoom = r => Math.max(0, bankRoom(r) - 1.5);
+  const lvAt = r => r.lv ?? plateauAt(r.x, r.z), sep = (r, t, gap) => terrace.natural ? Math.max(gap, padGap(lvAt(r), lvAt(t), S.padK.bankSlope, S.padK.gapBase)) : gap;
   const moat = ['none', 'dug', 'river', 'lake'].includes(P.moat) ? P.moat : (lim.kind.some(k => k === 1) ? 'river' : lim.kind.some(k => k === 2) ? 'lake' : 'dug');
   if ((moat === 'river' && !lim.kind.some(k => k === 1)) || (moat === 'lake' && !lim.kind.some(k => k === 2))) problems.push(`moat "${moat}": no ${moat} beside the town`);
-  const wet = moat !== 'none' && terrace.steps === 1;   // water stands only in a moat round one terrace
-  if (moat !== 'none' && !wet) problems.push('stepped terraces: a dry ditch instead of the moat');
+  const wet = moat !== 'none' && !terrace.natural;   // water stands only in a moat round a level terrace
+  if (moat !== 'none' && !wet) problems.push(`sloping ground (${(Math.atan(terrace.slope) * 180 / Math.PI).toFixed(0)}°): a dry ditch instead of the moat`);
   const depth = wet ? LM.depth : LM.dryDepth;
 
   // the gates: tower (its outer face meets the moat), inner and outer ends of the passage
@@ -60,6 +66,7 @@ function layoutTown(S, K, size, g, plan) {
 
   // the court on the highest natural ground in the arcs between the gates; a gentle mound (the dome) under it
   const KC = K.court; let court = null, dome = null;
+  const domeShape = d => .5 + .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, d - K.dome.flat) / (K.dome.R - K.dome.flat)));   // the court's mound: 1 … 0
   const placeCourt = (a, f) => {
     const p = { x: cx + Math.cos(a) * ring.R(a) * f, z: cz + Math.sin(a) * ring.R(a) * f }, ry = facingTo(p, C0), c = Math.cos(ry), s = Math.sin(ry);
     const toW = (lx, lz) => ({ x: p.x + lx * c + lz * s, z: p.z - lx * s + lz * c }), centre = toW(0, 0);
@@ -79,17 +86,25 @@ function layoutTown(S, K, size, g, plan) {
       for (const [a, b] of streets) { const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z));
         for (let k = 0; k <= n; k++) if (K2.fenceIn(a.x + (b.x - a.x) * k / n, a.z + (b.z - a.z) * k / n, K.street / 2 + .3)) return 'over a gate street'; }
       for (let t = 0; t < 16; t++) if (K2.fenceIn(cx + Math.cos(t / 16 * TAU) * mR, cz + Math.sin(t / 16 * TAU) * mR)) return 'over the market';
-      if (K2.rects.some(r => corners(r).some(p => terrace.bankDist(p.x, p.z) < K.terrace.bank / 2 + .6))) return 'on a terrace bank';
+      if (terrace.natural && K2.rects.some(r => streets.some(([a, b]) => rectSegDist(r, a, b) < K.street / 2 + laneRoom(r)))) return 'its bank over a gate street';
       return null; };
     for (let i = 0; i < 48; i++) { const a = i / 48 * TAU; if (ring.side(a).lake > .2) { tally('on the lake side'); continue; }
       const gc = gates.reduce((m, G) => Math.min(m, angDist(G.a, a)), Math.PI);
       for (const f of [KC.r, KC.r - .08, KC.r + .06, KC.r - .16, KC.r + .12, KC.r - .24]) { const K2 = placeCourt(a, f), b = bad(K2); if (b) { tally(b); continue; }
-        cands.push({ K2, h: pinC != null ? -angDist(a, pinC) - Math.abs(f - KC.r) : probe.h(K2.x, K2.z) + Math.min(gc, .8) * 1.5 - ring.side(a).water * 3 - Math.abs(f - KC.r) * 2 + (cs() - .5) * .3 }); } }
+        // on a slope above or below the centre (its long side, tangent to the ring, along the contour: the least cut and fill), else
+        // the highest ground
+        const lie = terrace.natural ? Math.abs(Math.cos(a - Math.atan2(terrace.uz, terrace.ux))) * 4 : probe.h(K2.x, K2.z);
+        cands.push({ K2, h: pinC != null ? -angDist(a, pinC) - Math.abs(f - KC.r) : lie + Math.min(gc, .8) * 1.5 - ring.side(a).water * 3 - Math.abs(f - KC.r) * 2 + (cs() - .5) * .3 }); } }
     cands.sort((p, q) => q.h - p.h); court = cands[0]?.K2 || null;
-    if (court) dome = { x: court.x, z: court.z };
+    if (court) { // the court is one level: read at the hall on the terrace (on its mound), at the yard's front (its gate side) on a
+      // slope (no mound there: its street to the market starts at the ground's own height; the hall's end is cut or filled)
+      if (!terrace.natural) dome = { x: court.x, z: court.z };
+      court.at = terrace.natural ? court.toW(0, court.yard1) : court.rects[0];
+      const h = terrace.level(court.at.x, court.at.z) + (dome ? K.dome.h * domeShape(Math.hypot(court.at.x - dome.x, court.at.z - dome.z)) : 0);
+      court.rects.forEach(r => { r.lv = h + (r.raise || 0); }); }
     else problems.push('the princely court does not fit (' + Object.entries(why).sort((p, q) => q[1] - p[1]).slice(0, 4).map(([k, v]) => `${k} ×${v}`).join(', ') + ')');
   }
-  const domeAt = (x, z) => dome ? K.dome.h * (.5 + .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, Math.hypot(x - dome.x, z - dome.z) - K.dome.flat) / (K.dome.R - K.dome.flat)))) : 0;
+  const domeAt = (x, z) => dome ? K.dome.h * domeShape(Math.hypot(x - dome.x, z - dome.z)) : 0;
   const plateauAt = (x, z) => terrace.level(x, z) + domeAt(x, z);
   let WM = Infinity; for (let i = 0; i < 90; i++) { const a = i / 90 * TAU; if (ditchW(a) < .5) continue; const q = ring.point(a); WM = Math.min(WM, plateauAt(q.x, q.z)); }
   WM = WM === Infinity ? terrace.level(cx, cz) - LM.water : WM - LM.water;
@@ -98,7 +113,10 @@ function layoutTown(S, K, size, g, plan) {
   const ms = streamOf(S, 'market'), market = P.market === false ? null : (() => { const a = ms.rr(0, TAU), d = ms.rr(0, meanR * .06);
     return { x: cx + Math.cos(a) * d, z: cz + Math.sin(a) * d, r: Z.market }; })();
   const centre = market || C0, taken = [], reserve = S.reserve || [];
-  let stalls = []; const well = market ? { x: market.x + Math.cos(ms.rr(0, TAU)) * market.r * .45, z: market.z + Math.sin(ms.rr(0, TAU)) * market.r * .45 } : null;
+  let stalls = [], well = market ? { x: market.x + Math.cos(ms.rr(0, TAU)) * market.r * .45, z: market.z + Math.sin(ms.rr(0, TAU)) * market.r * .45 } : null;
+  { // the well off the streets (the gates' and the court's to the market): tried again in its own stream
+    const streetsIn = [...gates.map(G => G.inner), ...(court ? [court.gate] : [])], onStreet = p => streetsIn.some(a => rectSegDist({ ...p, w: 2.6, d: 2.6, ry: 0 }, a, market) < K.street / 2 + .6);
+    const wr = streamOf(S, 'well'); for (let t = 0; well && onStreet(well) && t < 24; t++) { const a = wr.rr(0, TAU), d = market.r * wr.rr(.3, .6); well = { x: market.x + Math.cos(a) * d, z: market.z + Math.sin(a) * d }; } }
   if (well) taken.push({ ...well, w: 2.6, d: 2.6, ry: 0 });
   // the stalls round the square; where the streets leave too little of its edge (many gates), the square widens (+1.5, +3) while the
   // court's enclosure stays clear of it
@@ -116,9 +134,9 @@ function layoutTown(S, K, size, g, plan) {
   taken.push(...stalls);
   // the streets: each gate to the market, the court's gate to the market
   const lanes = gates.map(G => [G.inner, centre]); if (court) lanes.push([court.gate, centre]);
-  const inside = r => corners(r).every(p => ring.s(p.x, p.z) < KR.rampart[0] - 1.2) && (!market || corners(r).every(p => Math.hypot(p.x - market.x, p.z - market.z) > market.r + 1));
-  const free = (r, gap) => !taken.some(t => rectsOverlap(r, t, gap)) && lanes.every(([a, b]) => rectSegDist(r, a, b) > K.street / 2) && (!court || corners(r, .8).every(p => !court.fenceIn(p.x, p.z, 1)))
-    && reserve.every(q => !inRect(q.x, q.z, r, q.r)) && corners(r).every(p => terrace.bankDist(p.x, p.z) > K.terrace.bank / 2 + .6)
+  const inside = r => corners(r).every(p => ring.s(p.x, p.z) < KR.rampart[0] - 1.2 - bankRoom(r)) && (!market || corners(r).every(p => Math.hypot(p.x - market.x, p.z - market.z) > market.r + 1));
+  const free = (r, gap) => !taken.some(t => rectsOverlap(r, t, sep(r, t, gap))) && lanes.every(([a, b]) => rectSegDist(r, a, b) > K.street / 2 + laneRoom(r)) && (!court || corners(r, .8).every(p => !court.fenceIn(p.x, p.z, 1)))
+    && reserve.every(q => !inRect(q.x, q.z, r, q.r)) && (!terrace.natural || !court || !court.rects.some(t => rectsOverlap(r, t, sep(r, t, 0))))   // the court's pads too
     && probe.clearance(r.x, r.z, K.waterGap + 3) > K.waterGap;
   if (market && stalls.length < Z.stalls) problems.push(`${Z.stalls - stalls.length} of ${Z.stalls} stalls do not fit (the streets cross the market)`);
   // the buildings: the first layout draws their counts (from the ring's own area) and kinds; a grown one places the same again
@@ -170,6 +188,8 @@ function layoutTown(S, K, size, g, plan) {
   const near = (x, z, pad) => { const dx = x - cx, dz = z - cz; return dx * dx + dz * dz < (ring.reach + pad) ** 2; };
   const info = (x, z) => ring.info(x, z, far);
   const rect = (o, pad = .6) => ({ x: o.x, z: o.z, hw: o.w / 2 + pad, hd: o.d / 2 + pad, rot: o.ry });
+  // where a street from p meets the market: its edge (the square inside is open ground), or the centre without a market
+  const streetEnd = p => { if (!market) return centre; const d = Math.hypot(p.x - market.x, p.z - market.z) || 1, k = Math.min(1, market.r * .5 / d); return { x: market.x + (p.x - market.x) * k, z: market.z + (p.z - market.z) * k }; };
   const fieldsNone = [];
 
   return {
@@ -184,7 +204,12 @@ function layoutTown(S, K, size, g, plan) {
       return lerp(h, plateauAt(x, z) + (I.s < KR.lip ? earthworks(I.s, I.lat, I.a) : 0), keep);
     },
     pads: [...houses.map(H => rect(H)), ...workshops.map(W => rect(W, .4)), ...gardens.map(G => rect(G, .4)), ...stalls.map(s => rect(s, .3)),
-           ...(court ? court.rects.map(r => ({ x: r.x, z: r.z, hw: r.w / 2, hd: r.d / 2, rot: r.ry, raise: r.raise })) : [])],
+           ...(court ? [1, 0, 2, 3].map(i => court.rects[i]).map(r => ({ x: r.x, z: r.z, hw: r.w / 2, hd: r.d / 2, rot: r.ry, raise: r.raise, at: court.at })) : []),   // the court: one level: the yard, the raised hall, then the granary and the shed (a later pad wins where they overlap)
+           // on a slope also the well (the gate towers stand on their footings, KR.footing)
+           ...(terrace.natural && well ? [{ x: well.x, z: well.z, hw: 1.3, hd: 1.3, rot: 0 }] : [])],
+    // on a slope: the streets (each gate to the market, the court's yard to the market) eased where they cross the pads' banks
+    ramps: terrace.natural ? [...gates.map(G => ({ a: G.inner, b: streetEnd(G.inner) })), ...(court ? [{ a: court.toW(0, court.yard1), b: streetEnd(court.gate) }] : [])] : [],
+    streetEnd,
     // ground colours: trampled town ground, the bare market square
     paint(c, x, z, Cl, nz) {
       if (!near(x, z, 2)) return;

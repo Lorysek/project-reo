@@ -2,6 +2,7 @@
 // the sites (src/sites/, world/sites.js): planned on the probe of that ground, their stamps (terraces, a town's plateau and
 // earthworks, a village's rampart and ditch) and the levelled pads under their buildings. The arrays live in the world-data
 // object Wd (world/landform.js); this module re-exports them under the names the world modules have always used.
+import { CONFIG } from '../config.js';
 import { GEN, LAYERS, WATER, Wd, guide } from './landform.js';
 import { NOISE } from '../utils/noise.js';
 import { applyStamps, computeElevation, flattenPads } from '../worldgen/elevation.js';
@@ -20,5 +21,5 @@ export function buildHeightmap() {
   computeElevation(Wd, LAYERS, GEN, NOISE, WATER, guide);
   const S = planWorldSites();                         // the sites plan on the ground as the layers made it
   applyStamps(Wd, WATER, S.stamps, GEN.maxHeight);    // terraces, plateaus, earthworks
-  flattenPads(Wd, S.pads);                            // flatten exactly under each building and garden
+  flattenPads(Wd, S.pads, CONFIG.sites.pads, S.ramps); // a level pad under each building and garden, soft banks round it, lanes eased over them
 }
