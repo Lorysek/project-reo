@@ -730,7 +730,7 @@ The names Radim and Lhota are retired. Their code becomes two **parametric gener
 | `gates` | 1–3 | Only with a palisade; the first gate faces the main road (from the baked road network), the others spread |
 | `court` | true / false | The princely court; **only where the params say so** (default false). Villages with a court: Brod nad Šumnou (N2) |
 | `houseMix` | weights | `house`, `longhouse`, `workshop`, `granary`, `barn` |
-| `style` | `inland` / `lake` | `lake`: the shore villages with Nordic names (Leinela, Hoydal, Feala, Skandela, Orskinde, Elvegen, Ardsjende, Ravelby, Naergra, Akkarde, Lyasne, Govik, Breines). The same houses now, with jetties; a separate building style may come later (N5). Also the island villages of the Hjorteseys (X7). |
+| `waterfront`, `style` | `waterfront` (was `style: 'lake'`, still read); `style`: a look preset (DESIGN.md §8.0.5) | waterfront: the shore villages with Nordic names (Leinela, Hoydal, Feala, Skandela, Orskinde, Elvegen, Ardsjende, Ravelby, Naergra, Akkarde, Lyasne, Govik, Breines). The same houses now, with jetties; a separate building style may come later (N5). Also the island villages of the Hjorteseys (X7). |
 
 **`town` params**:
 
@@ -742,7 +742,7 @@ The names Radim and Lhota are retired. Their code becomes two **parametric gener
 | `court` | true / false | A princely court inside the ring |
 | `market` | true / false | Default true |
 | `twin` | true / false | Dvojhradí (N6): a **barracks** like a small castle with one stone tower on the bank of the Bystrá, and a **larger castle** on the hilltop inside the town. Needs new stone building types (stone tower, curtain wall, keep, hall). **Built after the first region is playable** (step 13); until then Dvojhradí is a normal large town |
-| `style` | `inland` / `lake` | `lake` for the town on Vyrmasey (X7) |
+| `style` | a look preset (DESIGN.md §8.0.5) | a lake look for the town on Vyrmasey (X7), once designed |
 
 **Variation and adapting to the terrain** (in `plan()`):
 - No two settlements look the same: the seed varies the rotation (beyond `rot`), house positions on their rings, house variants,

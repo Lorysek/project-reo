@@ -4,6 +4,7 @@
 // site water, the forest clearings and the placement rules, the road anchors and road rules, the walk rules, the map shapes.
 // Pure: no three.js, no CONFIG (K = CONFIG.sites with K.rocktown); the game (world/sites.js) and the baker run the same code.
 import { mulberry32, seedOf } from '../worldgen/rng.js';
+import { resolveBuildingSet, resolveStyle } from './style.js';
 import village from './village.js';
 import town from './town.js';
 import rocktown from './rocktown.js';
@@ -28,13 +29,17 @@ export function roadsAt(L, water, site) {
   return out;
 }
 
-// L: the layer set; probe: sites/probe.js; noise: { hash2, vnoise, fbm }; seed: the world seed; K: { village, town, rocktown };
+// L: the layer set; probe: sites/probe.js; noise: { hash2, vnoise, fbm }; seed: the world seed; K: CONFIG.sites with rocktown (the
+// prefabs' constants and the shared styles, roofs, buildingSets, landmarks, pads);
 // water: worldgen/water.js; reserve: { siteId: [{ x, z, r }] } points the data puts there (fire pit, NPCs) to keep clear
 export function planSites({ L, probe, noise, seed, K, water, reserve = {} }) {
   const sites = [], problems = [], notes = [];
   for (const s of L.V.sites) {
     const pf = PREFABS[s.prefab]; if (!pf) { problems.push(`site "${s.id}": no prefab "${s.prefab}"`); continue; }
-    const S = { id: s.id, name: s.name || s.id, x: s.x, z: s.z, rot: (s.rot || 0) * Math.PI / 180, params: s.params || {}, style: s.params?.style,
+    // its look (params.style) and building set (params.buildingSet), resolved from the presets (sites/style.js)
+    const st = resolveStyle(s.params?.style, K), bs = resolveBuildingSet(s.params?.buildingSet, K.buildingSets);
+    for (const m of [...st.problems, ...bs.problems]) problems.push(`site "${s.id}" (${s.prefab}): ${m}`);
+    const S = { id: s.id, name: s.name || s.id, x: s.x, z: s.z, rot: (s.rot || 0) * Math.PI / 180, params: s.params || {}, look: st.look, buildingSet: bs.set, landmarkK: K.landmarks || {},
       probe, noise, rng: pass => mulberry32(seedOf(seed, 'site', s.id, pass)), salt: seedOf(seed, 'site', s.id, 'salt') % 1000 / 10,
       roads: roadsAt(L, water, s), reserve: reserve[s.id] || [], others: sites.map(q => ({ x: q.x, z: q.z, r: (q.R || 0) + 12 })), padK: K.pads };
     const P = pf.plan(S, K[s.prefab]);

@@ -49,7 +49,7 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `world/worldData.js` | **The world-data facade** (§2.2): `heightAt`, `coarseHeightAt`, `smoothHeightAt`, `slopeAt`, `groundY`, `onBridge`, `inFordZone`, `waterLevelAt`, `waterBodyLevelAt`, `waterDepthAt`, `WATER_BASE`, `shoreDistAt`, `forestAt`, `pathMaskAt`, `riverDistAt`, `vcolAt`, `rockFaceAt`, `isBlocked`, the world's extent. |
 | `world/landform.js` | The layer set `CONFIG.world.layers` read once at boot (top-level await), the generator's parameters, `guide` and `uplandAt` (0 lowland … 1 upland), the water bodies (`WATER`), the world-data object `Wd`, the river crossings (`CROSSINGS`) (§3.1). |
 | `world/sites.js` | The game's side of the sites (§8): `planWorldSites()` (the probe, then every site's plan: `SITES`, `PROBE`), `siteXZ(id, at)` (a site-relative data position in the world), `sitesOf(prefab)`, `inRockTown`; the points the data reserves at each site; `Wd.hooks.siteWater`. |
-| `sites/` | **The prefabs** (§8, pure): `index.js` (`PREFABS`, `planSites`, `combine`: the hooks of all sites, `roadsAt`), `village.js`, `town.js`, `rocktown.js` (the plans), `probe.js`, `ring.js`, `terrace.js`, `place.js` (rects, picking); `build/` the meshes (`index.js` `buildSites`, `buildHitchingPost`; `village.js`, `town.js`, `court.js`, `hitching.js`, `rocktown.js`, `firePits.js`); `crossings/` (`bridge.js`, `ford.js`, `index.js` `buildCrossings`). |
+| `sites/` | **The prefabs** (§8, pure): `index.js` (`PREFABS`, `planSites`, `combine`: the hooks of all sites, `roadsAt`), `village.js`, `town.js`, `rocktown.js` (the plans), `probe.js`, `ring.js`, `terrace.js`, `place.js` (rects, picking), `style.js` (`resolveStyle`, `resolveBuildingSet`), `slots.js` (the landmark slots); `build/` the meshes (`index.js` `buildSites`, `buildHitchingPost`; `village.js`, `town.js`, `houseParts.js`, `look.js` (`withLook`, `LOOK`), `court.js`, `hitching.js`, `rocktown.js`, `firePits.js`); `landmarks/` (`index.js` `buildLandmarks`, `geo.js` `LANDMARK_GEO`, `stoneTower.js`); `crossings/` (`bridge.js`, `ford.js`, `index.js` `buildCrossings`). |
 | `world/waterLevel.js` | The water surface per point (§9): `waterLevelAt(x, z)` (site water such as a town's moat, else the lakes' and rivers'), `waterBodyLevelAt(x, z)` (lakes and rivers only: what the water planes draw), `WATER_BASE` (the lake's level, for the shader constants). |
 | `world/materials.js`, `world/chunks.js` | Shared vertex-colour material `matVC`; **chunks** (`ChunkedInstances` (optional own material), `ChunkedMerge`: static geometries merged into one mesh per chunk, `chunkOf`). |
 | `world/layout.js` | The water and the sites from the layer set in the shapes the builders use: the river line (`RIVER`, `RH`), the lake (`LAKE`, `lakeEdgeDist`) and its reed bed (`reedInfo`, `reedPos`), the crossings (`CROSSING_LIST`, `BRIDGES`, `FORDS`, `FORD` = the first ford). The sites are in `world/sites.js`. |
@@ -368,8 +368,9 @@ and a new village is a new site entry.
   map (`mapShapes`, `wallAt`, §25.1). Each hook asks only the sites whose box holds the point.
 - **Boot order** (`world/heightmap.js`): elevation without sites → probe → `planWorldSites()` → the sites' stamps → the pads and the eased lanes → the later
   passes with the hooks.
-- **Meshes** (`sites/build/`), each site in its own random stream `inStream(['site', id])`: `buildSites(scene)` (villages:
-  `build/village.js` with `court.js` and `hitching.js`; towns: `build/town.js`), the rock town (`build/rocktown.js`, from
+- **Meshes** (`sites/build/`), each site in its own random stream `inStream(['site', id])` and its own look (`build/look.js`
+  `withLook`, §8.0.5): `buildSites(scene)` (villages: `build/village.js` with `houseParts.js`, `court.js` and `hitching.js`;
+  towns: `build/town.js`; both with their landmarks, `sites/landmarks/`), the rock town (`build/rocktown.js`, from
   `world/rocks.js`), the fire pits (`build/firePits.js`, §32). The crossings are not sites (§8.5).
 - **Fitting** (`planVillage` / `planTown` around `layoutVillage` / `layoutTown`, `CONFIG.sites.<prefab>.grow` and `.priority`):
   - **The court first.** With `params.court` the court's space is reserved before any house. Without `courtAt` it goes where it fits
@@ -380,6 +381,7 @@ and a new village is a new site entry.
     radii, the fence clear of the wall, the gate streets and the market). The ring also turns to put its long
     axis toward the widest arc between the gates (`fitRing`'s `roomFor`). `gateAt` and `courtAt` stay as overrides; a pinned
     court tries the directions nearest its angle first.
+  - **The landmarks next** (`params.landmarks`, §8.0.5): their slots right after the court, by their position rules.
   - **A small village with a court becomes medium** (a note says so): a court needs at least a medium ring.
   - **The ring grows** when the planned buildings or the court do not fit: the whole layout is planned again with the mean radius
     × 1.04, 1.08 … up to `grow.max` per size (village small 1.3, medium 1.6, large 1.35; town medium 1.45, large 1.3; on a slope
@@ -404,7 +406,10 @@ and a new village is a new site entry.
 | | `court`, `courtAt` | no; placed first, away from the ways in and the water (§8.0 Fitting); `courtAt` (deg) pins its direction; a small village with a court is planned medium |
 | | `houseMix`, `houses` | the weights of the house kinds (log, wattle, pit, long, workshop, granary, barn); an exact count |
 | | `dummies`, `hitching` | the training dummies outside gate A (§11.3), the hitching post inside beside it (§8.6) |
-| | `style` | `inland` / `lake` |
+| | `waterfront` | a lake waterfront with jetties even where the lake does not reach the ring (the old `style: 'lake'` still works) |
+| village, town | `style` | the look: a preset in `CONFIG.sites.styles` (`highland`, `quarry`) or `{ "base": …, …changes }` (§8.0.5) |
+| | `buildingSet` | the building types by weight: a preset in `CONFIG.sites.buildingSets` or the weights (§8.0.5) |
+| | `landmarks` | `[{ kind, name, at, gate }]`: unique structures in reserved slots (`stoneTower`; at `hilltop` / `riverbank` / `centre` / `gate`, §8.0.5) |
 | town | `size` | `medium` / `large` (seeded, 60 % medium): ring mean radius 34 / 46, market stalls 3 / 4, market radius 7 / 8.5 |
 | | `gates`, `gateAt` | 2–4; `gateAt` pins them (an override) |
 | | `moat` | `none` / `dug` / `river` / `lake` (default: river near a river, lake near a lake, else dug); a dry ditch on sloping ground (over ≈ 6.5°) |
@@ -431,6 +436,9 @@ the stamps and pads, water, the wall, the shapes the map draws, gates, the stora
 and the plan's numbers (the size asked for if it was raised, the ring's growth, the buildings left out, the ground: one terrace
 with its tilt or the natural slope eased to its grade, and the ground check of §8.0.4: the steepest lane, the steepest slope inside,
 the buildings not level, its flags listed with the problems), problems and notes. The prefabs run unchanged, as at boot.
+**Look** (§8.0.5): the style, the building set and a stone tower by each position rule; the 3D view "built" draws the houses, the
+palisade and the landmarks with the game's own geometry in the site's look (`houseParts.js`, `look.js`, `landmarks/geo.js`; the
+rest stays blocks), "blocks" as before. Result lists the look, the house types and where the landmark went (by which rule).
 `window.siteResult`, `window.siteErrors` and `window.siteView` (camera and controls, for fixed screenshots) are there for checks.
 The rock town shows
 its sandstone disk only (its pillars need the game world). A failing stage (plan, report, 2D, 3D) does not blank the others; its
@@ -498,7 +506,70 @@ Ring growth, plans grown / all, mean and largest factor of those grown (on the 1
 
 The only other problem is the dry ditch on sloping ground (120 towns on the 14° slope).
 
-The village builder's look (`sites/build/village.js`, the same for every village):
+### 8.0.5 A settlement's own look: style, building set, landmarks (`sites/style.js`, `sites/slots.js`, `sites/build/look.js`, `sites/landmarks/`)
+Each settlement can look like itself without code of its own: three params choose among presets in `CONFIG.sites`, and the same
+prefabs plan and build it. Without them a site is planned and built exactly as before; the regression check is bit-identical.
+The real towns are not designed yet: the presets below are examples of the mechanism.
+
+- **`params.style`**: a preset's name in `CONFIG.sites.styles`, or `{ "base": name, …the fields to change }`. `resolveStyle`
+  (`sites/style.js`, pure; called by `planSites`) gives the plan its `look`. Its fields:
+  - `palette`: `CONFIG.colors` keys that stand in for the game's colours while the site is built: wood tones (`wood`, `woodLight`,
+    `palisade`, `courtWood`), `daub`, the banners (`banner`, `bannerTrim`, the court's stripe) and the shields (`siteShield`,
+    `siteShieldRim`).
+  - `roof`: a material in `CONFIG.sites.roofs` (`thatch`, `shingle`, `slab`): its colours in place of the thatch's, the roof's
+    thickness, how ragged the eaves are, the ridge's radius.
+  - `palisade`: `height` (× the posts' height) and `post` (`pointed`, `flat`, `square`), for a village's ring, a town's ring and the
+    court's enclosure.
+  - `house`: `w` and `d` scale the house footprints in the plan (along the ridge, across it); `wall` scales the walls' height;
+    `pitch` is added to the roofs' pitch (degrees).
+  - `shields`: round shields on the gate towers' outer parapet.
+
+  The examples:
+
+  | style | look |
+  |---|---|
+  | `default` | today's look (no `params.style`) |
+  | `highland` | dark weathered wood, shingle roofs, palisade ×1.25, narrower and taller houses with steeper roofs, blue and white banners, shields on the gate towers |
+  | `quarry` | pale grey wood, stone-slab roofs at a low pitch, a lower palisade of flat-cut posts, wider and lower houses, green banners, red shields |
+
+  The builders build in the look through `withLook(look, fn)` (`sites/build/look.js`, around each site's build in
+  `build/index.js`). For the length of the build the palette's colours stand in for `C`'s and `LOOK` holds the shapes, which the
+  shared builders read: `build/houseParts.js` (the houses and roofs, moved out of `build/village.js` so the debug page can use
+  them), the palisade posts (`palisadePostGeo`), the gate towers' shields (`shieldGeo`), the court's banner, the landmarks. Both are
+  restored afterwards, and the default look skips all of it. The old `params.style: 'lake'` is now `params.waterfront` (still read).
+- **`params.buildingSet`**: a name in `CONFIG.sites.buildingSets` (`farmstead`, `crafts`, `chieftain`), or the weights themselves.
+  A village draws each house's type from it (log, wattle, pit, long, workshop, granary, barn) instead of `houseMix` and
+  `houseShare`. A town draws its houses' types from it (log, wattle, pit, long); `workshop` 0 leaves the workshops out. The counts
+  stay the prefab's.
+- **`params.landmarks`**: `[{ kind, name, at, gate }]`, unique structures in named slots, each with a position rule:
+  - `hilltop`: the highest natural ground inside;
+  - `riverbank`: inside, as near the river side of the ring as it fits (a lake's side without a river);
+  - `centre`: beside the green or the market;
+  - `gate`: just inside the gate, beside its lane, its door toward the lane.
+
+  `at` defaults to the kind's rule in `CONFIG.sites.landmarks`; `gate` is `'a'`… or an index. `sites/slots.js` (pure) reserves
+  the slot right after the court and before everything else (village: before the hitching post, the well and the houses; town:
+  after the market's stalls, before the houses). The slot is `w × d` with `gap` round it, inside the ring, off the lanes, the
+  reserved points and the water. When the rule finds no free place it tries the other gates (rule `gate`), then beside the centre,
+  then anywhere inside; a note names the rule that placed it. Only when nothing is free does the ring grow (`fit.why` names it),
+  and a landmark that does not fit even then is a problem.
+
+  The plan carries `landmarks` (`{ kind, name, at, rule, x, z, ry, w, d, h }`), each with a level pad, kept off the roads
+  (`roadBad`) and drawn by the map as a tower. Each kind is built by its own small module in `sites/landmarks/`, which makes its
+  geometry in the slot's frame (`geo.js` `LANDMARK_GEO`, no world imports). `landmarks/index.js` `buildLandmarks` places it on the
+  pad in its own stream `['site', id, 'landmark', i]` and blocks its footprint in the walk grid. A new kind needs a module, its
+  entry in `LANDMARK_GEO`, and its size and default rule in `CONFIG.sites.landmarks`.
+
+  The one kind so far, `stoneTower`, is a placeholder (4.6 × 4.6, 9 high): rough grey courses tapering a little, corner quoins, a
+  door and slit windows, a wooden hoarding, a shingled pyramid roof, the site's banner on a pole and its shield over the door.
+- **Checks**: a sweep of 480 plans (village and town, every test ground, 10 seeds, each rule, with the example styles and building
+  sets mixed in) places every tower: 120 / 120 by `hilltop` and `centre`, 101 of 120 by `gate` (16 more at another gate, 19 beside
+  the centre). By `riverbank`, 19 of the 20 river plans and 3 of the 20 lake plans; the rest went beside the centre. No ground
+  flags, one building left out. `tools/sitesGround.js` `checkGround` also checks the landmarks are level.
+- **The map editor** (`tools/mapeditor/props.js`): Waterfront (a village), Style and Buildings (the presets) for a village or a
+  town; the landmarks go in the Params JSON.
+
+The village builder's look (`sites/build/village.js`; in the default look: a style changes its colours and shapes, §8.0.5):
 
 ### 8.1 Houses
 - **Houses** (the count by size, §8.0.1), each facing the village centre on a levelled pad; besides the kinds below, workshops (§34.4), granaries and barns:
@@ -978,6 +1049,8 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
   a large village on the 14° slope, seed 10: `tools/results/slopes_before_v10_large_steep.jpg`, `slopes_after_v10_large_steep.jpg`.
 - **Water sites kept off their banks** (2026-12-21, `?regress=water&against=slopes`, the code of the last commit): **identical**,
   bit for bit (every hash, every chunk, the 12 views): Radim's and Lhota's rings are not limited by a lake, and neither is open.
+- **Settlement looks** (2026-12-21, `?regress=looks&against=water`, the code of the last commit): **identical**, bit for bit (every
+  hash, every chunk, the 12 views): no site of the test world has a style, a building set or landmarks.
 - **Comparing with older code:** run the old commit from a git worktree with the check copied in (the same 3 lines in `main.js`) on
   another port, and copy its `regress_<label>*` files into `tools/results/`.
 

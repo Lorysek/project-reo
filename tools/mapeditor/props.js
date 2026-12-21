@@ -4,6 +4,17 @@ import { VECTOR_KINDS, RIVER_DEFAULTS, LABEL_KINDS, SITE_PREFABS, MILES_PER_UNIT
 import { featurePoints, pointPos, setPointPos, geomOf, idFollowsName } from './model.js';
 import { polylineLength, polygonArea } from './geom.js';
 
+// the look presets (params.style, params.buildingSet: CONFIG.sites.styles / buildingSets; DESIGN.md §8.0.5), loaded once in the
+// background (config.js loads the game's data); until then the lists hold only the site's own values
+let LOOKS = { styles: [], sets: [] };
+import('../../src/config.js').then(({ CONFIG }) => { LOOKS = { styles: Object.keys(CONFIG.sites.styles || {}).filter(k => k !== 'default'), sets: Object.keys(CONFIG.sites.buildingSets || {}) }; })
+  .catch(e => console.warn('[mapeditor] the look presets could not be loaded:', e.message));
+const lookRows = (p, setP, row) => {
+  const opts = (list, cur) => [['', '(none)'], ...new Set([...list, ...(typeof cur === 'string' && cur && cur !== 'lake' ? [cur] : [])])];
+  return [row('Style', sel(opts(LOOKS.styles, p.style), typeof p.style === 'string' && p.style !== 'lake' ? p.style : '', val => setP('style', val || undefined))),
+    row('Buildings', sel(opts(LOOKS.sets, p.buildingSet), typeof p.buildingSet === 'string' ? p.buildingSet : '', val => setP('buildingSet', val || undefined)))];
+};
+
 function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
 function row(label, input) { const r = el('div', { className: 'row' }); r.append(el('span', { className: 'lbl', textContent: label }), input); return r; }
 function text(value, onChange, placeholder = '') { const i = el('input', { type: 'text', value: value ?? '', placeholder }); i.onchange = () => onChange(i.value.trim()); return i; }
@@ -108,7 +119,8 @@ export function renderProps(box, s, ctx) {
       box.append(row('Palisade', tri(p.palisade, val => setP('palisade', val))));
       box.append(row('Gates', num(p.gates, val => setP('gates', val))));
       box.append(row('Court', check(p.court, val => setP('court', val || undefined))));
-      box.append(row('Style', sel(['inland', 'lake'], p.style || 'inland', val => setP('style', val === 'inland' ? undefined : val))));
+      box.append(row('Waterfront', check(p.waterfront || p.style === 'lake', val => edit(() => { if (p.style === 'lake') delete p.style; if (val) p.waterfront = true; else delete p.waterfront; }))));
+      box.append(...lookRows(p, setP, row));
     } else if (o.prefab === 'town') {
       box.append(row('Size', sel(['medium', 'large'], p.size || 'large', val => setP('size', val))));
       box.append(row('Gates', num(p.gates, val => setP('gates', val))));
@@ -116,8 +128,9 @@ export function renderProps(box, s, ctx) {
       box.append(row('Court', check(p.court, val => setP('court', val || undefined))));
       box.append(row('Market', tri(p.market, val => setP('market', val))));
       box.append(row('Twin', check(p.twin, val => setP('twin', val || undefined))));
-      box.append(row('Style', sel(['inland', 'lake'], p.style || 'inland', val => setP('style', val === 'inland' ? undefined : val))));
+      box.append(...lookRows(p, setP, row));
     }
+    if (o.prefab === 'village' || o.prefab === 'town') box.append(el('div', { className: 'help', textContent: 'Landmarks: in Params, e.g. "landmarks": [{ "kind": "stoneTower", "name": "Hláska", "at": "hilltop" }] (at: hilltop, riverbank, centre, gate).' }));
     box.append(row('Params', jsonBox(p, val => edit(() => { o.params = val; }), 3)));
     box.append(el('div', { className: 'meta', textContent: `footprint radius ${siteRadius(o)} u (checks)` }));
   } else if (kind === 'spawner') {

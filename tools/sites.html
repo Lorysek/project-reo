@@ -45,6 +45,12 @@
   <label>gates <select id="gates"><option value="">(seeded)</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
   <label>court <input id="court" type="checkbox"></label>
   <label>moat (town) <select id="moat"><option value="">(by the ground)</option><option>none</option><option>dug</option><option>river</option><option>lake</option></select></label>
+  <h2>Look</h2>
+  <label>style <select id="style"><option value="">(none: the default look)</option></select></label>
+  <label>building set <select id="buildingSet"><option value="">(none: the prefab's mix)</option></select></label>
+  <label>landmark <select id="landmark"><option value="">(none)</option><option value="hilltop">stone tower · hilltop</option><option value="riverbank">stone tower · riverbank</option>
+    <option value="centre">stone tower · centre</option><option value="gate">stone tower · gate</option></select></label>
+  <label>3D view <select id="view3d"><option value="built">built (the style's houses, palisade, landmarks)</option><option value="blocks">blocks</option></select></label>
   <label>more (JSON) <textarea id="more" placeholder='{ "dummies": true, "hitching": true, "gateAt": [30, 210], "courtAt": 300 }'></textarea></label>
   <div class="row"><button id="go">Plan</button><button id="next">Next seed</button></div>
   <h2>Result</h2>

@@ -12,6 +12,8 @@
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { angDist, ellipseShape, fitScore, makeRing, ringLimits } from './ring.js';
 import { makeTerrace, padGap } from './terrace.js';
+import { setFor } from './style.js';
+import { placeLandmark, wantLandmarks } from './slots.js';
 import { corners, facingTo, inRect, pickWeighted, rectSegDist, rectsOverlap } from './place.js';
 
 const TAU = Math.PI * 2, SIZES = ['small', 'medium', 'large'];
@@ -152,6 +154,14 @@ function layoutVillage(S, K, size, g, drop) {
     else { // one level: read at the hall on a terrace, between the hall and the yard on a slope (cut behind, filled in front)
       const [r0, r1] = court.rects; court.at = terrace.natural ? { x: (r0.x + r1.x) / 2, z: (r0.z + r1.z) / 2 } : r0; const h = terrace.level(court.at.x, court.at.z); court.rects.forEach(r => { r.lv = h + (r.raise || 0); }); }
   }
+  // the landmarks (params.landmarks, sites/slots.js): their slots right after the court, by their position rules
+  const landmarks = [], lmLeft = [];
+  { const LW = wantLandmarks(P.landmarks, S.landmarkK); problems.push(...LW.problems);
+    if (LW.want.length) { const ls = streamOf(S, 'landmarks'), ways = palisade ? gates : (S.roads.length ? S.roads.map(r => r.a) : [gA[0]]).map(a => ring.frame(a));
+      for (const L of LW.want) {
+        const Q = placeLandmark(L, { cx, cz, ring, probe, rand: ls.rand, ways, lane: K.gateLane, Rin: a => palisade ? ring.R(a) + KR.innerReach - .4 : R, centre: { x: cx, z: cz, r: K.green },
+          fits: q => insideOK(q, K.green + Math.min(L.w, L.d) / 2) && freeOK(q, L.gap) });
+        if (Q) { landmarks.push(Q); take(Q); if (Q.rule !== L.at) notes.push(`${L.name}: placed by the rule "${Q.rule}" (no place by "${L.at}")`); } else lmLeft.push(L.name); } } }
   // the hitching post: inside, a little beside gate A
   let hitch = null;
   if (P.hitching) {
@@ -167,9 +177,11 @@ function layoutVillage(S, K, size, g, drop) {
       if (insideOK(r) && freeOK(r, .6, K.gateLane - .8)) { well = { ...p, ry: w.rr(0, 3) }; take(r); } }
     if (!well) problems.push('the well does not fit'); }
   // houses: the mix by weight, the largest first, round the green facing the centre
+  // (params.buildingSet: the types by its weights instead); the style's house proportions scale the footprints
   const hs = streamOf(S, 'houses'), nHouses = P.houses ?? hs.int(Z.houses[0], Z.houses[1]), mix = { ...K.houseMix, ...(P.houseMix || {}) }, want = [];
-  for (let i = 0; i < nHouses; i++) { const kind = pickWeighted(hs.rand, mix), type = kind === 'house' ? pickWeighted(hs.rand, K.houseShare) : kind === 'longhouse' ? 'long' : kind, T = K.types[type];
-    want.push({ type, w: hs.rr(T.w[0], T.w[1]), d: hs.rr(T.d[0], T.d[1]), smoke: (type === 'log' || type === 'long' || type === 'wattle') && hs.rand() < K.smoke, forge: type === 'workshop' && hs.rand() < .5, a: Math.round(hs.rr(0, 360)) }); }
+  const set = setFor(S.buildingSet, Object.keys(K.types)), HP = S.look?.house || { w: 1, d: 1 };
+  for (let i = 0; i < nHouses; i++) { const kind = set ? null : pickWeighted(hs.rand, mix), type = set ? pickWeighted(hs.rand, set) : kind === 'house' ? pickWeighted(hs.rand, K.houseShare) : kind === 'longhouse' ? 'long' : kind, T = K.types[type];
+    want.push({ type, w: hs.rr(T.w[0], T.w[1]) * HP.w, d: hs.rr(T.d[0], T.d[1]) * HP.d, smoke: (type === 'log' || type === 'long' || type === 'wattle') && hs.rand() < K.smoke, forge: type === 'workshop' && hs.rand() < .5, a: Math.round(hs.rr(0, 360)) }); }
   const wanted = want.slice(), placeOrder = want.filter((H, i) => !drop.includes(i)).sort((p, q) => q.w * q.d - p.w * p.d);
   const houses = [], left = [], r1 = a => (palisade ? ring.R(a) + KR.innerReach - 1.2 : R) * .98;
   for (const H of placeOrder) { let ok = null;
@@ -177,8 +189,9 @@ function layoutVillage(S, K, size, g, drop) {
       if (insideOK(q, K.green + H.d / 2) && freeOK(q)) ok = q; }
     if (ok) houses.push(take(ok)); else left.push(H.type); }
   if (left.length) problems.push(`${left.length} of ${placeOrder.length} houses do not fit (${left.join(', ')}): the ring is full`);
-  const fitted = { ok: !left.length && (!P.court || !!court) && !!well, housesLeft: left.length, court: P.court ? !!court : null, well: !!well,
-    why: [left.length && `${left.length} house${left.length > 1 ? 's' : ''}`, P.court && !court && 'the court', !well && 'the well'].filter(Boolean).join(', ') };
+  if (lmLeft.length) problems.push(`the landmark${lmLeft.length > 1 ? 's' : ''} ${lmLeft.join(', ')} ${lmLeft.length > 1 ? 'do' : 'does'} not fit`);
+  const fitted = { ok: !left.length && (!P.court || !!court) && !!well && !lmLeft.length, housesLeft: left.length, court: P.court ? !!court : null, well: !!well,
+    why: [left.length && `${left.length} house${left.length > 1 ? 's' : ''}`, P.court && !court && 'the court', !well && 'the well', ...lmLeft].filter(Boolean).join(', ') };
   // gardens and log stacks among the houses
   const gardens = [], logStacks = [];
   for (let i = 0, n = size === 'small' ? 1 : hs.int(K.gardens[0], K.gardens[1]); i < n; i++) { let ok = null;
@@ -212,7 +225,7 @@ function layoutVillage(S, K, size, g, drop) {
   }
   const jetties = [];
   { const lakeAs = []; for (let i = 0; i < 72; i++) { const a = i / 72 * TAU, hit = probe.ray(cx, cz, a, outer(a) + 18); if (hit?.kind === 2) lakeAs.push({ a, d: hit.d }); }
-    if (lakeAs.length && (S.style === 'lake' || P.style === 'lake' || ring.side(lakeAs[0].a).lake > .3)) {
+    if (lakeAs.length && (P.waterfront || P.style === 'lake' || ring.side(lakeAs[0].a).lake > .3)) {   // style 'lake': the old name of waterfront
       const js = streamOf(S, 'jetties'), n = Math.min(lakeAs.length, js.int(K.jetty.count[0], K.jetty.count[1]));
       for (let i = 0; i < n; i++) { const L = lakeAs[Math.floor((i + .5) / n * lakeAs.length)], dx = Math.cos(L.a), dz = Math.sin(L.a), len = js.rr(K.jetty.length[0], K.jetty.length[1]);
         const x0 = cx + dx * (L.d - 1.2), z0 = cz + dz * (L.d - 1.2), end = { x: x0 + dx * len, z: z0 + dz * len };
@@ -236,7 +249,7 @@ function layoutVillage(S, K, size, g, drop) {
 
   return {
     prefab: 'village', id: S.id, name: S.name, x: cx, z: cz, size, palisade, ring, gates, R: meanR, reach: far, terrace, K, problems, notes, fit: fitted, want: wanted,
-    houses, court, well, gardens, logStacks, hitch, dummies, fields, jetties, puddles: palisade ? KR.puddles : 0,
+    houses, court, well, gardens, logStacks, hitch, dummies, fields, jetties, puddles: palisade ? KR.puddles : 0, landmarks, look: S.look,
     settlement: { radius: (palisade ? meanR : R) + 7 },
     sideAt: a => ({ wall: wallW(a), ditch: ditchW(a) }),
     // terrain: the terrace (blended out to the natural ground) + the earthworks; never into a river's channel or a lake (the
@@ -247,7 +260,7 @@ function layoutVillage(S, K, size, g, drop) {
       if (keep <= 0) return h;
       return lerp(h, lerp(terrace.level(x, z), h, w) + ringOffset(x, z), keep);
     },
-    pads: [...houses.map(H => ({ x: H.x, z: H.z, hw: H.w / 2 + .6, hd: H.d / 2 + .6, rot: H.ry })), ...gardens.map(G => ({ x: G.x, z: G.z, hw: G.w / 2 + .4, hd: G.d / 2 + .4, rot: G.ry })),
+    pads: [...houses.map(H => ({ x: H.x, z: H.z, hw: H.w / 2 + .6, hd: H.d / 2 + .6, rot: H.ry })), ...landmarks.map(L => ({ x: L.x, z: L.z, hw: L.w / 2 + .6, hd: L.d / 2 + .6, rot: L.ry })), ...gardens.map(G => ({ x: G.x, z: G.z, hw: G.w / 2 + .4, hd: G.d / 2 + .4, rot: G.ry })),
            ...(court ? [1, 0, 2, 3].map(i => court.rects[i]).map(r => ({ x: r.x, z: r.z, hw: r.w / 2, hd: r.d / 2, rot: r.ry, raise: r.raise, at: court.at })) : []),   // the court: one level: the yard, the raised hall, then the granary and the shed (a later pad wins where they overlap)
            // on a slope also the well (the gate towers stand on their footings, KR.footing)
            ...(terrace.natural && well ? [{ x: well.x, z: well.z, hw: 1.3, hd: 1.3, rot: 0 }] : [])],
@@ -295,6 +308,7 @@ function layoutVillage(S, K, size, g, drop) {
     roadBad(x, z) {
       if (!nearSite(x, z, 8)) return false;
       for (const H of houses) if (inRect(x, z, H, 1.2)) return true;
+      for (const L of landmarks) if (inRect(x, z, L, 1.2)) return true;
       if (court) for (const r of court.rects) if (inRect(x, z, r, .6)) return true;
       for (const G of gardens) if (inRect(x, z, G, 1)) return true;
       if (well && Math.hypot(x - well.x, z - well.z) < 2) return true;
@@ -320,6 +334,7 @@ function layoutVillage(S, K, size, g, drop) {
       for (const G of gardens) out.push({ kind: 'garden', x: G.x, z: G.z, w: G.w, d: G.d, ry: G.ry });
       if (court) { const r = court.rects; out.push({ kind: 'yard', ...r[1] }); for (const q of [r[0], r[2], r[3]]) out.push({ kind: 'building', x: q.x, z: q.z, w: q.w - .8, d: q.d - .6, ry: q.ry }); }
       for (const H of houses) out.push({ kind: 'building', x: H.x, z: H.z, w: H.w, d: H.d, ry: H.ry });
+      for (const L of landmarks) out.push({ kind: 'tower', x: L.x, z: L.z, w: L.w, d: L.d, ry: L.ry, landmark: L.kind });
       for (const G of gates) out.push({ kind: 'tower', x: G.crest.x, z: G.crest.z, w: KR.towerHalf * 2, d: KR.towerHalf * 2, ry: Math.atan2(G.dx, G.dz) });
       for (const J of jetties) out.push({ kind: 'deck', x: J.x0 + J.dx * J.len / 2, z: J.z0 + J.dz * J.len / 2, w: J.w, d: J.len, ry: Math.atan2(J.dx, J.dz) });
       return out;

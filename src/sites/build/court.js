@@ -70,7 +70,7 @@ export function buildCourtyard(scene, z0, K) {   // low wattle fence with its ow
   parts.push(paint(new THREE.BoxGeometry(2.2, .1, .45), C.woodLight, M4(-4.2, .5, z0 - 1.2)), paint(new THREE.BoxGeometry(.12, .4, .4), C.wood, M4(-5.1, .25, z0 - 1.2)), paint(new THREE.BoxGeometry(.12, .4, .4), C.wood, M4(-3.3, .25, z0 - 1.2)));   // bench
   parts.push(paint(new THREE.CylinderGeometry(.07, .1, 6.5, 6), C.wood, M4(g + 1.2, 3.25, z1 + .6)), paint(new THREE.BoxGeometry(1.5, .08, .08), C.wood, M4(g + 1.9, 6.1, z1 + .6)));   // banner pole
   const m = new THREE.Mesh(merge(parts), matVC); m.castShadow = m.receiveShadow = true; m.position.set(K.x, heightAt(K.x, K.z) - .05, K.z); m.rotation.y = K.ry; scene.add(m);
-  const flag = new THREE.Mesh(merge([paint(new THREE.BoxGeometry(1.3, .95, .04), C.banner, M4(.65, -.48, 0), .04), paint(new THREE.BoxGeometry(1.3, .16, .05), '#E3B341', M4(.65, -.5, 0), .02)]), matVC);
+  const flag = new THREE.Mesh(merge([paint(new THREE.BoxGeometry(1.3, .95, .04), C.banner, M4(.65, -.48, 0), .04), paint(new THREE.BoxGeometry(1.3, .16, .05), C.bannerTrim, M4(.65, -.5, 0), .02)]), matVC);
   flag.position.set(g + 1.25, 6.05, z1 + .6); m.add(flag); banners.push(flag);
   for (const [x, z] of blocks) { const q = K.toW(x, z); markBlocked(q.x, q.z, .2); }
   { const q = K.toW(g + 1.2, z1 + .6); markBlocked(q.x, q.z, .2); }

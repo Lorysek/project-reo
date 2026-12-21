@@ -3,9 +3,18 @@
 // the same as plain blocks, and the plan's numbers and problems. The ground is made here (no layer set): flat, a slope, a river
 // bank, a lake shore, a hill top, with the site at (0, 0). The prefabs' own code runs unchanged, as in the game's boot
 // (world/sites.js, world/heightmap.js): probe → planSites → applyStamps → flattenPads.
+// The Look picker (params.style, buildingSet, landmarks; DESIGN.md §8.0.5): the 3D view "built" draws the houses, the palisade
+// and the landmarks with the game's own geometry (sites/build/houseParts.js, look.js, sites/landmarks/) in the site's look; the
+// rest stays blocks.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CONFIG } from '../src/config.js';
 import { clamp, lerp } from '../src/utils/math.js';
+import { pickR } from '../src/utils/random.js';
+import { C } from '../src/world/constants.js';
+import { houseGeometry } from '../src/sites/build/houseParts.js';
+import { withLook, palisadePostGeo } from '../src/sites/build/look.js';
+import { LANDMARK_GEO } from '../src/sites/landmarks/geo.js';
 import { HALFN, N, WL, planOn, checkGround } from './sitesGround.js';
 
 const $ = id => document.getElementById(id);
@@ -16,6 +25,9 @@ function readParams() {
   if ($('palisade').value) P.palisade = $('palisade').value === 'true';
   if ($('gates').value) P.gates = +$('gates').value;
   if ($('court').checked) P.court = true;
+  if ($('style').value) P.style = $('style').value;
+  if ($('buildingSet').value) P.buildingSet = $('buildingSet').value;
+  if ($('landmark').value) P.landmarks = [{ kind: 'stoneTower', name: 'stone tower', at: $('landmark').value }];
   if ($('more').value.trim()) Object.assign(P, JSON.parse($('more').value));
   return P;
 }
@@ -86,19 +98,42 @@ function buildView(R) {
   const wg = new THREE.PlaneGeometry(N, N, N / 2, N / 2); wg.rotateX(-Math.PI / 2); const wp = wg.attributes.position; let wet = false;
   for (let i = 0; i < wp.count; i++) { const x = wp.getX(i), z = wp.getZ(i), m = S.water(x, z); if (m != null) wet = true; wp.setY(i, m ?? (R.G.river || R.G.lake ? WL : h(x, z) - 1)); }
   if (wet || R.G.river || R.G.lake) grp.add(new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ color: '#3C6E86', transparent: true, opacity: .72 })));
-  // the site's shapes as blocks
+  const built = $('view3d').value === 'built' && P.prefab !== 'rocktown';
+  if (built) buildStyled(grp, R);
+  const drawn = new Set(built ? (P.houses || []).filter(H => HOUSE_TYPES.has(H.type)).map(H => H.x + ',' + H.z) : []);
+  // the site's shapes as blocks (built: what buildStyled did not draw)
   const tall = { building: 3.2, tower: 6, deck: .4, yard: .12, garden: .2, field: .08, market: .05 }, cols = { building: '#9B7A55', tower: '#3E2C1E', deck: '#8A6440', yard: '#C9B27A', garden: '#6E5434', field: '#A88A55' };
-  for (const s of P.mapShapes?.() || []) { if (!tall[s.kind] || s.kind === 'market') continue;
+  for (const s of P.mapShapes?.() || []) { if (!tall[s.kind] || s.kind === 'market' || s.landmark && built || (s.kind === 'building' && drawn.has(s.x + ',' + s.z))) continue;
     const m = new THREE.Mesh(new THREE.BoxGeometry(s.w, tall[s.kind], s.d), flat(cols[s.kind])); const y = s.kind === 'deck' ? (S.deckAt?.(s.x, s.z) ?? h(s.x, s.z)) : h(s.x, s.z);
     m.position.set(s.x, y + tall[s.kind] / 2, s.z); m.rotation.y = s.ry ?? s.rot ?? 0; grp.add(m);
-    if (s.kind === 'building') { const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(s.w, s.d) / 2 * .8, 2.4, 4), flat('#C8A15A')); roof.position.set(s.x, y + tall.building + 1.2, s.z); roof.rotation.y = (s.ry ?? 0) + Math.PI / 4; roof.scale.set(s.w / Math.hypot(s.w, s.d) * 1.6, 1, s.d / Math.hypot(s.w, s.d) * 1.6); grp.add(roof); } }
+    if (s.kind === 'building') { const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(s.w, s.d) / 2 * .8, 2.4, 4), flat(built ? P.look?.palette?.thatch ?? '#C8A15A' : '#C8A15A')); roof.position.set(s.x, y + tall.building + 1.2, s.z); roof.rotation.y = (s.ry ?? 0) + Math.PI / 4; roof.scale.set(s.w / Math.hypot(s.w, s.d) * 1.6, 1, s.d / Math.hypot(s.w, s.d) * 1.6); grp.add(roof); } }
   for (const q of P.pits || []) { const y = h(q.x, q.z), rim = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.25, .3, 10), flat('#7A5E40')), hole = new THREE.Mesh(new THREE.CylinderGeometry(.8, .8, .32, 10), flat('#2A1D12')),
     cover = new THREE.Mesh(new THREE.ConeGeometry(1.12, .62, 9), flat('#C8A15A')); rim.position.set(q.x, y + .12, q.z); hole.position.set(q.x, y + .13, q.z); cover.position.set(q.x, y + 1.24, q.z); grp.add(rim, hole, cover); }   // storage pits
   // the wall: a post on every half-unit cell it covers
-  const posts = []; for (let z = -HALFN; z < HALFN; z += .75) for (let x = -HALFN; x < HALFN; x += .75) if (S.wallAt(x, z)) posts.push([x, z]);
+  const posts = []; if (!built) for (let z = -HALFN; z < HALFN; z += .75) for (let x = -HALFN; x < HALFN; x += .75) if (S.wallAt(x, z)) posts.push([x, z]);
   const im = new THREE.InstancedMesh(new THREE.BoxGeometry(.7, 3.4, .7), flat('#4A3A2A'), posts.length), M = new THREE.Matrix4();
   posts.forEach(([x, z], i) => { M.makeTranslation(x, h(x, z) + 1.7, z); im.setMatrixAt(i, M); }); grp.add(im);
   view.scene.add(grp);
+}
+
+// the houses, the palisade and the landmarks with the game's geometry, in the site's look (withLook: its colours and shapes)
+const HOUSE_TYPES = new Set(['log', 'wattle', 'pit', 'long', 'barn']);
+function buildStyled(grp, R) {
+  const { P, Wd } = R, h = Wd.coarseHeightAt, mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  withLook(P.look, () => {
+    for (const H of P.houses || []) { if (!HOUSE_TYPES.has(H.type)) continue;
+      const { geo } = houseGeometry(H.type === 'barn' ? { ...H, type: 'wattle' } : H), m = new THREE.Mesh(geo, mat);
+      m.position.set(H.x, h(H.x, H.z) - .05, H.z); m.rotation.y = H.ry; grp.add(m); }
+    for (const L of P.landmarks || []) { const make = LANDMARK_GEO[L.kind]; if (!make) continue;
+      const m = new THREE.Mesh(make(L), mat); m.position.set(L.x, h(L.x, L.z) - .05, L.z); m.rotation.y = L.ry; grp.add(m); }
+    // the palisade: its posts round the ring (not at the gates, not on a lake side), tinted as the game tints them
+    if (P.ring && (P.prefab === 'town' || P.palisade)) {
+      const KR = P.K.ring, spacing = KR.posts?.spacing ?? KR.postSpacing, hk = KR.posts?.height ?? 1, pts = [];
+      for (let a = 0; a < Math.PI * 2; a += spacing / P.ring.R(a)) { const p = P.ring.point(a); if (P.sideAt(a).wall < .5 || P.ring.info(p.x, p.z).lat < KR.towerHalf + .12) continue; pts.push(p); }
+      const im = new THREE.InstancedMesh(palisadePostGeo(), new THREE.MeshLambertMaterial({ flatShading: true }), pts.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+      pts.forEach((p, i) => { q.setFromAxisAngle(up, i * 2.3); s.set(1, hk * (.92 + (i * 37 % 17) / 85), 1); M.compose(new THREE.Vector3(p.x, h(p.x, p.z) - .25, p.z), q, s); im.setMatrixAt(i, M); im.setColorAt(i, pickR(C.palisade).clone()); });
+      grp.add(im); }
+  });
 }
 
 /* ---------- numbers and problems ---------- */
@@ -111,6 +146,9 @@ function report(R) {
   if (T) lines.push(`ground   ${dg(T.slope)} slope: ${T.natural ? `natural slope (eased to ${dg(T.grade)}), a pad under every building` : `one terrace (tilt ${dg(T.grade)})`}`);
   if (P.houses) lines.push(`houses   ${P.houses.length}${P.workshops ? ` + ${P.workshops.length} workshops` : ''}${P.stalls ? `, ${P.stalls.length} stalls` : ''}${P.dropped?.length ? ` (${P.dropped.length} left out)` : ''}`);
   if ('court' in P) lines.push(`court    ${P.court ? 'yes' : 'no'}`);
+  if (P.look) { const Lk = P.look; lines.push(`look     ${Lk.name}${Lk.isDefault ? '' : `: ${Lk.roof.kind} roofs, palisade ×${Lk.palisade.height} ${Lk.palisade.post}, houses ×${Lk.house.w}/${Lk.house.d}, walls ×${Lk.house.wall}, pitch ${Lk.house.pitch >= 0 ? '+' : ''}${Lk.house.pitch}°${Lk.shields ? ', shields' : ''}`}`); }
+  if (P.houses?.length) { const n = {}; for (const H of P.houses) n[H.type] = (n[H.type] || 0) + 1; lines.push(`types    ${Object.entries(n).map(([k, v]) => `${k} ${v}`).join(', ')}`); }
+  for (const L of P.landmarks || []) lines.push(`landmark ${L.name} (${L.kind}) by ${L.rule} at ${(L.x - P.x).toFixed(0)}, ${(L.z - P.z).toFixed(0)}`);
   if ('moat' in P) lines.push(`moat     ${P.moat}${P.wet === false ? ' (dry ditch)' : ''}`);
   if (P.fields) lines.push(`fields   ${P.fields.length}`);
   if (P.pits) lines.push(`pits     ${P.pits.length} storage pits`);
@@ -139,7 +177,9 @@ function run() {
   if (errors.length) $('out').innerHTML += errors.map(t => `<div class="bad err">${esc(t)}</div>`).join('');
 }
 initView();
-for (const id of ['prefab', 'seed', 'ground', 'road', 'size', 'palisade', 'gates', 'court', 'moat']) $(id).addEventListener('change', run);
+for (const [id, keys] of [['style', Object.keys(CONFIG.sites.styles).filter(k => k !== 'default')], ['buildingSet', Object.keys(CONFIG.sites.buildingSets)]])
+  for (const k of keys) $(id).append(new Option(k, k));
+for (const id of ['prefab', 'seed', 'ground', 'road', 'size', 'palisade', 'gates', 'court', 'moat', 'style', 'buildingSet', 'landmark', 'view3d']) $(id).addEventListener('change', run);
 $('go').onclick = run; $('next').onclick = () => { $('seed').value = +$('seed').value + 1; run(); };
 addEventListener('resize', () => { if (window.siteResult) try { drawPlan(window.siteResult); } catch (e) { console.error(e); } });
 run();

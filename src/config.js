@@ -47,6 +47,7 @@ const CODE = {
     palisade: ['#7A6A58', '#5E5044', '#8C7D6A'],
     rkB: '#7A8087', rkWarm: '#8A8278', rkDark: '#5F656B',                                               // rock faces
     courtWood: ['#7A5A3C', '#6B4A2F', '#8C6A48'], courtShingle: ['#5A5048', '#6B5F55', '#4A4540'], banner: '#9E2B25',   // princely court
+    bannerTrim: '#E3B341', siteShield: '#9E2B25', siteShieldRim: '#E3B341',                                    // the banners' stripe; shields (a site's style)
     moatWater: '#6FA89A', stallCloth: ['#B8954A', '#9C5A44', '#6E7F8C', '#7D7F4E', '#CDBF9C'], ember: '#E2622A', emberHot: '#FFB04A',   // Lhota
     iron: '#4A4E54', clay: '#A8714A', apple: ['#B8402A', '#8FB040', '#D9A43A'],
     forestFloor: '#5C7F35', damp: '#5E8F35', mudWet: '#4F3E2E', bank: '#6E5640', bankOlive: '#6F6A3E', dirt: '#8A7558',   // terrain layers + shore zones
@@ -110,6 +111,36 @@ const CODE = {
     // at least minBank wide; on sloped sites two pads at different heights stay gapBase + their banks' run apart (sites/terrace.js
     // padGap), and the lanes are eased to rampGrade (≈ 11°) over rampHalf each side of their line, rampRounds times over
     pads: { bankSlope: .7, minBank: 2.2, rampGrade: .19, rampHalf: 1.4, rampRounds: 6, gapBase: 1 },
+    // a settlement's look (params.style; sites/style.js, DESIGN.md §8.0.5): a preset's name, or { "base": name, …the fields to change }.
+    // palette: CONFIG.colors keys its builders use instead (wood, woodLight, palisade, courtWood, daub, banner, bannerTrim, siteShield,
+    // siteShieldRim …); roof: a key of roofs; palisade: its posts' height (× the prefab's) and shape (pointed | flat | square); house:
+    // × the footprint (w along the ridge, d), × the walls' height, + the roofs' pitch (deg); shields: round shields on the gate
+    // towers. 'default' is the look without a style: the palette's own colours, thatch
+    styles: {
+      default: {},
+      highland: { palette: { wood: '#4E3A2A', woodLight: '#6A5038', palisade: ['#5C5046', '#4A4038', '#6E6254'], courtWood: ['#5A4434', '#4E3A2A', '#6A5038'],
+                             banner: '#2E4A7A', bannerTrim: '#D8D2C0', siteShield: '#2E4A7A', siteShieldRim: '#D8D2C0' },
+                  roof: 'shingle', palisade: { height: 1.25, post: 'pointed' }, house: { w: .92, d: .95, wall: 1.15, pitch: 6 }, shields: true },
+      quarry: { palette: { wood: '#7E6E5C', woodLight: '#9C8B74', palisade: ['#8A7E70', '#766A5E', '#9A8E7E'], daub: '#D8D2C4',
+                           banner: '#3D6B3A', bannerTrim: '#E3B341', siteShield: '#7A2420', siteShieldRim: '#E8E0CC' },
+                roof: 'slab', palisade: { height: .85, post: 'flat' }, house: { w: 1.1, d: 1.08, wall: .9, pitch: -14 } },
+    },
+    // roof materials: their colours (in place of the palette's thatch, thatchTop toward the ridge, thatchUnder), the roof's thickness,
+    // how ragged its eaves are (1: straw), the ridge's radius; thatch keeps the palette's own colours
+    roofs: { thatch: { th: .38, rag: 1, ridge: .34 },
+             shingle: { colors: { thatch: '#5E5248', thatchTop: '#4A4038', thatchUnder: '#3A3029' }, th: .16, rag: .12, ridge: .17 },
+             slab: { colors: { thatch: '#8E9296', thatchTop: '#767A7E', thatchUnder: '#55595D' }, th: .24, rag: .3, ridge: .2 } },
+    // params.buildingSet: which buildings a settlement has, by weight (a name here, or the weights themselves; 0 or missing: none). A
+    // village draws each house's type from it (log, wattle, pit, long, workshop, granary, barn), a town its houses' types (log, wattle,
+    // pit, long; workshop 0: no workshops). Without it: the prefab's houseMix and houseShare
+    buildingSets: {
+      farmstead: { log: 3, wattle: 2, pit: 3, barn: 2, granary: 1.2, long: .4, workshop: .3 },
+      crafts: { log: 3, wattle: 3, long: .8, workshop: 3, pit: .5 },
+      chieftain: { log: 3, long: 2.5, wattle: 1.5, granary: 1, workshop: .8 },
+    },
+    // params.landmarks: [{ kind, name, at: 'hilltop' | 'riverbank' | 'centre' | 'gate', gate: 'a' … }] (sites/slots.js): a slot the plan
+    // reserves before the houses (w × d, gap round it), built by the kind's module in sites/landmarks/; at: the kind's default rule
+    landmarks: { stoneTower: { w: 4.6, d: 4.6, h: 9, gap: 1.6, at: 'gate' } },
     village: {
       sizes: { small: { houses: [4, 7], ring: 0, reach: 15, fields: [1, 2] }, medium: { houses: [8, 13], ring: 22, reach: 20, fields: [2, 4] },
                large: { houses: [14, 20], ring: 30, reach: 24, fields: [4, 6] } },   // ring: the palisade's mean radius; reach: an open village's

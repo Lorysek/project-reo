@@ -17,6 +17,8 @@ import { GN, cellCenter, forCircle, markBlocked, markOccupied, markRect, occupie
 import { buildGateTower, buildSmoke, houseGeometry, roofParts, smokeSources, wellParts } from './village.js';
 import { buildCourt } from './court.js';
 import { buildFirePit } from './firePits.js';
+import { palisadePostGeo } from './look.js';
+import { buildLandmarks } from '../landmarks/index.js';
 import { cattailGeo, reedMaterial, reedTuftGeo } from '../../world/reeds.js';
 
 const TAU = Math.PI * 2;
@@ -33,7 +35,7 @@ export function buildTown(scene, plan) {
   T = plan; LR = T.K.ring; LM = LR.moat; ringFrame = a => T.ring.frame(a); nearGate = (x, z, pad) => T.ring.info(x, z).lat < LR.towerHalf + pad;
   wallAt = a => T.sideAt(a).wall > .5;
   const smoke0 = smokeSources.length, statics = new ChunkedMerge();
-  const posts = new ChunkedInstances(merge([paint(new THREE.CylinderGeometry(.18, .21, 2.6, 5), '#FFFFFF', M4(0, 1.3, 0), .08), paint(new THREE.CylinderGeometry(0, .18, .45, 5), '#D6D6D6', M4(0, 2.82, 0), .05)]));
+  const posts = new ChunkedInstances(palisadePostGeo());   // the look's posts (look.js), for the ring and the court's enclosure
   buildPalisade(posts, statics);
   if (T.court) buildCourtEnclosure(scene, posts, statics);
   posts.build(scene);
@@ -55,6 +57,7 @@ export function buildTown(scene, plan) {
   buildFirePit(scene, T.id);
   statics.build(scene);
   buildSmoke(scene, smoke0);
+  buildLandmarks(scene, T);
   // no scenery on the earthworks and the moat; the streets and yards stay clear of grass through the path mask and the footprints
   if (T.market) forCircle(T.market.x, T.market.z, T.market.r - 1.5, k => { occupied[k] = 1; });   // the bare market square
   forCircle(T.x, T.z, T.ring.reach + LR.lip + 2, k => { const x = cellCenter(k % GN), z = cellCenter(Math.floor(k / GN)), I = T.ring.info(x, z); if (I.s > LR.rampart[0] - .5 && I.s < LR.lip + .5 && wallAt(I.a)) occupied[k] = 1; });

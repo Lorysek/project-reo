@@ -4,9 +4,8 @@
 import * as THREE from 'three';
 import { CONFIG } from '../../config.js';
 import { pickR, rand, rr } from '../../utils/random.js';
-import { angDiff, lerp, smooth } from '../../utils/math.js';
-import { hash2, vnoise } from '../../utils/noise.js';
-import { M4, _col, merge, paint } from '../../utils/geometry.js';
+import { angDiff, lerp } from '../../utils/math.js';
+import { M4, merge, paint } from '../../utils/geometry.js';
 import { C } from '../../world/constants.js';
 import { matVC } from '../../world/materials.js';
 import { ChunkedInstances } from '../../world/chunks.js';
@@ -15,41 +14,16 @@ import { GN, cellCenter, forCircle, markBlocked, markOccupied, markRect, occupie
 import { buildCourt, buildGranary } from './court.js';
 import { buildFirePit } from './firePits.js';
 import { workshopGeo } from './town.js';
+import { houseGeometry } from './houseParts.js';
+import { LOOK, palisadePostGeo, shieldGeo } from './look.js';
+import { buildLandmarks } from '../landmarks/index.js';
+export { houseGeometry, roofParts, thatchSlabGeo } from './houseParts.js';   // (moved: shared with tools/sites.html)
 
 const RING = CONFIG.sites.village.ring;   // the gate towers' defaults
 
 /* =====================================================================
    VILLAGE — houses on levelled pads, palisade, well, fire, gardens, fields, jetties, dummies
    ===================================================================== */
-// Thick straw thatch slab (local: x along the ridge, z from ridge (−) to eave (+), y = thickness).
-// Ragged, drooping eave and gable edges; smooth colours: golden straw, weathered toward the ridge, dark underside.
-export function thatchSlabGeo(len, sl, th, seed) {
-  const g = new THREE.BoxGeometry(len, th, sl, 6, 1, 2), p = g.attributes.position, nr = g.attributes.normal, ca = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    if (z > sl / 2 - 1e-3) { const k = hash2(Math.round((x + len) * 40) + seed * 131, 9); p.setZ(i, z + (k - .5) * .24); p.setY(i, y - k * .1); }   // ragged eave
-    if (Math.abs(x) > len / 2 - 1e-3) p.setX(i, x + Math.sign(x) * (hash2(Math.round((z + sl) * 40) + seed * 17, 3) - .5) * .16); }                  // ragged gable edge
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), ny = nr.getY(i), nz = nr.getZ(i);
-    if (ny < -.5) _col.copy(C.thatchUnder);                                                        // underside of the eaves
-    else if (nz > .5 || Math.abs(nr.getX(i)) > .5) _col.copy(C.thatchUnder).lerp(C.thatch, y > 0 ? .55 : .2);   // cut straw edge
-    else _col.copy(C.thatch).lerp(C.thatchTop, smooth(sl * .15, -sl * .5, z) * .85);               // weathered toward the ridge
-    _col.multiplyScalar(1 + (vnoise(x * 1.2 + seed, z * 1.2) - .5) * .07);
-    ca[i * 3] = _col.r; ca[i * 3 + 1] = _col.g; ca[i * 3 + 2] = _col.b; }
-  g.setAttribute('color', new THREE.BufferAttribute(ca, 3)); g.deleteAttribute('uv');
-  return g.toNonIndexed();
-}
-export function roofParts(w, d, top, slopeDeg, ov, parts, gableCol, seed = 1) {
-  const a = slopeDeg * Math.PI / 180, ta = Math.tan(a), hs = d / 2 + ov, yR = top + (d / 2) * ta, yE = top - ov * ta, th = .38, sl = hs / Math.cos(a), len = w + 1.2;
-  for (const s of [1, -1]) parts.push(thatchSlabGeo(len, sl, th, seed * 7 + (s > 0 ? 1 : 2)).applyMatrix4(
-    M4(0, (yR + yE) / 2 + Math.cos(a) * th / 2, s * hs / 2 + s * Math.sin(a) * th / 2, s * a, s < 0 ? Math.PI : 0, 0)));   // thick, overhanging, eave edge outward
-  { const rb = new THREE.CylinderGeometry(.34, .34, len + .1, 6, 8), p = rb.attributes.position, ca = new Float32Array(p.count * 3);   // rounded, bundled ridge
-    for (let i = 0; i < p.count; i++) { const y = p.getY(i), ring = Math.round((y / (len + .1) + .5) * 8), bound = ring % 2 === 0, r = Math.hypot(p.getX(i), p.getZ(i));
-      if (r > .01) { const k = bound ? .82 : 1.04; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
-      _col.copy(C.thatchTop).lerp(C.thatchUnder, bound ? .45 : 0).multiplyScalar(1 + (vnoise(y * 2 + seed, 1) - .5) * .06); ca[i * 3] = _col.r; ca[i * 3 + 1] = _col.g; ca[i * 3 + 2] = _col.b; }
-    rb.setAttribute('color', new THREE.BufferAttribute(ca, 3)); rb.deleteAttribute('uv'); parts.push(rb.toNonIndexed().applyMatrix4(M4(0, yR + th * .72, 0, 0, 0, Math.PI / 2))); }
-  const sh = new THREE.Shape(); sh.moveTo(-d / 2, 0); sh.lineTo(d / 2, 0); sh.lineTo(0, (d / 2) * ta); sh.closePath();
-  for (const s of [1, -1]) parts.push(paint(new THREE.ExtrudeGeometry(sh, { depth: .12, bevelEnabled: false }), gableCol, M4(s * w / 2 - .06, top, 0, 0, Math.PI / 2, 0)));
-  return yR;
-}
 export const smokeSources = [], smokePuffs = [];
 export function buildSmoke(scene, from = 0) {   // faint thin wisps of low-poly puffs rising through the roof ridge (sources from index `from`)
   const geo = new THREE.IcosahedronGeometry(1, 0);
@@ -61,25 +35,6 @@ export function updateSmoke(t) {
   for (const s of smokePuffs) { const p = (t * .1 * s.sp + s.ph) % 1;
     s.m.position.set(s.src.x + p * 1.6 + Math.sin(t * .8 + s.ph * 9) * .15, s.src.y + p * 3.4, s.src.z + p * .7);
     s.m.scale.setScalar(.12 + p * .45); s.m.rotation.set(p * 3, p * 2, 0); s.m.material.opacity = Math.sin(Math.PI * p) * .2; }
-}
-export function houseGeometry(H) {   // one merged geometry (local: door toward +z) and the roof ridge height
-  const parts = [], { w, d } = H; let top;
-  if (H.type === 'log' || H.type === 'long') {          // stacked round logs with interlocking corners
-    const n = 5, lh = .42; top = n * lh;
-    for (let k = 0; k < n; k++) { const c = k % 2 ? C.woodLight : C.wood, y = k * lh + lh / 2;
-      for (const s of [1, -1]) { parts.push(paint(new THREE.CylinderGeometry(.21, .21, w + .5, 5), c, M4(0, y, s * d / 2, 0, 0, Math.PI / 2)));
-        parts.push(paint(new THREE.CylinderGeometry(.21, .21, d + .5, 5), c, M4(s * w / 2, y + lh / 2, 0, Math.PI / 2, 0, 0))); } }
-    parts.push(paint(new THREE.BoxGeometry(w - .2, top, d - .2), C.daub, M4(0, top / 2, 0)));
-  } else if (H.type === 'wattle') {                     // daub walls with timber posts
-    top = 2.0; parts.push(paint(new THREE.BoxGeometry(w, top, d), C.daub, M4(0, top / 2, 0), .04));
-    for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.22, top + .1, .22), C.wood, M4(sx * w / 2, top / 2, sz * d / 2)));
-    for (const sz of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(w + .2, .18, .2), C.wood, M4(0, top - .05, sz * d / 2)));
-  } else { top = .55; parts.push(paint(new THREE.BoxGeometry(w, 1.0, d), C.wood, M4(0, .05, 0))); }   // half-sunken pit house
-  const yR = roofParts(w, d, top, H.type === 'pit' ? 54 : 52, H.type === 'pit' ? .6 : .7, parts, H.type === 'pit' ? C.wood : C.daub, Math.round(H.a));
-  const doorH = H.type === 'pit' ? 1.0 : 1.6;
-  parts.push(paint(new THREE.BoxGeometry(.9, doorH, .12), '#3A2818', M4(0, H.type === 'pit' ? .5 : doorH / 2, d / 2 + .08)));
-  if (H.type === 'pit') parts.push(thatchSlabGeo(1.4, 1.3, .3, 5).applyMatrix4(M4(0, 1.0, d / 2 + .45, .5, 0, 0)));   // thatched porch over the sunken entrance
-  return { geo: merge(parts), yR };
 }
 export function buildHouse(scene, H) {
   if (H.type === 'workshop') return placeProp(scene, [workshopGeo(H)], H.x, H.z, H.ry), markRect(H.x, H.z, H.w / 2 + .3, H.d / 2 + .3, H.ry);
@@ -114,6 +69,7 @@ export function buildGateTower(scene, g, T = {}) {
     at(gy + .45, new THREE.BoxGeometry(2 * Gw, .5, .08), wood());               // parapet boards
     at(gy + 1.0, new THREE.BoxGeometry(2 * Gw + .1, .1, .12), C.woodLight);     // railing (window openings above it, between the posts)
     at(gy + 2.1, new THREE.BoxGeometry(2 * Gw + .2, .18, .18), C.wood); }       // top beam
+  if (LOOK.shields) for (const x of [-.62, 0, .62]) parts.push(shieldGeo(.38).applyMatrix4(M4(x * Gw, gy + .62, Gw + .06)));   // the style's shields on the outer parapet
   const roofR = Gw * Math.SQRT2 + .8, roofH = 3.4, roofY = gy + 2.2;             // steep overhanging four-sided roof, dark shingles
   parts.push(paint(new THREE.ConeGeometry(roofR, roofH, 4, 3), (cx, cy, cz, nx, ny, nz, out) => out.copy(C.shingle).multiplyScalar(.82 + rand() * .32), M4(0, roofY + roofH / 2, 0, 0, Math.PI / 4, 0), .1));
   parts.push(paint(new THREE.CylinderGeometry(.05, .09, .7, 5), C.wood, M4(0, roofY + roofH + .3, 0)), paint(new THREE.OctahedronGeometry(.13, 0), C.woodLight, M4(0, roofY + roofH + .65, 0)));
@@ -130,8 +86,7 @@ export function buildGateTower(scene, g, T = {}) {
 }
 export function buildFortification(scene, V) {
   const R = V.ring, KR = V.K.ring, cx = V.x, cz = V.z, wall = a => V.sideAt(a).wall > .5, ditch = a => V.sideAt(a).ditch > .5;
-  const geo = merge([paint(new THREE.CylinderGeometry(.18, .21, 2.6, 5), '#FFFFFF', M4(0, 1.3, 0), .08), paint(new THREE.CylinderGeometry(0, .18, .45, 5), '#D6D6D6', M4(0, 2.82, 0), .05)]);
-  const posts = new ChunkedInstances(geo);   // closed ring of sharpened logs on the rampart crest, joining both towers
+  const posts = new ChunkedInstances(palisadePostGeo());   // closed ring of sharpened logs on the rampart crest, joining both towers (the look's posts)
   for (let a = 0; a < Math.PI * 2; a += KR.postSpacing / R.R(a)) {
     const p = R.point(a), x = p.x, z = p.z; if (!wall(a) || R.info(x, z).lat < KR.towerHalf + .12) continue;
     posts.add(x, heightAt(x, z) - .25, z, rr(0, 6), rr(.9, 1.1), rr(.85, 1.12), rr(.9, 1.1), 0, pickR(C.palisade).clone().multiplyScalar(rr(.9, 1.1)), rr(-.05, .05), rr(-.05, .05));
@@ -202,4 +157,5 @@ export function buildVillage(scene, V) {
   V.houses.forEach(H => buildHouse(scene, H)); if (V.court) buildCourt(scene, V.court); buildSmoke(scene, smoke0);
   if (V.palisade) buildFortification(scene, V);
   buildVillageProps(scene, V); buildDummies(scene, V); markOccupied(V.x, V.z, 4);
+  buildLandmarks(scene, V);
 }

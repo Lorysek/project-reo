@@ -79,7 +79,8 @@ export function checkGround(P, Wd, { laneMax = 12, stepMax = 40, levelTol = .15 
     if (deg(g) > out.step) { out.step = deg(g); worst = { x, z }; } }
   if (out.step > stepMax) out.flags.push(`a step inside the footprint: ${out.step.toFixed(0)}° at ${(worst.x - P.x).toFixed(0)}, ${(worst.z - P.z).toFixed(0)}`);
   // buildings level on their pads
-  const bs = [...(P.houses || []).map(q => ['house', q, q.w, q.d]), ...(P.workshops || []).map(q => ['workshop', q, q.w, q.d]), ...(P.stalls || []).map(q => ['stall', q, q.w, q.d])];
+  const bs = [...(P.houses || []).map(q => ['house', q, q.w, q.d]), ...(P.workshops || []).map(q => ['workshop', q, q.w, q.d]), ...(P.stalls || []).map(q => ['stall', q, q.w, q.d]),
+    ...(P.landmarks || []).map(q => [q.name, q, q.w, q.d])];
   if (P.court) { const r = P.court.rects; bs.push(['court hall', r[0], r[0].w - 1.2, r[0].d - .8], ['court granary', r[2], r[2].w - .8, r[2].d - .8], ['court shed', r[3], r[3].w - .8, r[3].d - .8]); }
   // a gate tower stands on a footing sunk into the rampart: no ground above its floor, none below the footing (a gap under it)
   for (const G of P.gates || []) { const p = G.tower || G.crest; bs.push(['gate tower', { x: p.x, z: p.z, ry: Math.atan2(G.dx, G.dz) }, KR.towerHalf * 2, KR.towerHalf * 2, KR.footing ?? 1.5]); }
