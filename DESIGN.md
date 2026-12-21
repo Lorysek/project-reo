@@ -372,7 +372,7 @@ and a new village is a new site entry.
 ### 8.0.3 The debug page (`tools/sites.html`, `tools/sites.js`)
 One site on test ground (flat, a 6° slope, a 14° slope, a river bank, a lake shore, a hill top) with a road from any direction: the
 prefab, the seed and the params on the left; the 2D plan (the ground after the stamps and pads, water, the wall, the shapes the map
-draws, gates, the reach), a 3D view of the same as blocks, and the plan's numbers and problems. The prefabs run unchanged, as at boot. The rock town shows
+draws, gates, the storage pits, the reach), a 3D view of the same as blocks, and the plan's numbers and problems. The prefabs run unchanged, as at boot. The rock town shows
 its sandstone disk only (its pillars need the game world). A failing stage (plan, report, 2D, 3D) does not blank the others; its
 full error and stack show in Result. The 2D canvas is sized in whole device pixels (with a fractional `devicePixelRatio` such as
 1.25, CSS size × ratio is fractional and the pixel loop overran the buffer: "offset is out of bounds").
@@ -826,6 +826,8 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
   `regress_<label>_vs_<against>.json` lists every differing hash and, per view, the differing pixels and the largest channel
   difference. `identical` = bit for bit; `ok` = every hash equal and every view within ±1. The report is also printed to the console
   (`[regress] …`) and kept in `window.regressResult`; the game then starts as usual.
+- **Close-ups for before/after pictures:** `&shots=<site>:dx,dz,zoom;…` (offsets from a site of the layer set) adds
+  `regress_<label>_shot<i>.png` at those targets; they are not hashed or compared, so the report does not change.
 - **Step 3** changed the world on purpose; its comparison with step 2 is in §3.1.
 - **Step 4** (2026-12-21, `?regress=step4&against=step3`) changed the sites on purpose. Shaders identical; every data hash and view
   differs. Of the 66 049 height vertices 37 315 are identical, 28 232 changed inside the two sites' footprints (Lhota's hill within 105
@@ -833,6 +835,10 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
   **none elsewhere**. Trees and rocks moved only in the 64-unit placement chunks those touch (the rock-town view: Radim's chunk);
   the reeds view differs by 539 pixels, the ford's stones by their new stream. Before/after of Radim, Lhota and the moat:
   `tools/results/step4_before_after_*.png`.
+- **Storage pits redrawn** (2026-12-21, `?regress=pits_after&against=pits_before`): shaders, every data hash (the world arrays, the
+  walk grid, the entities, `rand`) and every chunk identical; 17 scene objects (the static meshes that hold the pits) and 4 views
+  differ (Lhota 46 020 pixels, its moat 4 276, the south-west and south-east quarters 3 091 and 18 783), the other 8 views
+  identical. `tools/results/pits_before_after_*.png`, `pits_closeup.png`.
 - **Comparing with older code:** run the old commit from a git worktree with the check copied in (the same 3 lines in `main.js`) on
   another port, and copy its `regress_<label>*` files into `tools/results/`.
 
@@ -1590,7 +1596,12 @@ respawn point, fire pit) is data in `data/settlements.json` (§24.1).
 - **3 workshops:** open-sided sheds (corner posts, plank back wall, thatched gable roof), a workbench with a hammer, an axe
   and tools on the wall; two have a **forge hearth** (stone ring, embers, bellows) with an anvil on a stump and a quench
   trough, the third crates and staves.
-- **4 storage pits** (earth rim, plank collar, thatched cone), **6 woodpiles** (some with a chopping block and axe),
+- **Storage pits** (one per 1 250 square units, 5 in Lhota; `storagePitGeo`): grain pits that read as dug holes, not as roofs on the
+  grass: a mound of dug earth (rim radius 1.25, open in the middle) round a dark mouth (`pitHole`), four short light posts with a plank
+  frame, the thatched cone raised on the frame (base at 0.93, so a gap shows the posts and the mouth under it) and a ladder leaning
+  out of the pit; 1.65 high. Their faces draw from their own stream (`['site', id, 'pit', i]`), their turn from the town's, so
+  nothing after them in the build changes; the walk grid blocks radius 1.05 as before. Only towns have them (a village's "pit" is
+  the half-sunken house, with walls, a door and a thatched porch). **6 woodpiles** (some with a chopping block and axe),
   **3 fenced gardens** (wattle fence with an entrance gap, vegetable rows, beans on sticks).
 - **Market square** near the centre: bare trampled earth (radius 8.5), **4 stalls** (posts, counter with baskets of
   apples and grain, a sloping two-tone awning in muted colours `stallCloth`, a valance, barrels, sacks and clay pots),

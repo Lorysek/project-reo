@@ -5,7 +5,7 @@
 // chunk; the moat is one water mesh, its reeds and cattails one instanced mesh each, its lily pads instanced per chunk.
 import * as THREE from 'three';
 import { CONFIG } from '../../config.js';
-import { pickR, rand, rr } from '../../utils/random.js';
+import { inStream, pickR, rand, rr } from '../../utils/random.js';
 import { lerp, smooth } from '../../utils/math.js';
 import { vnoise } from '../../utils/noise.js';
 import { M4, jitter, merge, paint } from '../../utils/geometry.js';
@@ -46,7 +46,8 @@ export function buildTown(scene, plan) {
   for (const W of T.workshops) statics.add(workshopGeo(W), W.x, W.z, M4(W.x, heightAt(W.x, W.z) - .03, W.z, 0, W.ry, 0)), markRect(W.x, W.z, W.w / 2 + .3, W.d / 2 + .3, W.ry);
   for (const S of T.stalls) statics.add(stallGeo(S), S.x, S.z, M4(S.x, heightAt(S.x, S.z), S.z, 0, S.ry, 0)), markRect(S.x, S.z, S.w / 2 + .3, S.d / 2 + .35, S.ry);
   if (T.well) { const LWELL = T.well; statics.add(merge(wellParts()), LWELL.x, LWELL.z, M4(LWELL.x, heightAt(LWELL.x, LWELL.z), LWELL.z, 0, rr(0, 3), 0)); markBlocked(LWELL.x, LWELL.z, 1.05); markOccupied(LWELL.x, LWELL.z, 1.6); }
-  for (const p of T.pits) statics.add(storagePitGeo(), p.x, p.z, M4(p.x, heightAt(p.x, p.z), p.z, 0, rr(0, 6), 0)), markBlocked(p.x, p.z, 1.05), markOccupied(p.x, p.z, 1.5);
+  T.pits.forEach((p, i) => { const ry = rr(0, 6);   // the turn from the town's stream (one draw, as before); the pit's own faces from its own
+    statics.add(inStream(['site', T.id, 'pit', i], storagePitGeo), p.x, p.z, M4(p.x, heightAt(p.x, p.z), p.z, 0, ry, 0)); markBlocked(p.x, p.z, 1.05); markOccupied(p.x, p.z, 1.5); });
   T.woodpiles.forEach((w, i) => { statics.add(woodpileGeo(i % 2 === 0), w.x, w.z, M4(w.x, heightAt(w.x, w.z), w.z, 0, w.ry, 0)); markRect(w.x, w.z, 1, .8, w.ry, .1); });
   for (const G of T.gardens) buildGarden(statics, G);
   const LCART = T.cart; if (LCART) { statics.add(cartGeo(), LCART.x, LCART.z, M4(LCART.x, heightAt(LCART.x, LCART.z), LCART.z, 0, LCART.ry, 0)); markRect(LCART.x, LCART.z, .9, 1.9, LCART.ry, .1); }
@@ -208,9 +209,20 @@ function stallGeo(S) {   // market stall: four posts, a counter with baskets, a 
   parts.push(paint(new THREE.CylinderGeometry(.16, .12, .35, 7), C.clay, M4(.4, .2, -d / 2 + .4)), paint(new THREE.CylinderGeometry(.12, .09, .28, 7), C.clay, M4(.75, .15, -d / 2 + .5)));   // clay pots
   return merge(parts);
 }
-function storagePitGeo() {   // a covered storage pit: earth rim, plank collar, low thatched cone
-  return merge([paint(new THREE.CylinderGeometry(1.05, 1.15, .22, 9), C.mud, M4(0, .06, 0), .1), paint(new THREE.CylinderGeometry(.92, .92, .14, 9, 1, true), C.wood, M4(0, .2, 0)),
-    paint(new THREE.ConeGeometry(.98, .7, 9), C.thatch, M4(0, .6, 0), .08), paint(new THREE.CylinderGeometry(.06, .08, .3, 5), C.wood, M4(0, 1.02, 0))]);
+// a covered storage pit (a grain pit): a mound of dug earth round a dark open mouth, four short posts with a plank frame, the thatched
+// cover raised on the frame (the gap under it shows the posts and the mouth) and a ladder leaning out of the pit. Rim radius 1.25 (the
+// plan reserves 2.2 × 2.2), height 1.65
+function storagePitGeo() {
+  const V = (x, y) => new THREE.Vector2(x, y), parts = [];
+  parts.push(paint(new THREE.LatheGeometry([V(1.25, -.06), V(1.13, .17), V(.99, .27), V(.86, .14), V(.8, -.06)], 10), C.mud, null, .12));   // the earth mound, open in the middle
+  parts.push(paint(new THREE.CircleGeometry(.82, 10), C.pitHole, M4(0, .02, 0, -Math.PI / 2, 0, 0), .04));                               // the mouth
+  for (let k = 0; k < 4; k++) { const a = Math.PI / 4 + k * Math.PI / 2; parts.push(paint(new THREE.CylinderGeometry(.055, .065, .97, 5), C.woodLight, M4(Math.cos(a) * .74, .45, Math.sin(a) * .74))); }
+  for (const s of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(1.2, .09, .1), C.wood, M4(0, .9, s * .52)), paint(new THREE.BoxGeometry(.1, .09, 1.2), C.wood, M4(s * .52, .9, 0)));   // the frame
+  parts.push(paint(new THREE.ConeGeometry(1.12, .62, 9), C.thatch, M4(0, 1.24, 0), .08), paint(new THREE.CylinderGeometry(.05, .07, .24, 5), C.wood, M4(0, 1.62, 0)));   // the cover
+  const b = [.05, -.32], t = [.62, .8], len = Math.hypot(t[0] - b[0], t[1] - b[1]), tilt = -Math.atan2(t[0] - b[0], t[1] - b[1]);                   // the ladder (in the x-y plane)
+  for (const z of [-.15, .15]) parts.push(paint(new THREE.CylinderGeometry(.028, .028, len, 4), C.woodLight, M4((b[0] + t[0]) / 2, (b[1] + t[1]) / 2, z, 0, 0, tilt)));
+  for (const f of [.4, .6, .8, .95]) parts.push(paint(new THREE.BoxGeometry(.05, .04, .34), C.woodLight, M4(b[0] + (t[0] - b[0]) * f, b[1] + (t[1] - b[1]) * f, 0)));
+  return merge(parts);
 }
 function woodpileGeo(block) {   // stacked split logs; some with a chopping block and an axe
   const parts = [];

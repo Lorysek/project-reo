@@ -42,7 +42,7 @@ const CODE = {
     daub: '#E4D5B0', straw: '#DCC06E', metal: '#BAC1C9', tunic: '#A8442E', pants: '#5A4A3A', wraps: '#CDB88E',
     skin: '#E8B58E', hair: '#6A4428', shield: '#8E5A32', shieldPaint: '#B8402A', cloud: '#FFFFFF', bird: '#33404A',
     flameOuter: '#FF7F24', flameInner: '#FFD45A', fireLight: '#FF9A48', sun: '#FFE4BC', hemiGround: '#7A9A4A', silhouette: '#5A9AFF',
-    greyA: '#8E949B', greyB: '#6F757C', greyC: '#A9AEB3', moss: '#6E8B4E', mud: '#7A5E40',          // grey rock (everywhere but the rock town)
+    greyA: '#8E949B', greyB: '#6F757C', greyC: '#A9AEB3', moss: '#6E8B4E', mud: '#7A5E40', pitHole: '#2A1D12',          // grey rock (everywhere but the rock town)
     gravel: '#B3AEA2', bedLight: '#9A968A', bedDark: '#6C685F', fordWater: '#A6EDE0', foam: '#FFFFFF', shingle: '#4A4540',
     palisade: ['#7A6A58', '#5E5044', '#8C7D6A'],
     rkB: '#7A8087', rkWarm: '#8A8278', rkDark: '#5F656B',                                               // rock faces

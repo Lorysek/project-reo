@@ -101,6 +101,7 @@ function drawPlan(R) {
   if (R.ra != null) { g.strokeStyle = 'rgba(122,90,60,.8)'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(Math.cos(R.ra) * 100, Math.sin(R.ra) * 100); g.lineTo(Math.cos(R.ra) * (P.R || 20), Math.sin(R.ra) * (P.R || 20)); g.stroke(); }
   for (const q of P.dummies || []) { g.fillStyle = '#6B4A2F'; g.fillRect(q[0] - .4, q[1] - .4, .8, .8); }
   if (P.hitch) { g.fillStyle = '#3E2C1E'; g.fillRect(P.hitch.x - .6, P.hitch.z - .6, 1.2, 1.2); }
+  for (const q of P.pits || []) { g.fillStyle = '#7A5E40'; g.beginPath(); g.arc(q.x, q.z, 1.25, 0, Math.PI * 2); g.fill(); g.fillStyle = '#2A1D12'; g.beginPath(); g.arc(q.x, q.z, .8, 0, Math.PI * 2); g.fill(); }   // storage pits
   if (P.well) { g.fillStyle = '#5E7A8A'; g.beginPath(); g.arc(P.well.x, P.well.z, 1, 0, Math.PI * 2); g.fill(); }
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
@@ -136,6 +137,8 @@ function buildView(R) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(s.w, tall[s.kind], s.d), flat(cols[s.kind])); const y = s.kind === 'deck' ? (S.deckAt?.(s.x, s.z) ?? h(s.x, s.z)) : h(s.x, s.z);
     m.position.set(s.x, y + tall[s.kind] / 2, s.z); m.rotation.y = s.ry ?? s.rot ?? 0; grp.add(m);
     if (s.kind === 'building') { const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(s.w, s.d) / 2 * .8, 2.4, 4), flat('#C8A15A')); roof.position.set(s.x, y + tall.building + 1.2, s.z); roof.rotation.y = (s.ry ?? 0) + Math.PI / 4; roof.scale.set(s.w / Math.hypot(s.w, s.d) * 1.6, 1, s.d / Math.hypot(s.w, s.d) * 1.6); grp.add(roof); } }
+  for (const q of P.pits || []) { const y = h(q.x, q.z), rim = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.25, .3, 10), flat('#7A5E40')), hole = new THREE.Mesh(new THREE.CylinderGeometry(.8, .8, .32, 10), flat('#2A1D12')),
+    cover = new THREE.Mesh(new THREE.ConeGeometry(1.12, .62, 9), flat('#C8A15A')); rim.position.set(q.x, y + .12, q.z); hole.position.set(q.x, y + .13, q.z); cover.position.set(q.x, y + 1.24, q.z); grp.add(rim, hole, cover); }   // storage pits
   // the wall: a post on every half-unit cell it covers
   const posts = []; for (let z = -HALFN; z < HALFN; z += .75) for (let x = -HALFN; x < HALFN; x += .75) if (S.wallAt(x, z)) posts.push([x, z]);
   const im = new THREE.InstancedMesh(new THREE.BoxGeometry(.7, 3.4, .7), flat('#4A3A2A'), posts.length), M = new THREE.Matrix4();
@@ -153,6 +156,7 @@ function report(R) {
   if ('court' in P) lines.push(`court    ${P.court ? 'yes' : 'no'}`);
   if ('moat' in P) lines.push(`moat     ${P.moat}${P.wet === false ? ' (dry ditch)' : ''}`);
   if (P.fields) lines.push(`fields   ${P.fields.length}`);
+  if (P.pits) lines.push(`pits     ${P.pits.length} storage pits`);
   if (P.jetties?.length) lines.push(`jetties  ${P.jetties.length}`);
   if (P.prefab === 'rocktown') lines.push(`ground   sandstone disk r ${P.r.toFixed(1)}, forest kept ${(P.reach - P.r).toFixed(0)} units off`, `pillars  not drawn here: the game's builder (sites/build/rocktown.js) places them from the world's ground`);
   lines.push(`planned  ${R.ms.toFixed(0)} ms (plan + stamps + pads)`);

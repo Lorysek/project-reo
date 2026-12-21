@@ -231,7 +231,7 @@ loadExploration(); resetSkillMessages(); if (!saves.loadOnStart()) creation.open
 await step('Preparing the shaders…'); await renderer.compileAsync(scene, camera); renderer.render(scene, camera);
 // ?regress=<label>[&against=<label>]: fingerprint and photograph the world before the first frame of play (debug/regress.js, DESIGN.md §19.8)
 { const q = new URLSearchParams(location.search); if (q.has('regress')) { await step('Regression check…'); const { runRegression } = await import('./debug/regress.js');
-  await runRegression(ctx, { label: q.get('regress') || 'run', against: q.get('against'), sun, groundY, mapImage }).catch(e => console.error('[regress]', e)); } }
+  await runRegression(ctx, { label: q.get('regress') || 'run', against: q.get('against'), shots: q.get('shots'), sun, groundY, mapImage }).catch(e => console.error('[regress]', e)); } }
 watchOverlays({ hidden: ['creation', 'menu', 'deathfade', 'fullmap', 'trade', 'dialog', 'journal', 'windows'], opacity: ['placename', 'deathfade'], removed: ['loading'] });
 loading.remove();
 const gpuWatch = createGpuWatch(renderer, scene);

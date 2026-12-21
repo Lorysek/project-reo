@@ -140,7 +140,14 @@ async function put(name, body) {
 const loadPixels = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
   const g = c.getContext('2d'); g.drawImage(im, 0, 0); res(g.getImageData(0, 0, im.width, im.height).data); }; im.onerror = () => rej(new Error('cannot load ' + src)); im.src = src; });
 
-export async function runRegression(ctx, { label, against, sun, groundY, mapImage }) {
+// extra close-ups (?regress=<label>&shots=<site>:dx,dz,zoom;…): saved as regress_<label>_shot<i>.png for before/after pictures,
+// not hashed and not compared (they do not change the result or the report)
+function extraViews(spec) {
+  return (spec || '').split(';').filter(Boolean).map((s, i) => { const [id, rest = ''] = s.includes(':') ? s.split(':') : ['', s], [dx = 0, dz = 0, zoom = 2] = rest.split(',').map(Number);
+    const o = id ? LAYERS.site(id) || { x: 0, z: 0 } : { x: 0, z: 0 }; return { name: `shot${i + 1}`, x: o.x + dx, z: o.z + dz, zoom }; });
+}
+
+export async function runRegression(ctx, { label, against, sun, groundY, mapImage, shots: extra }) {
   const t0 = performance.now(), mathRandomCalls = randomCalls;
   const result = { label, date: new Date().toISOString(), userAgent: navigator.userAgent, ...(({ D, ents }) => ({ data: D, entities: ents }))(dataHashes({ mapImage, entities: ctx.entities })), scene: sceneHashes(ctx.scene), chunks: chunkHashes(), views: {} };
   const shots = await shoot(ctx, sun, groundY, views());
@@ -149,6 +156,7 @@ export async function runRegression(ctx, { label, against, sun, groundY, mapImag
   result.data.randNext = rand();   // last: one draw from the world stream (the same count of draws before it ⇒ the same number)
   result.mathRandomCalls = mathRandomCalls;
   result.ms = Math.round(performance.now() - t0);
+  if (extra) for (const s of await shoot(ctx, sun, groundY, extraViews(extra))) await put(`regress_${label}_${s.name}.png`, { base64: s.png.slice(s.png.indexOf(',') + 1) });
   await put(`regress_${label}.json`, { text: JSON.stringify(result, null, 1) });
   for (const s of shots) await put(`regress_${label}_${s.name}.png`, { base64: s.png.slice(s.png.indexOf(',') + 1) });
   const report = { label, against, ok: true, data: [], scene: [], programs: [], views: [] };
