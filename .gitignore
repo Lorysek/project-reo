@@ -7,3 +7,7 @@ _site/
 
 # map editor backups of the layer files (tools/devserver.js)
 layers/backup/
+
+# local only: regression and verify results, the preview servers of this machine
+tools/results/
+.claude/launch.json
