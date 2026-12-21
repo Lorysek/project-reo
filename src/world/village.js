@@ -8,7 +8,7 @@ import { C, VIL, VX, VZ, polar } from './constants.js';
 import { matVC } from './materials.js';
 import { ChunkedInstances } from './chunks.js';
 import { GARDEN, GATES, HOUSES, RING, ringInfo, ringRadius } from './layout.js';
-import { heightAt } from './heightmap.js';
+import { heightAt } from './worldData.js';
 import { GN, cellCenter, forCircle, markBlocked, markOccupied, markRect, occupied } from '../nav/grid.js';
 import { buildCourt } from './court.js';
 import { buildFirePits } from './firePits.js';

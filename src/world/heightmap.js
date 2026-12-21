@@ -1,10 +1,11 @@
 // Heightmap: fBm noise + hand-placed landforms, faceted height lookup, refined shore cells.
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { fbm, vnoise } from '../utils/noise.js';
-import { HALF, LAY, NX, TER, VIL, VX, VZ, W, WL } from './constants.js';
+import { HALF, LAY, NX, TER, VIL, VX, VZ, W } from './constants.js';
 import { FORD, PADS, REED, RH, RIVER, lakeEdgeDist, reedInfo, ridgeAt, ringOffset, toLocal } from './layout.js';
 import { lhotaTerrain } from './lhotaLayout.js';
 import { LPADS } from './lhotaTown.js';
+import { waterLevelAt } from './waterLevel.js';
 
 /* =====================================================================
    HEIGHTMAP — fBm noise + hand-placed landforms from CONFIG.layout
@@ -53,7 +54,7 @@ export function rawHeight(x, z, rd, rs) {
   h = lerp(Math.min(h, TER.lakeShore), h, smooth(0, TER.basinWidth, ld));                  // basin around the lake
   h = lerp(TER.lakeBed, h, smooth(-5, 1.5, ld));
   { const R = reedInfo(x, z);                                                              // shallow reed shelf on the meadow side of the lake
-    if (R.m > 0 && R.din > -4) { const shelf = WL - lerp(REED.depth[0], REED.depth[1], clamp(R.din / R.W, 0, 1)) + Math.max(0, -R.din) * .45;
+    if (R.m > 0 && R.din > -4) { const shelf = waterLevelAt(x, z) - lerp(REED.depth[0], REED.depth[1], clamp(R.din / R.W, 0, 1)) + Math.max(0, -R.din) * .45;
       h = lerp(h, R.din >= 0 ? lerp(shelf, h, smooth(R.W - .5, R.W + 2.5, R.din)) : Math.min(h, shelf), R.m); } }
   h = lhotaTerrain(h, x, z, rd, ld);                                                       // Lhota's hill: plateau, rampart, moat, flanks
   const dv = Math.hypot(x - VX, z - VZ), th = VIL.terrace - (z - VZ) * VIL.tilt;           // village terrace, tilted toward the river

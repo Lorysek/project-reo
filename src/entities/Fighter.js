@@ -10,7 +10,7 @@ import { animateCharacter, buildCharacterModel, setEquipmentModel, setFlash, set
 import { pBegin, pEnd } from '../debug/profiler.js';
 import { aimAngle, createCombat, getWeapon, setWeapon, updateCombat } from '../combat/swing.js';
 import { makeEquipment, offhandWeaponOf } from '../items/items.js';
-import { groundY } from '../nav/ground.js';
+import { groundY } from '../world/worldData.js';
 import { cellOf, isFree } from '../nav/grid.js';
 
 export class Fighter extends Entity {

@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { polar } from './constants.js';
-import { heightAt } from './heightmap.js';
+import { heightAt } from './worldData.js';
 import { makePartFn } from '../items/models.js';
 import { markBlocked, markRect } from '../nav/grid.js';
 

@@ -2,7 +2,7 @@
 // seeded `rand`), the entity adopts it. Hits make it flash, wobble and throw straw; it never breaks.
 import * as THREE from 'three';
 import { Entity } from './Entity.js';
-import { groundY } from '../nav/ground.js';
+import { groundY } from '../world/worldData.js';
 import { spawnStraw } from '../hero/effects.js';
 import { gameState } from '../state/gameState.js';
 

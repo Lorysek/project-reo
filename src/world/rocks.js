@@ -3,11 +3,11 @@ import * as THREE from 'three';
 import { rand, rr } from '../utils/random.js';
 import { clamp } from '../utils/math.js';
 import { jitter, paint } from '../utils/geometry.js';
-import { C, HALF, LAY, NX, WL } from './constants.js';
+import { C, HALF, LAY, NX } from './constants.js';
 import { ChunkedInstances } from './chunks.js';
 import { BRIDGE, FORD, RH, RIVER, inRockTown, lakeEdgeDist, ridgeAt, ringInfo, uplandAt } from './layout.js';
 import { LR, lhotaS } from './lhotaLayout.js';
-import { forestAt, heightAt, pathMaskAt, slopeAt } from './heightmap.js';
+import { forestAt, heightAt, pathMaskAt, slopeAt, waterLevelAt } from './worldData.js';
 import { decorateRockFaces } from './rockFaces.js';
 import { canPlace, markBlocked, markOccupied } from '../nav/grid.js';
 import { buildRockTown } from './sandstone.js';
@@ -37,7 +37,7 @@ export function placeOutcrop(x, z, r, h) { if (!canPlace(x, z, r)) return false;
 
 export function buildGreyRocks() {
   const G = LAY.greyRocks;
-  const dry = (x, z) => pathMaskAt(x, z) < .05 && heightAt(x, z) > WL + .6 && Math.abs(x) < HALF - 4 && Math.abs(z) < HALF - 4 && !inRockTown(x, z, 8) && ringInfo(x, z).s > 6 && lhotaS(x, z) > LR.lip + 3;
+  const dry = (x, z) => pathMaskAt(x, z) < .05 && heightAt(x, z) > waterLevelAt(x, z) + .6 && Math.abs(x) < HALF - 4 && Math.abs(z) < HALF - 4 && !inRockTown(x, z, 8) && ringInfo(x, z).s > 6 && lhotaS(x, z) > LR.lip + 3;
   for (const A of G.areas) { const ax = NX(A.x), az = NX(A.z), ar = NX(A.r);
     for (let i = 0, t = 0; i < A.outcrops && t < 300; t++) { const a = rr(0, 6.28), d = Math.sqrt(rand()) * ar, x = ax + Math.cos(a) * d, z = az + Math.sin(a) * d; if (dry(x, z) && placeOutcrop(x, z, rr(1.2, 2.6), rr(1.2, 3))) i++; }
     for (let i = 0; i < A.boulders; i++) { const a = rr(0, 6.28), d = rr(0, ar * 1.3), x = ax + Math.cos(a) * d, z = az + Math.sin(a) * d; if (dry(x, z)) placeGreyBoulder(x, z, rr(.4, 1.1)); } }

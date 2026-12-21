@@ -1,10 +1,11 @@
 // Walkability grid (water, slopes, objects): blocked / occupied cells.
 import { CONFIG } from '../config.js';
-import { HALF, LAY, W, WL } from '../world/constants.js';
+import { HALF, LAY, W } from '../world/constants.js';
 import { FORD, RING, ringInfo, toLocal } from '../world/layout.js';
 import { heightAt, slopeAt } from '../world/heightmap.js';
 import { inFordZone, onBridge } from './ground.js';
-import { LR, lhotaDeckAt, lhotaInfo, waterLevelAt } from '../world/lhotaLayout.js';
+import { LR, lhotaDeckAt, lhotaInfo } from '../world/lhotaLayout.js';
+import { waterLevelAt } from '../world/waterLevel.js';
 import { PATHS } from '../world/paths.js';
 
 /* =====================================================================
@@ -37,11 +38,11 @@ export function finalizeGrid() {
     const ri = ringInfo(x, z);
     if (ri.s > -3.2 && ri.s < 4.4) blocked[k] = 1;                    // rampart slopes, palisade, towers, ditch
     if (ri.lat < RING.passageHalf + .1 && ri.s > -4 && ri.s < 4.6) blocked[k] = 0;   // …except the two gate passages + causeways
-    if (inFordZone(x, z) && h > WL - .6) blocked[k] = 0;               // the shallow ford: wade across its full width
+    if (inFordZone(x, z) && h > waterLevelAt(x, z) - .6) blocked[k] = 0;               // the shallow ford: wade across its full width
     const li = lhotaInfo(x, z);                                        // Lhota: rampart, palisade and tower walls; the moat is water
     if (li.s > LR.rampart[0] + .3 && li.s < LR.moat.inner[0] + .3) blocked[k] = li.lat < LR.passageHalf - .1 ? 0 : 1;   // …except the gate passages
     if (onBridge(x, z) || lhotaDeckAt(x, z) !== null) blocked[k] = 0; }   // bridge decks (the river bridge, Lhota's moat bridges)
-  for (const s of FORD.stones || []) if (s.r > LAY.ford.bigStone && s.top > WL - .05) markBlocked(s.x, s.z, s.r * .85);   // big ford stones are walked around
+  for (const s of FORD.stones || []) if (s.r > LAY.ford.bigStone && s.top > waterLevelAt(s.x, s.z) - .05) markBlocked(s.x, s.z, s.r * .85);   // big ford stones are walked around
 }
 export function nearestFree(i, j, maxR = 12, free = isFree) { if (free(i, j)) return [i, j];
   for (let r = 1; r <= maxR; r++) { let best = null, bd = 1e9;

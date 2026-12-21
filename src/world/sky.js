@@ -6,7 +6,7 @@ import { clamp, lerp, smooth } from '../utils/math.js';
 import { M4, merge, paint } from '../utils/geometry.js';
 import { C, HALF } from './constants.js';
 import { CLOUD_N, cloudU } from '../shaders/cloudShadow.js';
-import { heightAt } from './heightmap.js';
+import { heightAt } from './worldData.js';
 import { ISO_DIR } from '../camera/camera.js';
 import { SUN_DIR } from './lighting.js';
 

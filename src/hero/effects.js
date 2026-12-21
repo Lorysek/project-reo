@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { rr } from '../utils/random.js';
 import { C } from '../world/constants.js';
-import { groundY } from '../nav/ground.js';
+import { groundY } from '../world/worldData.js';
 
 /* ---------- particle bursts: one InstancedMesh per kind, small boxes thrown up that fall and rest on the ground ---------- */
 function burstSystem(n, geo, color) {

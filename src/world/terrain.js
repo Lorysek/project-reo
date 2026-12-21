@@ -3,11 +3,12 @@ import * as THREE from 'three';
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { fbm, vnoise } from '../utils/noise.js';
 import { merge, paint } from '../utils/geometry.js';
-import { C, HALF, TER, VIL, VX, VZ, W, WL } from './constants.js';
+import { C, HALF, TER, VIL, VX, VZ, W } from './constants.js';
 import { injectCloudShadow } from '../shaders/cloudShadow.js';
 import { CS, NCH } from './chunks.js';
 import { FORD, GARDEN, RH, TOWN, ringInfo, ringProfile, toLocal } from './layout.js';
-import { LH, LR, lhotaInfo, waterLevelAt } from './lhotaLayout.js';
+import { LH, LR, lhotaInfo } from './lhotaLayout.js';
+import { waterBodyLevelAt, waterLevelAt } from './waterLevel.js';
 import { LMARKET } from './lhotaTown.js';
 import { FC, FH, FV, SR, TC, TFM, TH, TN, TPM, TRD, TV, shoreCell, vx } from './heightmap.js';
 import { shoreShader } from '../shaders/shore.js';
@@ -90,7 +91,8 @@ export function buildSkirt(scene) {   // earthy diorama sides (with a turquoise 
     g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y0a, z0, x1, y1a, z1, x1, y1b, z1, x0, y0a, z0, x1, y1b, z1, x0, y0b, z0], 3)); parts.push(paint(g, colr, null, .08)); };
   const edge = getK => { for (let s = 0; s < TN; s++) { const k0 = getK(s), k1 = getK(s + 1), x0 = vx(k0 % TV), z0 = vx(Math.floor(k0 / TV)), x1 = vx(k1 % TV), z1 = vx(Math.floor(k1 / TV));
     quad(x0, z0, TH[k0], bottom, x1, z1, TH[k1], bottom, (TH[k0] + TH[k1]) / 2 > 4 ? C.mud : C.wood);
-    if (TH[k0] < WL || TH[k1] < WL) quad(x0, z0, WL, Math.min(WL, TH[k0]), x1, z1, WL, Math.min(WL, TH[k1]), C.water); } };
+    const w0 = waterBodyLevelAt(x0, z0), w1 = waterBodyLevelAt(x1, z1);   // the lakes' and rivers' water at the diorama's edge
+    if (TH[k0] < w0 || TH[k1] < w1) quad(x0, z0, w0, Math.min(w0, TH[k0]), x1, z1, w1, Math.min(w1, TH[k1]), C.water); } };
   edge(s => s); edge(s => (TN - s) * TV + TN); edge(s => TN * TV + TN - s); edge(s => (TN - s) * TV);
   scene.add(new THREE.Mesh(merge(parts), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide })));
 }

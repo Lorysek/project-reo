@@ -5,7 +5,7 @@
 // princely court), the rampart, the water-filled moat and a flat counterscarp, then natural flanks down to the countryside.
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { fbm, vnoise } from '../utils/noise.js';
-import { LAY, NX, WL } from './constants.js';
+import { LAY, NX } from './constants.js';
 import { RH, ringRadius, toLocal } from './layout.js';
 
 export const LH = LAY.lhota, LR = LH.ring, LM = LR.moat, LX = NX(LH.x), LZ = NX(LH.z);
@@ -76,10 +76,10 @@ export function lhotaTerrain(h, x, z, rd, ld) {
   const top = plateauAt(x, z) + (I.s < LR.lip ? earthworks(I.s, I.lat, siltAt(I.a)) : 0) + bumps;
   return lerp(h, top, K);
 }
-// the water level at (x, z): the moat's inside its banks, the river's / lake's everywhere else
-export function waterLevelAt(x, z) {
-  const px = x - LX, pz = z - LZ; if (px * px + pz * pz > REACH * REACH) return WL;
-  const s = lhotaS(x, z); return s > -1 && s < LM.outer[1] + 1 ? WM : WL;
+// the moat's water level at (x, z) inside its banks, else null (world/waterLevel.js waterLevelAt adds the lake's and river's)
+export function moatLevelAt(x, z) {
+  const px = x - LX, pz = z - LZ; if (px * px + pz * pz > REACH * REACH) return null;
+  const s = lhotaS(x, z); return s > -1 && s < LM.outer[1] + 1 ? WM : null;
 }
 // the moat bridges (walkable decks): from the tower's outer face to the counterscarp, as wide as the gate passage
 export const LBRIDGES = LGATES.map(G => { const B = LR.bridge, a = G.at(B.from), b = G.at(B.to);

@@ -5,7 +5,7 @@ import { M4, merge, paint } from '../utils/geometry.js';
 import { C, TER } from './constants.js';
 import { matVC } from './materials.js';
 import { BRIDGE, RH } from './layout.js';
-import { heightAt } from './heightmap.js';
+import { heightAt } from './worldData.js';
 import { deckY } from '../nav/ground.js';
 
 export function buildBridge(scene) {

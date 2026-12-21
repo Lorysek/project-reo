@@ -12,7 +12,7 @@ import { rr } from '../utils/random.js';
 import { M4, jitter, merge, paint } from '../utils/geometry.js';
 import { C, VX, VZ } from './constants.js';
 import { matVC } from './materials.js';
-import { heightAt } from './heightmap.js';
+import { heightAt } from './worldData.js';
 import { markBlocked, markOccupied } from '../nav/grid.js';
 import { gameState } from '../state/gameState.js';
 import { ISO_DIR } from '../camera/camera.js';

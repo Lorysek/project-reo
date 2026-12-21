@@ -1,7 +1,8 @@
 // Terrain fragment shader: per-pixel shore zones from the distance texture and two noise textures baked at startup.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { C, HALF, WL } from '../world/constants.js';
+import { C, HALF } from '../world/constants.js';
+import { WATER_BASE } from '../world/waterLevel.js';
 import { FORD } from '../world/layout.js';
 import { SHO, SNN, shoreTex } from '../world/shoreline.js';
 import { bakeTexture } from './bake.js';
@@ -64,7 +65,7 @@ ${SH_NOISE}
       float wb = 1. - smoothstep(-.75, -.25, d);
       if (wb > 0.) {                                                                         // under water only
         float fk = 1. - smoothstep(4., 10., distance(vShoreW.xz, uFord));
-        vec3 bed = mix(uBedL, uBedD, clamp((${f(WL)} - vShoreW.y) / 1.4, 0., 1.) * (1. - fk * .8));   // gravel bed, light & pebbly at the ford
+        vec3 bed = mix(uBedL, uBedD, clamp((${f(WATER_BASE)} - vShoreW.y) / 1.4, 0., 1.) * (1. - fk * .8));   // gravel bed, light & pebbly at the ford
         bed = mix(bed, uGravel, fk * .45);
         float peb = smoothstep(.62, .78, shN(vShoreW.xz * 4.5)) * smoothstep(.35, .65, N2.a);
         bed = mix(bed, mix(uShelf, uPebble, peb * .55) * lum, reed);                               // muddy, pebbly bottom of the reed shallows

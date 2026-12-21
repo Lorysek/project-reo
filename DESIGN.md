@@ -33,7 +33,7 @@ Running it: double-click `spustit.bat` (the game) or `tabulky.bat` (the data tab
 
 ### 2.1 Code structure (ES modules in `src/`)
 
-Every module exports plain functions/constants/classes and imports exactly what it uses; there are no globals besides the debug handles on `window`. World data (heightmap arrays, shore distance field, walk grid, layout objects) belongs to the module that computes it and is imported explicitly by its readers. Data that changes during play lives in the one `gameState` object (§19.1). Runtime handles are passed explicitly: builders that add meshes take `scene` as their first argument (`buildTerrain(scene)`, `buildVillage(scene)`, `ChunkedInstances.build(scene)` …), and input and debug mode get a small context object `ctx = { renderer, scene, camera, entities }` (`entities` is the EntityManager).
+Every module exports plain functions/constants/classes and imports exactly what it uses; there are no globals besides the debug handles on `window`. World data (heightmap arrays, shore distance field, walk grid, layout objects) belongs to the module that computes it; the generation passes import each other directly, everything else reads the world through the facade `world/worldData.js` (§2.2). Data that changes during play lives in the one `gameState` object (§19.1). Runtime handles are passed explicitly: builders that add meshes take `scene` as their first argument (`buildTerrain(scene)`, `buildVillage(scene)`, `ChunkedInstances.build(scene)` …), and input and debug mode get a small context object `ctx = { renderer, scene, camera, entities }` (`entities` is the EntityManager).
 
 | Folder / file | Contents |
 |---|---|
@@ -43,7 +43,9 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `utils/random.js` | `mulberry32`, the single world stream `rand`, `rr`, `pickR`. |
 | `utils/noise.js`, `utils/math.js` | `hash2`, `vnoise`, `fbm`; `clamp`, `lerp`, `smooth`, `angDiff`. |
 | `utils/geometry.js` | `M4`, `paint()` (one colour per face baked into vertex colours), `merge`, `jitter()`. |
-| `world/constants.js` | Palette `C` (THREE.Color per `CONFIG.colors` entry) and world aliases (`W`, `TER`, `HALF`, `LAY`, `VIL`, `WL`, `NX`, `VX/VZ`, `polar`). |
+| `world/constants.js` | Palette `C` (THREE.Color per `CONFIG.colors` entry) and world aliases (`W`, `TER`, `HALF`, `LAY`, `VIL`, `NX`, `VX/VZ`, `polar`). There is no water-level constant: the level is asked per point (`world/waterLevel.js`). |
+| `world/worldData.js` | **The world-data facade** (§2.2): `heightAt`, `coarseHeightAt`, `smoothHeightAt`, `slopeAt`, `groundY`, `onBridge`, `inFordZone`, `waterLevelAt`, `waterBodyLevelAt`, `waterDepthAt`, `WATER_BASE`, `shoreDistAt`, `forestAt`, `pathMaskAt`, `riverDistAt`, `vcolAt`, `rockFaceAt`, `isBlocked`, the world's extent. |
+| `world/waterLevel.js` | The water surface per point (§9): `waterLevelAt(x, z)` (site water such as Lhota's moat, else the lakes' and rivers'), `waterBodyLevelAt(x, z)` (lakes and rivers only: what the water planes draw), `WATER_BASE` (the lake's level, for the shader constants). |
 | `world/materials.js`, `world/chunks.js` | Shared vertex-colour material `matVC`; **chunks** (`ChunkedInstances` (optional own material), `ChunkedMerge`: static geometries merged into one mesh per chunk, `chunkOf`). |
 | `world/layout.js` | River polyline, lake and reed-bed frame (`reedInfo`), ridge, crossings (`BRIDGE`, `FORD`), rock town, houses, court, fortification ring (`ringInfo`, `GATES`). |
 | `world/heightmap.js` | Heightmap, faceted `heightAt`, refined shore cells, path/river/forest masks. |
@@ -54,7 +56,7 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `world/water.js` | Water planes and the wave-time uniform. |
 | `world/rocks.js`, `world/sandstone.js` | Grey boulders, outcrops, fallen blocks (`buildRocks`); the sandstone rock town (oval-lobed towers; `TOWN_LOBES`: every tower's base ovals, for the map). |
 | `world/village.js`, `world/court.js`, `world/bridge.js` | Houses, smoke, palisade and gate towers, props, dummy meshes (`buildVillage`, `dummySpawns`); princely court and banners; the bridge. |
-| `world/lhotaLayout.js`, `world/lhotaTown.js`, `world/lhota.js` | The town of **Lhota** (§34): its hill, ring, earthworks, moat level (`waterLevelAt`), gates and bridge decks (`lhotaDeckAt`), no meshes; its town plan (houses, workshops, market, court, pads and street obstacles), no meshes; `buildLhota(scene)`: every mesh of the town. |
+| `world/lhotaLayout.js`, `world/lhotaTown.js`, `world/lhota.js` | The town of **Lhota** (§34): its hill, ring, earthworks, moat level (`moatLevelAt`), gates and bridge decks (`lhotaDeckAt`), no meshes; its town plan (houses, workshops, market, court, pads and street obstacles), no meshes; `buildLhota(scene)`: every mesh of the town. |
 | `world/firePits.js` | One fire pit per settlement (§32): `buildFirePits(scene)` (stones, logs, spit posts, flames, light, the spit with its meat, sparks and smoke), `firePits` (their places), `updateFirePits(dt, t)` (flames, light and the cooking look), `firePitOcclusion(scene, pit)` (the debug check that the camera sees it). |
 | `world/ford.js`, `world/reeds.js` | Ford (stones, foam rings, wading splashes); lake reed bed. |
 | `world/vegetation.js` | Forest mask (`computeForest`) and all instanced vegetation. |
@@ -81,10 +83,33 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `debug/eventLog.js` | The render event log (§19.6): `logEvent`, `instrumentRenderer` (canvas resizes, render targets, compiles), `createGpuWatch` (new shader programs, shadow maps), `watchOverlays`, the frame phases. |
 | `debug/clearance.js` | `runClearanceCheck`: the shield clearance check (K in debug mode, §19.5). |
 | `debug/hitches.js` | The hitch recorder (§19.7): `createHitchWatch` logs every frame over `CONFIG.debug.hitchMs` to the render event log with where its time went. |
+| `debug/regress.js`, `debug/regressSeed.js` | The regression check (§19.8): `?regress=<label>[&against=<label>]` fingerprints the world, the scene and the shaders and photographs 12 fixed views before the first frame of play; `regressSeed.js` (imported first by `main.js`) seeds `Math.random` and switches to an empty save slot in that mode. |
 | `debug/profiler.js` | Frame profiler for debug mode: `pBegin` / `pEnd` / `pWrap` (CPU time per system), `tagSystem` (marks what a builder adds), `createProfiler` (draw-time and GPU-time hooks, per-second averages). |
 | `camera/camera.js` | Isometric camera rig (`createCameraRig`, `updateCamera`): follow, zoom, resize, fog. |
 | `camera/resolution.js` | Dynamic resolution (`createDynamicResolution`): frame-time and GPU-time based, ~85% only while over budget; a new pixel ratio is applied right before the render (§19.6). |
 | `input/input.js`, `input/keys.js` | Mouse handling and picking (`setupInput(ctx, pickTargets, opts)` returns the per-frame update; debug teleport); keyboard shortcuts (`setupHotkeys`). |
+
+### 2.2 The world-data facade (`world/worldData.js`, ARCHITECTURE-WORLD.md §4.1, migration step 1)
+Everything outside world generation reads the world through one module, so the large streamed world (ARCHITECTURE-WORLD.md) can later
+swap what is behind it (the resident chunks, a coarse grid further out) without touching its callers.
+- **Below the facade** (they compute and own the world's arrays and import each other directly): `world/heightmap.js`, `shoreline.js`,
+  `terrain.js`, `rockFaces.js`, `paths.js`, `vegetation.js` (the forest mask), `water.js`, `waterLevel.js`, `layout.js`,
+  `lhotaLayout.js`, `nav/grid.js`, `nav/ground.js`; and the world-size benchmark's case module, which reshapes the heightmap itself.
+- **Through the facade**: entities and spawn points, the hero (movement, animation, effects), the riding animals and wildlife animators,
+  input, the map image, debug mode, and the builders that only ask about the ground (village, court, bridge, ford, reeds, rocks, rock
+  town, Lhota's meshes, fire pits, hitching post, sky). They never touch `TH`, `FH`, `VCOL`, `WV` or the walk grid's arrays.
+- **What it answers** (all by world position): the faceted height (`heightAt`; `coarseHeightAt` without the refined shore cells;
+  `smoothHeightAt` bilinear over the vertices, for the map's hillshade), `slopeAt`, the feet's height `groundY` (bridge decks
+  included) and the bridge and ford zones, the water (`waterLevelAt`, `waterBodyLevelAt`, `waterDepthAt`, `shoreDistAt`), the masks
+  (`forestAt`, `pathMaskAt`, `riverDistAt`, `rockFaceAt`), the terrain colour (`vcolAt`) and the static walk grid (`isBlocked`).
+  The walk grid's *runtime* API (`cellOf`, `isFree`, `nearestFree`, `markBlocked`, `findPath`) stays in `nav/`.
+- **The water level is asked per point** everywhere (the former constant `WL` is gone): every comparison with "the water" uses
+  `waterLevelAt` at the place it is about (a ford stone, a reed tuft, a terrain vertex, the hero's feet …), so lakes and rivers at
+  different levels need no further code changes. Only the shore shader's bed shading (a constant in GLSL) uses `WATER_BASE`; it gets the
+  local level with the chunk WATER field (step 6).
+- **Proved unchanged** (2026-12-21) with the regression check (§19.8) against the code before the facade: identical world arrays, walk
+  grid, mount room, ford stones, map image, entities, number of `rand` and `Math.random` draws, all 1 490 scene objects and every shader;
+  the 12 views within the ±1 GPU noise that two runs of the same code also show.
 
 **Boot order (must not change — every step draws from the one seeded `rand` stream):** lighting, camera → `buildHeightmap` → `planPaths`, `computeForest` → `computeShore` → `computeTerrainColors`, `computeRockFaces`, `buildTerrain`, `buildRockFaces`, `buildWater`, then the shore and rock textures are baked on the GPU (`bakeShoreTextures`, `bakeRockTexture`, no `rand`) → `buildRocks`, `buildVillage` → `buildBridge`, `buildFord`, `buildReeds` → `buildVegetation`, `finalizeGrid`, `buildHitching`, `sortDrawOrder` (no `rand`; the hitching post's hay uses a hash) → `buildSkyLife`, `new Player(scene)` (builds the hero model). After that, nothing draws from the world stream during generation: the player and dummy entities, the NPCs, the riding animals (`createMounts`, tied at the hitching post) and the spawn points are created (`createSpawners` finds the camp without `rand`; its bandits are spawned by `spawners.sync()`), the item icons are rendered, the portrait textures and model, the map image is painted (`buildMapImage`, hash noise only), the character window and the creation dialog are built (no `rand`; the portrait's hair clumps use a local seeded generator), the save system starts and a stored save is loaded (§19) — or, with no save, the character creation opens (§11.7). Module top-level code never draws random numbers, so import order does not affect the world. Runtime effects (straw bursts) still draw from `rand` after generation, which cannot change the world; hit, block, location and damage rolls, loot rolls, shield splinters and enemy AI use `Math.random`; enemy respawns use no randomness at all.
 
@@ -300,6 +325,7 @@ An úvazník inside the palisade, a few units from gate A (polar `a` 2°, `r` 19
 
 ## 9. Water: river, ford and lake
 
+- **Water levels** (`world/waterLevel.js`, §2.2): `waterLevelAt(x, z)` gives the surface at a point: Lhota's moat (`moatLevelAt`, 1.1 below the hilltop) inside its banks, else the lakes' and rivers' level (`waterBodyLevelAt`, today `CONFIG.world.waterLevel` 2.0 everywhere). The water planes below and the skirt's glass band draw the lakes and rivers; the moat draws its own water (§34).
 - **Water surfaces:** one translucent plane per chunk that actually contains water (`#7FE3D0`, opacity 0.72, flat-shaded, 32 × 32 segments, about 1 unit). Vertex waves (amplitude ±0.06 per term) are computed from **world** coordinates, so the waves are seamless across chunks.
   - **Calm at the shore:** the vertex shader samples the shoreline distance texture, and the wave amplitude fades to zero within 2.5 units of the edge (and to 10% among the reeds). The water line on the terrain is therefore the smooth zero line of the distance field.
 - **River:** a Catmull-Rom line from the east map edge to the lake. Half-width 3.2, bed at 0.6. **Not walkable** except at the bridge and the ford.
@@ -664,6 +690,30 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
 ### 19.7 Hitches (frames over 50 ms)
 - **Hitch recorder** (`debug/hitches.js`, always on from the start, reads only timestamps): a frame whose interval (rAF timestamp to rAF timestamp) exceeds `CONFIG.debug.hitchMs` (50) is written to the render event log as a warning, e.g. `hitch: 96 ms frame (loop 95.5, render 3.5, outside 0) – in the frame: update / UI`. **loop** is the CPU time of the frame callback before the gap, **render** its `renderer.render` part, **outside** the rest of the interval (GPU / compositor waiting, garbage collection, an event handler, another tab). The verdict: *in the frame: render* / *in the frame: update / UI* (the loop took more than 60 % of the interval) or *outside the frame*. In Chrome a long animation frame entry (LoAF) adds the three longest scripts that ran in it. Skipped: hidden tabs and gaps over `hitchMaxMs` (2 s: a pause, not a hitch). The F3 panel shows the count in the last minute; `game.hitches.list()` gives the last `hitchKeep` (100).
 - **Findings (step 0 of ARCHITECTURE-WORLD.md, 2026-12-21, 1× world):** CPU work per frame was measured with a harness that drives the game loop without vsync: 113 s of walking a route through Radim, the ford and the fields and of 12 provoked enemies chasing gave **no frame over 30 ms** (median 4.8 ms, p99 13 ms, max 20 ms); teleports to the four corners max 15 ms; death and respawn max 12 ms. One 46 ms render frame was seen once right after a load and did not repeat. So the 16–18 frames over 50 ms per minute that the world-size benchmark (§35) measured in a visible window happen **outside the game's frame code** (the GPU on the integrated graphics, the compositor, garbage collection, or the benchmark's own scripted pack placement), and need a run in a visible window with the recorder to be explained. No code change was justified yet.
+
+### 19.8 Regression check (`debug/regress.js`, `?regress`)
+- **What for:** proving that a refactor leaves the world as it was (ARCHITECTURE-WORLD.md §10: every migration step ends "same world,
+  same look" on the 256 test world).
+- **Run:** open the game through the dev server with `?regress=<label>`, e.g. `http://localhost:3000/?regress=before`, then after the
+  change `?regress=after&against=before`. Before the first frame of play (time 0, nothing animated yet) it records:
+  - **data**: a hash of every world array (`TH`, `FH`, `shoreCell`, `TPM`, `TRD`, `TRS`, `TFM`, `SDF`, `SREED`, `VCOL`, `RW`, `WV`,
+    `TCUT`, `rockCell`), the walk grid (`blocked`, `occupied`, `mountFree` for clearances 1, 1.5 and 2), the ford stones, the map
+    image's pixels, every entity's id and position, and the next number of the world's `rand` stream (the same count of draws);
+  - **scene**: per drawable object, a hash of its geometry attributes and index, instance matrices and colours, world matrix,
+    material and flags;
+  - **programs**: a hash of the source of every compiled shader;
+  - **views**: 12 screenshots at 1280 × 720 (Radim, the ford, the bridge, Lhota, its moat, the reeds, the rock town, the lake, and the
+    four quarters at the minimum zoom).
+- **Deterministic runs:** `debug/regressSeed.js`, imported first by `main.js`, seeds `Math.random` (AI, animation phases, three.js ids)
+  and switches the game to its own save slot (`<storageKey>.regress`, emptied first), so every run starts as a new game and the
+  player's save is never touched. Two runs of the same code then agree in every hash; the screenshots differ only by ±1 of a colour
+  channel on a few hundred water pixels (GPU noise).
+- **Result:** `tools/results/regress_<label>.json` and `regress_<label>_<view>.png`; with `against`,
+  `regress_<label>_vs_<against>.json` lists every differing hash and, per view, the differing pixels and the largest channel
+  difference. `identical` = bit for bit; `ok` = every hash equal and every view within ±1. The report is also printed to the console
+  (`[regress] …`) and kept in `window.regressResult`; the game then starts as usual.
+- **Comparing with older code:** run the old commit from a git worktree with the check copied in (the same 3 lines in `main.js`) on
+  another port, and copy its `regress_<label>*` files into `tools/results/`.
 
 ---
 
@@ -1093,7 +1143,7 @@ Every column named `note` is ignored (designer comments); unknown columns give a
 - **Static files** from the project folder like `npx serve`: MIME types for .html / .js / .json / .csv / .css …, `index.html` for folders, `/tables` → `tables.html`, `Cache-Control: no-cache`, `Last-Modified` and **`X-File-Mtime`** (modification time in ms). Paths cannot leave the project folder.
 - `GET /api/ping` → `{ ok: true, server: 'devserver' }`.
 - `PUT /api/data/<file>` (body `{ text, mtime?, force? }`): only a bare file name with `.csv` / `.json` that **already exists directly in `/data`** (whitelist; no paths, no `..`); JSON must parse. When `mtime` differs from the file on disk and `force` is not set: 409 `{ ok: false, error: 'changed', mtime }`. Otherwise the current file is copied to **`data/backup/<file>.<local time>`** (e.g. `foods.csv.2026-12-12_22-27-28-299`; the last **10** per file are kept), the new text is written to a temp file in `/data` and **renamed over the original** (atomic replace); CSV always gets the UTF-8 BOM. Answer `{ ok: true, file, mtime, size, backup }`, or `{ ok: false, error: <the real error message>, code }` (e.g. `EPERM` while Excel holds the file); a failed write leaves no temp file. `data/backup/` is ignored by git.
-- `GET /api/results[?prefix=balance_]` → `{ ok: true, files }` (the benchmark's saved runs, `tools/results/worldbench_*.json`, or with `prefix=balance_` the balance test's `balance_*.json` (§36), newest first); `PUT /api/results/<file>` (body `{ text }`) writes `tools/results/<file>`: only names `worldbench_*.json` / `worldbench_*.csv` (JSON must parse); the folder is created when missing (§35).
+- `GET /api/results[?prefix=balance_]` → `{ ok: true, files }` (the benchmark's saved runs, `tools/results/worldbench_*.json`, or with `prefix=balance_` the balance test's `balance_*.json` (§36), newest first); `PUT /api/results/<file>` (body `{ text }`) writes `tools/results/<file>`: only names `worldbench_*.json` / `worldbench_*.csv` and the regression check's `regress_*.json` / `regress_*.png` (§19.8; a PNG as `{ base64 }`) (JSON must parse); the folder is created when missing (§35).
 - **`spustit.bat`** (opens the game) and **`tabulky.bat`** (opens `tables.html`): if something already listens on port 3000 they only open the browser; otherwise they check that Node.js is installed, start `node tools\devserver.js 3000` in their window and open the browser as soon as the port listens. Closing that window stops the server.
 
 ## 29. Combat simulation (`tools/simulate.js`)

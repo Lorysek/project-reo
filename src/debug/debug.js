@@ -8,19 +8,18 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { dataProblems } from '../data/gameData.js';
 import { eventLog, formatEvent } from './eventLog.js';
-import { WL } from '../world/constants.js';
-import { GN, GC, blocked, cellCenter, cellOf } from '../nav/grid.js';
-import { groundY } from '../nav/ground.js';
+import { GN, GC, cellCenter, cellOf } from '../nav/grid.js';
+import { groundY, isBlocked, waterLevelAt } from '../world/worldData.js';
 
 // One mesh, one quad per walk-grid cell draped on the ground (never below the water surface): red = blocked, green = free.
 function buildGridOverlay() {
   const D = CONFIG.debug, lift = D.overlayLift, hc = GC / 2;
   const pos = new Float32Array(GN * GN * 18), col = new Float32Array(GN * GN * 18);
   const cB = new THREE.Color(D.blockedColor), cF = new THREE.Color(D.freeColor);
-  const yAt = (x, z) => Math.max(groundY(x, z), WL) + lift;
+  const yAt = (x, z) => Math.max(groundY(x, z), waterLevelAt(x, z)) + lift;
   let o = 0;
   for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
-    const x = cellCenter(i), z = cellCenter(j), c = blocked[j * GN + i] ? cB : cF, s = hc * .92;   // small gaps show the cell borders
+    const x = cellCenter(i), z = cellCenter(j), c = isBlocked(x, z) ? cB : cF, s = hc * .92;   // small gaps show the cell borders
     const v = [[x - s, z - s], [x - s, z + s], [x + s, z + s], [x - s, z - s], [x + s, z + s], [x + s, z - s]];
     for (const [vx, vz] of v) { pos[o] = vx; pos[o + 1] = yAt(vx, vz); pos[o + 2] = vz; col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b; o += 3; }
   }

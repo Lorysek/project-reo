@@ -5,14 +5,11 @@
 // heightmap; everything leans a little toward the parchment colour. Plus the parchment texture used for the frame and for
 // the unexplored areas. Deterministic: hash noise only, no `rand`.
 import { CONFIG } from '../config.js';
-import { HALF, W, WL } from '../world/constants.js';
-import { TH, TC, forestAt, sampleV } from '../world/heightmap.js';
-import { vcolAt } from '../world/terrain.js';
-import { WV } from '../world/rockFaces.js';
+import { HALF, W } from '../world/constants.js';
+import { TERRAIN_CELL as TC, forestAt, inFordZone, onBridge, rockFaceAt, smoothHeightAt, vcolAt, waterLevelAt } from '../world/worldData.js';
 import { TOWN_LOBES, lobeGapAt } from '../world/sandstone.js';
 import { COURT_RECTS, GARDEN, GATES, HOUSES, RING, TOWN, inRockTown, ringInfo } from '../world/layout.js';
-import { inFordZone, onBridge } from '../nav/ground.js';
-import { LGATES, LR, lhotaDeckAt, lhotaInfo, waterLevelAt } from '../world/lhotaLayout.js';
+import { LGATES, LR, lhotaDeckAt, lhotaInfo } from '../world/lhotaLayout.js';
 import { LCOURT_GATE_IN, LCOURT_RECTS, LGARDENS, LHOUSES, LSTALLS, LWORKSHOPS, courtFenceAt } from '../world/lhotaTown.js';
 import { hash2, vnoise } from '../utils/noise.js';
 import { clamp, lerp, smooth } from '../utils/math.js';
@@ -43,7 +40,7 @@ export function buildMapImage() {
   const g = cv.getContext('2d'), img = g.createImageData(N, N), d = img.data, c = [0, 0, 0], tmp = [0, 0, 0];
   // light from the upper left of the screen (world −x) and above, for the hillshading
   const L = [-.62, .75, -.22], Ln = Math.hypot(...L); L[0] /= Ln; L[1] /= Ln; L[2] /= Ln;
-  const hAt = (x, z) => sampleV(TH, x, z);
+  const hAt = smoothHeightAt;
   for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
     const x = (px + .5) / ppu - HALF, z = (py + .5) / ppu - HALF, h = hAt(x, z);
     vcolAt(x, z, tmp); c[0] = toSRGB(tmp[0]); c[1] = toSRGB(tmp[1]); c[2] = toSRGB(tmp[2]);
@@ -55,7 +52,7 @@ export function buildMapImage() {
       let gap = 9; for (const Lb of TOWN_LOBES) { const dd = Math.abs(Lb.x - x) + Math.abs(Lb.z - z); if (dd < 14) gap = Math.min(gap, lobeGapAt(Lb, x, z, Lb.baseEnv)); }
       if (gap < .35) mix(c, gap > -.35 ? K.sandstoneEdge : K.sandstone, 1);
     } else if (fm > .2) mix(c, K.forest, smooth(.3, .65, fm) * (.7 + .3 * vnoise(x * .7 + 3, z * .7)));
-    const rw = sampleV(WV, x, z); if (rw > .05) mix(c, K.rock, smooth(.1, .6, rw) * .8);   // grey rock faces
+    const rw = rockFaceAt(x, z); if (rw > .05) mix(c, K.rock, smooth(.1, .6, rw) * .8);   // grey rock faces
     // water (by depth), the ford (light, pebbly), the bridge (planks)
     const wl = waterLevelAt(x, z);   // the river's and lake's level, or Lhota's moat's
     if (h < wl - .02) {

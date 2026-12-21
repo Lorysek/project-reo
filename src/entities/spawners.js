@@ -12,12 +12,11 @@
 // State in gameState.spawners[id] = { slots: [{ enemy: entity id | null, respawnAt: game time | null }] } (plain JSON, saved).
 import * as THREE from 'three';
 import { CONFIG, enemyDef } from '../config.js';
-import { VX, VZ, WL } from '../world/constants.js';
-import { forestAt, heightAt, pathMaskAt, riverDistAt, slopeAt } from '../world/heightmap.js';
+import { VX, VZ } from '../world/constants.js';
+import { forestAt, groundY, heightAt, pathMaskAt, riverDistAt, slopeAt, waterLevelAt } from '../world/worldData.js';
 import { inRockTown, uplandAt } from '../world/layout.js';
 import { getSettlements } from '../world/settlements.js';
 import { cellCenter, cellOf, isFree, nearestFree } from '../nav/grid.js';
-import { groundY } from '../nav/ground.js';
 import { gameState } from '../state/gameState.js';
 import { Enemy } from './Enemy.js';
 
@@ -40,7 +39,7 @@ function habitatNear(cx, cz, search, habitat, keepOut) {   // keepOut: [{ x, z, 
   const score = HABITAT[habitat] || HABITAT.edge;
   let best = null, bs = Infinity, any = null, as = Infinity;
   for (let z = cz - search; z <= cz + search; z += 1) for (let x = cx - search; x <= cx + search; x += 1) {
-    if (!isFree(cellOf(x), cellOf(z)) || heightAt(x, z) < WL + .3) continue;
+    if (!isFree(cellOf(x), cellOf(z)) || heightAt(x, z) < waterLevelAt(x, z) + .3) continue;
     const s = score(x, z) + Math.hypot(x - cx, z - cz) * .01;
     if (s < as) { as = s; any = { x, z }; }
     if (keepOut.some(k => Math.hypot(x - k.x, z - k.z) < k.r)) continue;

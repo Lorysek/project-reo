@@ -13,7 +13,7 @@
 import { CONFIG } from '../config.js';
 import { Fighter } from './Fighter.js';
 import { updateHeroMovement } from '../hero/movement.js';
-import { groundY } from '../nav/ground.js';
+import { groundY } from '../world/worldData.js';
 import { combatEvents } from '../utils/events.js';
 import { makeEquipment } from '../items/items.js';
 import { defaultHero } from '../state/gameState.js';

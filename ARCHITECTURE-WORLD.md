@@ -1,7 +1,7 @@
 # Large streamed world: architecture plan
 
 Status: **revision 4** (your answers Q1–Q12, N1–N8, the world facts X1–X7 and K1–K8 are worked in, §11.1 and §11.3).
-Step 0 is done (DESIGN.md §19.7); step 1 waits for your go. Nothing implemented.
+Step 0 is done (DESIGN.md §19.7). Step 1 is done (DESIGN.md §2.2, the regression check §19.8) and waits for your review.
 Branch `world-streaming`. Target: the novel's map (`reference/mapa.jpg`, local only) as one continuous world of **2048 × 1472 units**
 (32 × 23 screens of 64 units).
 
@@ -277,9 +277,10 @@ edge, and smaller lakes (Temné jezero) sit higher. So:
 - **The water surface is a field.** It is flat over each lake (the lake's `level`) and descends along each river. The river's centre
   line gets a monotonic level, `min(upstream level, bed + depth)`, smoothed. Short steeper stretches become "rapids" (more foam,
   stones) instead of a slope on the plane.
-- **Everything that today compares with `WL`** (about 50 places in 20 files, among them `heightmap.js`, `grid.js`, `ground.js`,
-  `shoreline.js`, `shore.js`, `water.js`, `movement.js`, `mapImage.js`) goes through **`waterLevelAt(x, z)`**, which already exists for
-  the moat.
+- **Everything that compared with `WL`** (56 places in 20 files) now goes through **`waterLevelAt(x, z)`** (step 1, `world/waterLevel.js`).
+  The water planes and the skirt use `waterBodyLevelAt` (lakes and rivers, without site water such as a moat, which its site draws).
+  Left for step 6: the shore shader's bed shading still compares with the constant `WATER_BASE`; it needs the local level from the WATER
+  field (a vertex attribute or the clipmap).
 - **Rendering.** A water chunk mesh takes its vertex height from the WATER field (33 × 33). The waves stay a vertex offset in world
   coordinates (seamless). The shore field is computed against the local surface, so the shore shader does not change.
 - **The ford** stays a river feature: a wider, raised bed at a point on a river (§9).
@@ -842,7 +843,7 @@ In it (positions from `mapa.jpg`, in world units):
 | # | Step | Leaves | Size |
 |---|---|---|---|
 | 0 | **Baseline, hitch hunt, Pages**: find today's 16–18 frames over 50 ms per minute (§19.6 event log, worldbench) and fix the cheap ones; `.github/workflows/pages.yml` deploying today's game (no bake yet), `tools/pages.js`. (Worldbench mode C moves to step 5, where a baked world exists.) **Result:** the hitch recorder (DESIGN.md §19.7); the game's own frame work has no hitches (max 20 ms), the benchmark's long frames are outside it and need a visible-window run | Same game, hitch recorder, live on Pages | S (~150) |
-| 1 | **World facade** `world/worldData.js`: every reader of world arrays (`heightAt`, `groundY`, `waterLevelAt`, `isBlocked`, forest, `vcolAt`, shore) goes through it; `WL` replaced by `waterLevelAt` (~50 places) | Same world, same look | M (~700 changed) |
+| 1 | **World facade** `world/worldData.js`: every reader of world arrays (`heightAt`, `groundY`, `waterLevelAt`, `isBlocked`, forest, `vcolAt`, shore) goes through it; `WL` replaced by `waterLevelAt` (~50 places). **Result:** `world/worldData.js`, `world/waterLevel.js`, 56 places; the regression check (DESIGN.md §19.8) proves the same world, scene, shaders and views | Same world, same look | M (~700 changed) |
 | 2 | **Layer format + editor MVP**: `layers/` format, `tools/mapeditor.html` with `mapa.jpg` as the background, raster brushes, vector tools, trace helpers, save via the dev server. No game change, so **you can trace the novel's map here** (rivers, the lake and islands, ridges, all ~90 settlements with names) while the engine work continues | Game unchanged; editor usable | L (~2 200) |
 | 3 | **Pure worldgen + derived seeds**: `src/worldgen/` without `three` (elevation from layers and ridges, rivers / lakes with the water-surface field, shores against the local surface, colours, placement, nav, generated roads + crossing points); `tools/bake/fromLayout.js` writes `layers-test/`; the game generates the **256 test world from those layers in the browser** | The test world, rebuilt from layers (the same in kind, not tree for tree) | L (~2 500, mostly moved code) |
 | 4 | **Generic prefabs**: `village` (from Radim) and `town` (from Lhota) with the params of §9.2, terrain adaptation (terraces, river, lake), crossings (`bridge`, `ford`), `rocktown`; content in `data/` made site-relative. In the test world, Radim becomes "a large village with a court" and Lhota "a large town with a dug moat"; a debug page `tools/sites.html` shows a prefab with any seed and params | The test world with prefab settlements | L+ (~2 500) |

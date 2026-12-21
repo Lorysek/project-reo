@@ -1,11 +1,12 @@
 // Footpaths planned with a slope-aware A* and cut into the terrain.
 import { clamp, lerp, smooth } from '../utils/math.js';
-import { HALF, LAY, NX, VX, VZ, W, WL } from './constants.js';
+import { HALF, LAY, NX, VX, VZ, W } from './constants.js';
 import { BRIDGE, COURT_RECTS, FORD, GARDEN, GATES, HOUSES, ringInfo, toLocal } from './layout.js';
 import { TH, TPM, TV, heightAt, rasterLine, vx } from './heightmap.js';
 import { gridAStar } from '../nav/astar.js';
 import { TCUT } from './rockFaces.js';
-import { LGATES, LR, lhotaInfo, waterLevelAt } from './lhotaLayout.js';
+import { LGATES, LR, lhotaInfo } from './lhotaLayout.js';
+import { waterLevelAt } from './waterLevel.js';
 import { LCOURT_GATE, LMARKET, LRECTS, courtFenceIn } from './lhotaTown.js';
 
 /* =====================================================================

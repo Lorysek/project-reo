@@ -1,9 +1,11 @@
 // Entry point: renderer & scene, world generation in a fixed order, entities, save system, UI, game loop.
+import './debug/regressSeed.js';   // first: seeds Math.random for the regression check (?regress only)
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { VIL, VX, VZ } from './world/constants.js';
 import { FORD, GATES, TOWN, ringInfo } from './world/layout.js';
-import { buildHeightmap, heightAt } from './world/heightmap.js';
+import { buildHeightmap } from './world/heightmap.js';
+import { groundY, heightAt } from './world/worldData.js';
 import { PATHS, planPaths } from './world/paths.js';
 import { computeShore } from './world/shoreline.js';
 import { buildTerrain, computeTerrainColors, terrainChunks } from './world/terrain.js';
@@ -12,7 +14,6 @@ import { buildWater, waveTime } from './world/water.js';
 import { bakeRockTexture } from './shaders/rock.js';
 import { bakeShoreTextures } from './shaders/shore.js';
 import { cellCenter, cellOf, finalizeGrid, isFree, nearestFree } from './nav/grid.js';
-import { groundY } from './nav/ground.js';
 import { findPath } from './nav/pathfinding.js';
 import { buildRocks } from './world/rocks.js';
 import { buildVillage, dummySpawns, updateSmoke, vanes } from './world/village.js';
@@ -117,7 +118,7 @@ createNpcs(scene, entities);                                               // fr
 const mounts = createMounts(scene, entities);                              // riding animals (data/mounts.csv), tied at the hitching post
 const spawners = createSpawners(ctx); spawners.sync();                      // spawn points (CONFIG.spawners): the bandit camp at the forest edge
 
-await step('Drawing the map…'); const mapRenderer = createMapRenderer(buildMapImage());   // the map image, painted once from the world data
+await step('Drawing the map…'); const mapImage = buildMapImage(), mapRenderer = createMapRenderer(mapImage);   // the map image, painted once from the world data
 
 // UI, save system, debug mode. Loading a save replaces gameState; entities re-bind to it and the camera snaps to the hero.
 const focus = new THREE.Vector3();
@@ -226,6 +227,9 @@ loadExploration(); resetSkillMessages(); if (!saves.loadOnStart()) creation.open
 // Compile every material's shader now, behind the loading screen, and render one frame (the shadow-map programs and the
 // shadow map itself), so no program compiles in the first frames of play (log: "programs").
 await step('Preparing the shaders…'); await renderer.compileAsync(scene, camera); renderer.render(scene, camera);
+// ?regress=<label>[&against=<label>]: fingerprint and photograph the world before the first frame of play (debug/regress.js, DESIGN.md §19.8)
+{ const q = new URLSearchParams(location.search); if (q.has('regress')) { await step('Regression check…'); const { runRegression } = await import('./debug/regress.js');
+  await runRegression(ctx, { label: q.get('regress') || 'run', against: q.get('against'), sun, groundY, mapImage }).catch(e => console.error('[regress]', e)); } }
 watchOverlays({ hidden: ['creation', 'menu', 'deathfade', 'fullmap', 'trade', 'dialog', 'journal', 'windows'], opacity: ['placename', 'deathfade'], removed: ['loading'] });
 loading.remove();
 const gpuWatch = createGpuWatch(renderer, scene);

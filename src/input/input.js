@@ -6,7 +6,7 @@
 // (opts.onFire, walking there first if needed). In debug mode, Shift + right button teleports the hero.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { groundY } from '../nav/ground.js';
+import { groundY } from '../world/worldData.js';
 import { findPath } from '../nav/pathfinding.js';
 import { cellCenter, cellOf, nearestFree } from '../nav/grid.js';
 import { entityOfObject } from '../entities/Entity.js';

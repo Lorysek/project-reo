@@ -1,9 +1,9 @@
 // Shoreline distance field (CPU) and the bank-edge noise mirror used by vegetation.
 import * as THREE from 'three';
 import { clamp, lerp, smooth } from '../utils/math.js';
-import { HALF, TER, W, WL } from './constants.js';
+import { HALF, TER, W } from './constants.js';
 import { reedInfo } from './layout.js';
-import { waterLevelAt } from './lhotaLayout.js';
+import { waterLevelAt } from './waterLevel.js';
 import { FC, FH, FV, SR, TN, TPM, TV, coarseHeightAt, sampleV, shoreCell, vx } from './heightmap.js';
 
 /* =====================================================================
@@ -64,7 +64,7 @@ export function computeShore() {
     data[k * 4] = Math.round(clamp((SDF[k] - d0) / (d1 - d0), 0, 1) * 255); data[k * 4 + 1] = Math.round(SREED[k] * 255);
     data[k * 4 + 2] = Math.round(clamp(sampleV(TPM, x, z), 0, 1) * 255); data[k * 4 + 3] = 255; }
   shoreTex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat); shoreTex.magFilter = shoreTex.minFilter = THREE.LinearFilter; shoreTex.needsUpdate = true;
-  // finer shore cells: heights follow the smooth field (h = WL + distance × local slope) right at the edge, blending back to the
+  // finer shore cells: heights follow the smooth field (h = waterLevelAt + distance × local slope) right at the edge, blending back to the
   // coarse surface away from it and to exactly zero change on every vertex that touches a normal cell (no cracks)
   for (let j = 0; j < TN; j++) for (let i = 0; i < TN; i++)
     if (Math.min(Math.abs(sampleSDF(vx(i), vx(j))), Math.abs(sampleSDF(vx(i + 1), vx(j))), Math.abs(sampleSDF(vx(i), vx(j + 1))), Math.abs(sampleSDF(vx(i + 1), vx(j + 1)))) < SHO.band) shoreCell[j * TN + i] = 1;

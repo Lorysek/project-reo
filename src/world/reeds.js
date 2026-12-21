@@ -4,11 +4,11 @@ import { rand, rr } from '../utils/random.js';
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { vnoise } from '../utils/noise.js';
 import { M4, merge, paint } from '../utils/geometry.js';
-import { C, WL } from './constants.js';
+import { C } from './constants.js';
 import { injectCloudShadow } from '../shaders/cloudShadow.js';
 import { ChunkedInstances } from './chunks.js';
 import { REED, reedInfo, reedPos } from './layout.js';
-import { heightAt } from './heightmap.js';
+import { heightAt, waterLevelAt } from './worldData.js';
 import { waveTime } from './water.js';
 import { markBlocked, markOccupied } from '../nav/grid.js';
 
@@ -54,7 +54,8 @@ export function buildReeds(scene) {
   for (let t = 0; t < RD.clumps * 40 && n < RD.clumps; t++) {   // densest at the shore, thinning toward open water, irregular outer edge (reach W varies along the shore)
     const along = rv(-half - .5, half + .5), W0 = reedInfo(reedPos(along, 1).x, reedPos(along, 1).z).W, din = rv(-.5, W0 * 1.1), p = reedPos(along, din), I = reedInfo(p.x, p.z), h = heightAt(p.x, p.z);
     const dens = I.m * (1 - smooth(I.W * .55, I.W * 1.08, din)) * smooth(-.6, .1, din) * (.75 + .5 * vnoise(along * .8 + 9, din * .8));
-    if (rand() > dens || h > WL + .22 || h < WL - .8) continue;
+    const wl = waterLevelAt(p.x, p.z);
+    if (rand() > dens || h > wl + .22 || h < wl - .8) continue;
     const s = rv(.8, 1.25), dry = rand() < RD.dryShare;
     colr.copy(C.reed).lerp(C.reedDry, dry ? rv(.65, 1) : rv(0, .2)).multiplyScalar(rv(.9, 1.08));
     reeds.setMatrixAt(n, M4(p.x, h - .05, p.z, rv(-.13, .13), rv(0, 6.28), rv(-.13, .13), s, rv(RD.height[0], RD.height[1]) * lerp(1, .75, clamp(din / I.W, 0, 1)), s)); reeds.setColorAt(n, colr); n++;
@@ -69,7 +70,8 @@ export function buildReeds(scene) {
   const placed = [];
   for (let i = 0, t = 0; i < RD.lilyPads && t < 4000; t++) {   // lily pads on the water at the outer edge of the reed bed
     const along = rv(-half, half), W0 = reedInfo(reedPos(along, 1).x, reedPos(along, 1).z).W, din = rv(W0 * .7, W0 + .5), p = reedPos(along, din), I = reedInfo(p.x, p.z);
-    if (I.m < .35 || heightAt(p.x, p.z) > WL - .2 || placed.some(q => Math.hypot(q.x - p.x, q.z - p.z) < .65)) continue;
-    pads[rand() < .2 ? 1 : 0].add(p.x, WL + .045, p.z, rv(0, 6.28), rv(.7, 1.3), 1, undefined, .1); placed.push(p); i++; }
+    const wl = waterLevelAt(p.x, p.z);
+    if (I.m < .35 || heightAt(p.x, p.z) > wl - .2 || placed.some(q => Math.hypot(q.x - p.x, q.z - p.z) < .65)) continue;
+    pads[rand() < .2 ? 1 : 0].add(p.x, wl + .045, p.z, rv(0, 6.28), rv(.7, 1.3), 1, undefined, .1); placed.push(p); i++; }
   pads.forEach(c => c.build(scene));
 }

@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { Entity } from './Entity.js';
-import { groundY } from '../nav/ground.js';
+import { groundY } from '../world/worldData.js';
 import { findPath } from '../nav/pathfinding.js';
 import { angDiff, lerp } from '../utils/math.js';
 import { buildMountModel } from '../mount/model.js';

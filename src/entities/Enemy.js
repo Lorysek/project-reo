@@ -13,7 +13,7 @@
 import { CONFIG, enemyDef } from '../config.js';
 import { gameState } from '../state/gameState.js';
 import { Fighter } from './Fighter.js';
-import { groundY } from '../nav/ground.js';
+import { groundY } from '../world/worldData.js';
 import { cellCenter, cellOf, nearestFree } from '../nav/grid.js';
 import { findPath } from '../nav/pathfinding.js';
 import { angDiff, lerp } from '../utils/math.js';

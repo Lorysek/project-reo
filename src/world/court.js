@@ -6,7 +6,7 @@ import { M4, _col, merge, paint } from '../utils/geometry.js';
 import { C } from './constants.js';
 import { matVC } from './materials.js';
 import { COURT, YARD1 } from './layout.js';
-import { heightAt } from './heightmap.js';
+import { heightAt } from './worldData.js';
 import { markBlocked, markRect } from '../nav/grid.js';
 import { smokeSources } from './village.js';
 

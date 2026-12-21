@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { clamp, lerp } from '../utils/math.js';
-import { groundY } from '../nav/ground.js';
+import { groundY } from '../world/worldData.js';
 import { chargeProgress, inRechargeRange, isReady } from '../combat/swing.js';
 
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };

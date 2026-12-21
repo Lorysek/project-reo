@@ -15,7 +15,8 @@ import * as THREE from 'three';
 import { CONFIG } from '../src/config.js';
 import { mulberry32 } from '../src/utils/random.js';
 import { lerp, smooth } from '../src/utils/math.js';
-import { HALF, VIL, VX, VZ, WL } from '../src/world/constants.js';
+import { HALF, VIL, VX, VZ } from '../src/world/constants.js';
+import { waterLevelAt } from '../src/world/waterLevel.js';
 import { LAKE, RH, RIVER, TOWN, smoothLine } from '../src/world/layout.js';
 import { FC, FH, FV, SR, TC, TH, TN, TPM, TV, buildHeightmap, heightAt, pathMaskAt, rasterLine, shoreCell, vx } from '../src/world/heightmap.js';
 import { planPaths } from '../src/world/paths.js';
@@ -27,7 +28,7 @@ import { CS, NCH } from '../src/world/chunks.js';
 import { bakeRockTexture, rockTexU } from '../src/shaders/rock.js';
 import { bakeShoreTextures, shoreNoiseU } from '../src/shaders/shore.js';
 import { GC, GN, blocked, cellCenter, cellOf, finalizeGrid, markBlocked, markOccupied, mountFree, nearestFree } from '../src/nav/grid.js';
-import { groundY } from '../src/nav/ground.js';
+import { groundY } from '../src/world/worldData.js';
 import { WALK_DIRS, findPath } from '../src/nav/pathfinding.js';
 import { gridAStar } from '../src/nav/astar.js';
 import { buildRocks } from '../src/world/rocks.js';
@@ -214,7 +215,7 @@ function carveRivers(rng) {
     rasterLine(line, RH + 48, (k, d, s, u) => {
       const along = cum[s] + (cum[s + 1] - cum[s]) * u, ford = along > 30 && along % 140 < 7, vf = 3.2;
       let h = TH[k]; h = lerp(Math.min(h, vf + Math.max(0, h - vf) * .1), h, smooth(RH + 1, RH + 1 + Math.min(47, Math.max(14, (h - vf) * 2.6)), d));   // valley floor (sides ≤ ~22°)
-      h = lerp(ford ? WL + .5 : CONFIG.terrain.riverBed, h, smooth(RH - 1.6, RH + 2.2, d));                 // channel (or ford)
+      h = lerp(ford ? waterLevelAt(vx(k % TV), vx(Math.floor(k / TV))) + .5 : CONFIG.terrain.riverBed, h, smooth(RH - 1.6, RH + 2.2, d));                 // channel (or ford)
       TH[k] = Math.min(TH[k], h); });
     far.push(...line.filter((p, i) => i % 40 === 0).map(p => ({ x: p.x, z: p.z, r: 40 })));   // the next river keeps off this one
     have += cum[cum.length - 1]; n++;
@@ -242,7 +243,7 @@ function pickSite(rng, src, avoid) {
     if (avoid.some(a => Math.hypot(x - a.x, z - a.z) < a.r + RB)) continue;
     let ok = true, lo = 1e9, hi = -1e9;
     for (let dz = -RB; dz <= RB && ok; dz += 4) for (let dx = -RB; dx <= RB; dx += 4) { const d2 = dx * dx + dz * dz; if (d2 > RB * RB) continue;
-      const h = heightAt(x + dx, z + dz); if (h < WL + 1.2) { ok = false; break; }
+      const h = heightAt(x + dx, z + dz); if (h < waterLevelAt(x + dx, z + dz) + 1.2) { ok = false; break; }
       if (d2 > src.R * src.R) { lo = Math.min(lo, h); hi = Math.max(hi, h); } }
     if (ok && hi - lo < 10) return { src, x, z, ox: x - src.x, oz: z - src.z, dy: 0 };
   }

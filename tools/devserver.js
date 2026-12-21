@@ -14,7 +14,8 @@
 // - GET  /api/results[?prefix=balance_] → { ok: true, files: [...] }: saved runs in tools/results/, newest first: the world-size
 //     benchmark's worldbench_*.json (default), or with prefix=balance_ the balance test's balance_*.json (tools/balance.js)
 // - PUT  /api/results/<file>    → saves a benchmark result (tools/worldbench.html). Body: JSON { text }. Only files named
-//     worldbench_*.json / worldbench_*.csv directly in tools/results/ (created when missing); JSON must parse.
+//     worldbench_*.json / worldbench_*.csv directly in tools/results/ (created when missing); JSON must parse. The regression
+//     check (src/debug/regress.js, index.html?regress=<label>) saves regress_*.json the same way and regress_*.png as { base64 }.
 // Security: listens on 127.0.0.1 only, and the API answers only requests whose Host is localhost / 127.0.0.1.
 'use strict';
 const http = require('http');
@@ -124,14 +125,16 @@ async function saveData(req, res, name) {
 
 /* ---------- world-size benchmark results (tools/worldbench.html) ---------- */
 async function saveResult(req, res, name) {
-  if (!/^worldbench_[A-Za-z0-9_.-]+\.(json|csv)$/.test(name) || name.includes('..')) return fail(res, 403, `"${name}" cannot be saved: only worldbench_*.json / .csv`);
+  if (!(/^worldbench_[A-Za-z0-9_.-]+\.(json|csv)$/.test(name) || /^regress_[A-Za-z0-9_.-]+\.(json|png)$/.test(name)) || name.includes('..'))
+    return fail(res, 403, `"${name}" cannot be saved: only worldbench_*.json / .csv and regress_*.json / .png`);
   let body;
   try { body = JSON.parse(await readBody(req)); } catch (e) { return fail(res, e.status || 400, e.status ? e.message : `the body is not valid JSON: ${e.message}`); }
-  if (typeof body?.text !== 'string') return fail(res, 400, 'the body needs "text" (the whole file as a string)');
+  const png = /\.png$/.test(name);
+  if (png ? typeof body?.base64 !== 'string' : typeof body?.text !== 'string') return fail(res, 400, png ? 'the body needs "base64" (the PNG file)' : 'the body needs "text" (the whole file as a string)');
   if (/\.json$/.test(name)) { try { JSON.parse(body.text); } catch (e) { return fail(res, 400, `${name} is not valid JSON: ${e.message}`); } }
   try {
     fs.mkdirSync(RESULTS, { recursive: true });
-    const file = path.join(RESULTS, name); fs.writeFileSync(file, body.text, 'utf8');
+    const file = path.join(RESULTS, name); fs.writeFileSync(file, png ? Buffer.from(body.base64, 'base64') : body.text, png ? undefined : 'utf8');
     console.log(`saved tools/results/${name} (${fs.statSync(file).size} B)`);
     sendJson(res, 200, { ok: true, file: `tools/results/${name}` });
   } catch (e) { fail(res, 500, e.message, e.code); }

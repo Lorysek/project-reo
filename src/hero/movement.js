@@ -5,8 +5,8 @@
 // wading and load factors; a swing does not slow the animal (the rider strikes from the saddle while it keeps running).
 import { CONFIG } from '../config.js';
 import { angDiff, clamp, lerp } from '../utils/math.js';
-import { LAY, WL } from '../world/constants.js';
-import { groundY } from '../nav/ground.js';
+import { LAY } from '../world/constants.js';
+import { groundY, waterLevelAt } from '../world/worldData.js';
 import { spawnWadeSplash } from '../world/ford.js';
 import { aimAngle, moveFactor } from '../combat/swing.js';
 import { loadSpeedFactor } from '../items/inventory.js';
@@ -14,7 +14,7 @@ import { loadSpeedFactor } from '../items/inventory.js';
 export function updateHeroMovement(hero, dt) {
   const H = CONFIG.hero;
   let spd = 0;
-  const wading = groundY(hero.x, hero.z) < WL - .05;                                                 // in the shallow ford, water up to the calves
+  const wading = groundY(hero.x, hero.z) < waterLevelAt(hero.x, hero.z) - .05;                                                 // in the shallow ford, water up to the calves
   if (hero.path.length) {
     const wp0 = hero.path[0], d0 = Math.hypot(wp0.x - hero.x, wp0.z - hero.z) || 1;
     const ahead = .6, grade = (groundY(hero.x + (wp0.x - hero.x) / d0 * ahead, hero.z + (wp0.z - hero.z) / d0 * ahead) - groundY(hero.x, hero.z)) / ahead;

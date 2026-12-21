@@ -5,7 +5,7 @@ import { mulberry32, pickR, rand, rr } from '../utils/random.js';
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { fbm, hash2 } from '../utils/noise.js';
 import { M4, _col, jitter, merge, paint } from '../utils/geometry.js';
-import { C, HALF, LAY, NX, VIL, VX, VZ, WL } from './constants.js';
+import { C, HALF, LAY, NX, VIL, VX, VZ } from './constants.js';
 import { ChunkedInstances } from './chunks.js';
 import { RH, TOWN, lakeEdgeDist, uplandAt } from './layout.js';
 import { TC, TFM, TH, TN, TPM, TRD, TV, forestAt, heightAt, pathMaskAt, slopeAt, vx } from './heightmap.js';
@@ -15,7 +15,8 @@ import { GN, canPlace, cellOf, markBlocked, markOccupied, occupied } from '../na
 import { onBridge } from '../nav/ground.js';
 import { greyFace } from './rocks.js';
 import { TOWN_PLANTS } from './sandstone.js';
-import { LR, lhotaS, waterLevelAt } from './lhotaLayout.js';
+import { LR, lhotaS } from './lhotaLayout.js';
+import { waterLevelAt } from './waterLevel.js';
 
 /* =====================================================================
    FOREST MASK

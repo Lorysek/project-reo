@@ -4,11 +4,12 @@ import { CONFIG } from '../config.js';
 import { mulberry32, pickR, rand, rr } from '../utils/random.js';
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { fbm, hash2, vnoise } from '../utils/noise.js';
-import { C, HALF, LAY, WL } from './constants.js';
+import { C, HALF, LAY } from './constants.js';
 import { injectCloudShadow } from '../shaders/cloudShadow.js';
 import { CS, NCH } from './chunks.js';
 import { RH, inRockTown, ringInfo } from './layout.js';
-import { LR, lhotaInfo, waterLevelAt } from './lhotaLayout.js';
+import { LR, lhotaInfo } from './lhotaLayout.js';
+import { waterLevelAt } from './waterLevel.js';
 import { TC, TH, TN, TPM, TRD, TV, coarseHeightAt, heightAt, pathMaskAt, sampleV, shoreCell, slopeAt, vx } from './heightmap.js';
 import { VCOL } from './terrain.js';
 import { rockShader } from '../shaders/rock.js';
@@ -26,11 +27,11 @@ export const TCUT = new Float32Array(TV * TV);   // how much path cut & fill res
 export const RW = new Float32Array(TV * TV), WV = new Float32Array(TV * TV), rockCell = new Uint8Array(TN * TN), rockChunks = [], ROCK_PLANTS = [];
 export function computeRockFaces() {
   const RF = LAY.rockFaces;
-  for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) { const k = j * TV + i, x = vx(i), z = vx(j), h = TH[k];
+  for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) { const k = j * TV + i, x = vx(i), z = vx(j), h = TH[k], wl = waterLevelAt(x, z);
     const slope = Math.hypot(TH[k + (i < TN ? 1 : 0)] - TH[k - (i > 0 ? 1 : 0)], TH[k + (j < TN ? TV : 0)] - TH[k - (j > 0 ? TV : 0)]) / (2 * TC);
     const ri = ringInfo(x, z), ls = lhotaInfo(x, z).s, ew = Math.max(smooth(-4.4, -3.4, ri.s) * (1 - smooth(4.6, 5.6, ri.s)),
       smooth(LR.rampart[0] - 1.5, LR.rampart[0] - .5, ls) * (1 - smooth(LR.lip, LR.lip + 1.5, ls)));   // no rock on Radim's or Lhota's earthworks
-    RW[k] = smooth(RF.slope[0], RF.slope[1], slope) * (1 - ew) * (inRockTown(x, z, 6) ? 0 : 1) * smooth(WL + .4, WL + 1.4, h) * (1 - smooth(.05, .3, TPM[k]))
+    RW[k] = smooth(RF.slope[0], RF.slope[1], slope) * (1 - ew) * (inRockTown(x, z, 6) ? 0 : 1) * smooth(wl + .4, wl + 1.4, h) * (1 - smooth(.05, .3, TPM[k]))
       * (1 - smooth(.04, .25, TCUT[k])) * smooth(RH + 4, RH + 8, TRD[k]); }   // not on path cuttings or river banks
   for (let j = 0; j < TN; j++) for (let i = 0; i < TN; i++) { const a = j * TV + i; if (!shoreCell[j * TN + i] && Math.max(RW[a], RW[a + 1], RW[a + TV], RW[a + TV + 1]) > .04) rockCell[j * TN + i] = 1; }
   for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) { let all = true;   // weight is 0 on any vertex touching a non-rock cell → seamless border

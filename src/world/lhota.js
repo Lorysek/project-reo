@@ -12,7 +12,7 @@ import { M4, jitter, merge, paint } from '../utils/geometry.js';
 import { C } from './constants.js';
 import { matVC } from './materials.js';
 import { ChunkedInstances, ChunkedMerge, chunkOf } from './chunks.js';
-import { heightAt } from './heightmap.js';
+import { heightAt } from './worldData.js';
 import { GN, cellCenter, forCircle, markBlocked, markOccupied, markRect, occupied } from '../nav/grid.js';
 import { buildGateTower, buildSmoke, houseGeometry, roofParts, smokeSources, thatchSlabGeo } from './village.js';
 import { buildCourt } from './court.js';

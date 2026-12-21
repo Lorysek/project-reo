@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { Entity } from './Entity.js';
-import { groundY } from '../nav/ground.js';
+import { groundY } from '../world/worldData.js';
 import { ITEM_MODELS, makePartFn } from '../items/models.js';
 import { getItem, makeItem } from '../items/items.js';
 import { gameState } from '../state/gameState.js';

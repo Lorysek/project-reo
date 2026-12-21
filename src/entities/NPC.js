@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { Entity } from './Entity.js';
-import { groundY } from '../nav/ground.js';
+import { groundY } from '../world/worldData.js';
 import { cellCenter, cellOf, markBlocked, nearestFree } from '../nav/grid.js';
 import { buildCharacterModel, setEquipmentModel } from '../hero/model.js';
 import { createCombat } from '../combat/swing.js';

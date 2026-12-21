@@ -26,7 +26,7 @@ import { CCDIKSolver } from 'three/addons/animation/CCDIKSolver.js';
 import { CONFIG } from '../config.js';
 import { angDiff, clamp, lerp } from '../utils/math.js';
 import { chargeProgress, getWeapon, holdStrain, inRechargeRange, inStance, isDual, isReady } from '../combat/swing.js';
-import { groundY } from '../nav/ground.js';
+import { groundY } from '../world/worldData.js';
 import { BONE, LEG as LEG_GEO } from './rig.js';
 const LEG_ANKLE = LEG_GEO.ankleY;
 import { carryKey, getClips, mixTwoHand, strikeTwist, TWO_HAND, twoHandKey } from './clips.js';
