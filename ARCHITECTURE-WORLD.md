@@ -1,7 +1,7 @@
 # Large streamed world: architecture plan
 
-Status: **revision 3** (your answers Q1–Q12, N1–N8 and the world facts X1–X7 are worked in, §11.1; conflicts with the map in §11.3).
-Step 0 is in progress. Nothing implemented.
+Status: **revision 4** (your answers Q1–Q12, N1–N8, the world facts X1–X7 and K1–K8 are worked in, §11.1 and §11.3).
+Step 0 is done (DESIGN.md §19.7); step 1 waits for your go. Nothing implemented.
 Branch `world-streaming`. Target: the novel's map (`reference/mapa.jpg`, local only) as one continuous world of **2048 × 1472 units**
 (32 × 23 screens of 64 units).
 
@@ -358,7 +358,8 @@ Painting in the editor (§3.5) is the main workflow; any paint program can also 
 ```jsonc
 { "version": 1, "world": [2048, 1472],
   "rivers":  [{ "id": "bystra", "name": "Bystrá", "class": "major" /* double line on the map | "stream" */,
-                "points": [[x, z, width, depth], …] /* listed in the flow direction: the last point is the mouth */ }],
+                "points": [[x, z, width, depth], …] /* listed in the flow direction: the last point is the mouth */,
+                "gorge": { "from": 4, "to": 19 } /* optional point range: cliffs to the water, fast deep water, rapids and waterfalls */ }],
   "lakes":   [{ "id": "kamencove", "name": "Kamencové jezero", "polygon": [[x, z], …], "level": 2.0,
                 "islands": [{ "id": "hadesey", "name": "Hadesey", "polygon": [[x, z], …], "height": 6 }], "reeds": [[x, z, angle]] }],
   "ridges":  [{ "id": "suche-skaly", "points": [[x, z, height, width], …], "profile": "ridge" /* | "plateau" */, "cliffs": 0.6 }],
@@ -367,10 +368,10 @@ Painting in the editor (§3.5) is the main workflow; any paint program can also 
   "crossings": [{ "at": [x, z], "type": "ford" /* | "bridge" | "none" */ }],   // overrides of the automatic placement
   "mainRoads": [{ "id": "mr-west", "class": "road", "via": ["dvojhradi", "brod-nad-sumnou", "loucna", "kamenny-brod"] }],  // site ids or [x, z]
   "navRules": [
-    { "id": "zelezne-hory", "type": "barrier", "polygon": [[x, z], …], "minHeight": 14, "gates": ["taldrim"] },
+    { "id": "zelezne-hory", "type": "barrier", "polygon": [[x, z], …], "minHeight": 14, "gates": ["taldrim"] },   // the Šumná gorge stays closed (K1)
     { "id": "suche-skaly",  "type": "barrier", "polygon": [[x, z], …], "toWater": true },          // closed down to the Bystrá
     { "type": "mustConnect", "a": "loucna", "b": "dvojhradi" },
-    { "type": "separate", "a": [x, z] /* vrchovina */, "b": [x, z] /* Ketensko */, "unless": ["bridge-loucna", "ford-sumna-brod"] } ],
+    { "type": "separate", "a": [x, z] /* vrchovina */, "b": [x, z] /* Ketensko */, "unless": ["bridge-loucna", "ford-sumna-brod", "lake-shore-cernohori"] } ],
   "peaks":   [{ "name": "Vichr", "x": 0, "z": 0, "height": 40 }],                  // a label + an elevation target
   "sites":   [{ "id": "brod-nad-sumnou", "prefab": "village", "name": "Brod nad Šumnou", "x": 959, "z": 671, "rot": 0,
                 "params": { "size": "large", "court": true } }],             // §9
@@ -431,14 +432,14 @@ but the names mark the crossings: Kamenný Brod and Brod nad Šumnou are fords, 
 
 | Layer | Features from the map |
 |---|---|
-| `rivers` (major) | **Bystrá**: west edge → Kamenný Brod → Loučná → Brod nad Šumnou → Dvojhradí → Velenov → east edge (flows east). **Šumná**: from the north (Vichr, Králův Dvůr) through Zvonotoky, Karhany and Ostromeč into the Bystrá at Brod nad Šumnou. **Šerá**: north-west (Temné jezero) past Dubový most into the Bystrá. All of them, and the Vydra, flow into the Bystrá; the Bystrá flows **east** and leaves the map past Velenov (N1). The land falls from the Osnotská vrchovina into the Ketensko lowland. **Skalice**: west edge → Hamr → Smolná → Kamencové jezero at Leinela. **Vrchlice** → Krasínov → **Vydra** → Velenov. **Bouřlivá**: east, into the lake's east end. The lake's outflow at **Ústí** to the west edge. |
+| `rivers` (major) | **Bystrá**: west edge → Kamenný Brod → Loučná → Brod nad Šumnou → Dvojhradí → Velenov → east edge (flows east). **Šumná**: from the north (Vichr, Králův Dvůr) through Zvonotoky, Karhany and Ostromeč into the Bystrá at Brod nad Šumnou. **Šerá**: north-west (Temné jezero) past Dubový most into the Bystrá. All of them, and the Vydra, flow into the Bystrá; the Bystrá flows **east** and leaves the map past Velenov (N1). The land falls from the Osnotská vrchovina into the Ketensko lowland. The Šumná runs through Železné hory in an **impassable gorge** (cliffs down to fast deep water, rapids and waterfalls) from below Králův Dvůr to Zvonotoky at its southern mouth (K1). **Skalice**: west edge → Hamr → Smolná → Kamencové jezero at Leinela. **Vrchlice** → Krasínov → **Vydra** → Velenov. **Bouřlivá**: east, into the lake's east end. The lake's outflow at **Ústí** to the west edge. |
 | `rivers` (streams) | The single lines: the Osnotská vrchovina and Ketensko streams (around Jívohrad, Duběje, Sekeřice, Meziluží, Nové Údolí), the streams off Železné hory (Taldrim, Zvonotoky) and Černohoří. |
 | `lakes` | **Kamencové jezero** (≈ 1 750 × 300 units, from Ústí to Bouřlivá, level 2.0) with the **Hjorteseys** islands (Hadesey, Vyrmasey, Lundesey, Alstasey and smaller), the Govik island; **Temné jezero** in the north-west: a long narrow lake on the upper Šerá, higher than Kamencové jezero, with a ruined village on its bank (a unique site, later). |
 | `ridges` + `elevation` | **Železné hory**: the main chain, Oloví / Skalná → Taldrim, with its north-south spine east of Kamenice (high: 30–40, rugged). **Černohoří**: east-west along the lake's north shore, Vysoká the highest (30–40, cliffs toward the lake). **Suché skály**: a narrow north-south rock ridge between Brod nad Šumnou and Dvojhradí (25–32, very rocky). **Pomezní hory**: the south-east corner (25–35). **Peaks** (labels + elevation, N7): **Vichr** (the highest summit of Železné hory, at the north edge, ≈ 40), **Strážnice** (north-east, in Chmurný Hvozd, ≈ 25), **Stínový pahorek** (by Kamenný Brod, ≈ 15), **Přilba** (north of Šestipsy, ≈ 25), **Vysoká** (Černohoří). **Taldrim**: the only pass through Železné hory (X3). |
 | `elevation` + `relief` (areas) | **Osnotská vrchovina**: a highland band from Kozinec / Smolná north-east to Karhany (rolling plateau 12–20). The western hills around Trhleny, Březová and Milíře (rolling 8–14). **Ketensko**: a broad lowland basin (4–10, smooth). The Bystrá valley and the lake shore: lowest (3–5). |
 | `forest` | **Mrazivý Hvozd** (north-west, mostly deciduous, conifers along the west edge). **Chmurný Hvozd** (north-east, dense deciduous). **Zářivý Hvozd** (east edge). **Jižní Hvozd** (south-west and south-east corners, spruce). The conifer belt along the whole west edge. Spruce on the mountain flanks up to ~30, bare rock above. Scattered small woods everywhere else (the map leaves them out; the game needs them): low density over Ketensko and the vrchovina, a real wood near Starý les. |
-| `ground` | Rock by area (X4): **grey** on Železné hory and Suché skály, **volcanic** (dark, near black) on Černohoří, **red** at Červené skály (almost no vegetation), **sandstone** only at the rock town between Jívohrad and Hluboká. **Snow** zone on the summits around Vichr (X6); heath on the vrchovina; fields around the villages (stamped by the sites); marsh at the river mouths and around Močopád; sand / gravel along the lake. |
-| `navRules` | **Železné hory** closed on foot and mounted except the Taldrim pass (X3); **Suché skály** closed down to the Bystrá's south bank (X5); checks: Loučná ↔ Dvojhradí connected, vrchovina ↔ Ketensko separate unless the bridge north of Loučná and the Šumná ford. |
+| `ground` | Rock by area (X4): **grey** on Železné hory and Suché skály, **volcanic** (dark, near black) on Černohoří, **red** at Červené skály (a bare clearing of radius ≈ 40 in Chmurný Hvozd, almost no vegetation, K6), **sandstone** only at the rock town between Jívohrad and Hluboká. **Snow** zone on the summits around Vichr (X6); heath on the vrchovina; fields around the villages (stamped by the sites); marsh at the river mouths and around Močopád; sand / gravel along the lake. |
+| `navRules` | **Železné hory** closed on foot and mounted except the Taldrim pass (X3); **Suché skály** closed down to the Bystrá's south bank (X5); checks: Loučná ↔ Dvojhradí connected, vrchovina ↔ Ketensko separate unless the bridge north of Loučná, the Šumná ford and the **lake-shore route under Černohoří** (K4: Suché skály join Černohoří, and the only other way round is a long, narrow, dangerous shore path from Leinela past Erkendela and Feala to Skandela; a `gate` corridor in the Černohoří barrier, with its own dangerous spawn zones). |
 | `fauna` (later) | **Chřestinoh** only in the Hvozdy and at the rock town (X1); the rest is decided later. |
 | `labels` | Regions: Ketensko, Osnotská vrchovina; mountains: Železné hory, Černohoří, Suché skály, Pomezní hory; forests: the four Hvozdy; rivers and lakes by name; the island group Hjorteseys (Bělostné ostrovy). |
 | `sites` | 5 towns + the island town on Vyrmasey, ~85 villages + the island villages (§9.2), the rock town (N4); the unique places later (§9.4). |
@@ -756,7 +757,7 @@ The names Radim and Lhota are retired. Their code becomes two **parametric gener
 | Town | Place on the map | Params |
 |---|---|---|
 | **Kamenný Brod** | On the Bystrá in the west, the town of the stone ford; the peak Stínový pahorek beside it | large, gates 3, moat river, court true; the Bystrá crossing is a ford (override) |
-| **Dvojhradí** | On the Bystrá east of Suché skály, the end of the first region | large, gates 4, moat river, court true; twin true from step 13 |
+| **Dvojhradí** | On the **south bank** of the Bystrá east of Suché skály (K3), the end of the first region; a **bridge** over the Bystrá at the town carries both main roads to the north bank, the barracks (N6) guards its bridgehead | large, gates 4, moat river, court true; twin true from step 13 |
 | **Velenov** | Where the Vydra joins the Bystrá, east | medium, gates 3, moat river |
 | **Králův Dvůr** | In Železné hory on the Šumná | large, gates 2, moat none, court true (the king's court), terraces |
 | **Erkendela** | On the north shore of Kamencové jezero under Černohoří | medium, gates 2, moat lake, half ring with jetties |
@@ -796,9 +797,9 @@ training dummies and the fire pit move to **Brod nad Šumnou**:
   - **Taldrim** (X3): the fortress in the middle of the pass, two large stone towers, the road leads through its gates; the pass is
     the only way through Železné hory.
   - **The ruined village at Temné jezero** (N3).
-  - Ledové sluje, Červené skály (a site inside the red-rock area), Královské doly.
+  - Ledové sluje, Červené skály (the site at the centre of the red-rock clearing, K6), Královské doly.
   - Also on the map, to decide: Bramův mlýn (a mill), Dubový most (a bridge village).
-  - Vichr, Strážnice, Stínový pahorek, Přilba and Vysoká are **peaks** (labels + elevation), not sites (N7).
+  - Vichr, Strážnice, Stínový pahorek, Přilba and Vysoká are **peaks** (labels + elevation), not sites (N7; Stínový pahorek only a label for now, K5).
 
 ---
 
@@ -823,12 +824,12 @@ In it (positions from `mapa.jpg`, in world units):
 | | Sites |
 |---|---|
 | Town | **Dvojhradí** (1476, 872) |
-| Large villages | **Brod nad Šumnou** (959, 671, today's content), **Loučná** (784, 761), **Jívohrad** (1245, 659), **Štíty** (987, 828) |
+| Large villages | **Brod nad Šumnou** (959, 671, today's content), **Loučná** (784, 761), **Jívohrad** (1245, 659), **Štíty** (on the western foot of Suché skály, ≈ (965, 830), reached from Hliniště and Loučná, K2) |
 | Villages | Olšina, Karhany, Ostromeč, Žernoseky, Hliniště, Šestipsy, Vrbice, Pařezov, Osek, Sedlo, Nové Údolí, Hluboká, Sekeřice, Mrcholovy, Černava, Bukovany, Hůrka (17) |
 | Rock town | Between Jívohrad and Hluboká (N4), about (1290, 715) |
 | Terrain | Suché skály (grey rock ridge, closed down to the Bystrá), the peak Přilba, the edge of the Osnotská vrchovina, the Ketensko lowland |
 | Main roads | Dvojhradí – Brod nad Šumnou – Loučná (– Kamenný Brod, beyond the region) and Dvojhradí – Hluboká – Osek (– Taldrim, beyond) (X2) |
-| Crossings | A **bridge over the Bystrá north of Loučná**, east of the Šerá's mouth; along the **north bank** east; a **ford over the Šumná** into Brod nad Šumnou; fords over the Jívohrad stream; on to Dvojhradí (X5) |
+| Crossings | A **bridge over the Bystrá north of Loučná**, east of the Šerá's mouth (K7); along the **north bank** east; a **ford over the Šumná** into Brod nad Šumnou; fords over the Jívohrad stream; a **bridge over the Bystrá at Dvojhradí** (the town is on the south bank, K3) (X5) |
 
 - Distances: Loučná → Brod nad Šumnou ≈ 200 units, Brod → Dvojhradí ≈ 550, Loučná → Dvojhradí ≈ 700 (≈ 90 s walking, 85 s riding).
 - **Baked area**: the regions covering it plus a margin, rx 2–6 × rz 2–3 = 20 × 8 = 160 chunks (x 512–1792, z 512–1024), so the
@@ -912,26 +913,15 @@ In it (positions from `mapa.jpg`, in world units):
 | **IndexedDB eviction / private mode** | Lost saves | `navigator.storage.persist()`, an export reminder, a localStorage fallback for the core state |
 | **Pages is public** | Every push to `main` publishes the game | The repository is already public; `reference/` and the local tools are never deployed |
 
-### 11.3 Conflicts with the map (not guessed; your call)
+### 11.3 Conflicts with the map, resolved
 
-1. **K1. The Šumná cuts through Železné hory.** The map draws the Šumná from Králův Dvůr south through the range, past Zvonotoky and
-   Karhany: a valley through the mountains, beside Taldrim. If Taldrim is the only way through (X3), that valley must be closed.
-   Proposal: an **impassable gorge** with cliffs down to fast, deep water (not wadeable), with Zvonotoky at its southern mouth. The
-   alternative is a second route (a path along the river), which contradicts X3.
-2. **K2. Štíty is drawn inside Suché skály.** Its circle sits among the drawn peaks, and X5 makes the ridge impassable. Proposal:
-   Štíty on the **western foot** of the ridge (the vrchovina side), reached from Hliniště and Loučná. Alternatively, a valley inside
-   the ridge reached from the west only.
-3. **K3. Which bank is Dvojhradí on?** Its dot sits on the river line. Proposal: the **north bank**, so both main roads (from Brod
-   along the north bank, and north to Hluboká) need no Bystrá crossing. The barracks then stands on the north bank, and the
-   south-bank villages (Hůrka, Nové Údolí side) get a bridge at Dvojhradí.
-4. **K4. Is the barrier between the vrchovina and Ketensko complete?** X5 closes the south bank at Suché skály. Further south (outside
-   the first region), Suché skály meets Černohoří, and the lake shore runs under Černohoří from Leinela to Skandela. Should those be
-   closed too (Suché skály joined to Černohoří, Černohoří cliffs into the lake), so the Bystrá's north bank is the **only** connection?
-   Or may the lake shore under Černohoří be a second, long route? Within the first region the region's edge closes it anyway.
-5. **K5. Stínový pahorek** was among the unique sites (Q9) and is now a peak (N7). Only a label and elevation, or something on it later?
-6. **K6. Červené skály** is drawn inside Chmurný Hvozd, while X4 says almost no vegetation. Proposal: a bare red-rock area (radius
-   ≈ 40 units) as a clearing in the forest, the site at its centre.
-7. **K7. The bridge north of Loučná.** The Šerá enters the Bystrá right north of Loučná. The bridge goes **east of the Šerá's mouth**,
-   so the road lands between the Šerá and the Šumná and needs no second crossing. Just confirming.
-8. **K8. The islands** (X7) are not reachable until there are boats or ferries. Vyrmasey has no black dot on the map, so it is a sixth
-   town by your word. Fine for now?
+| # | Decision | Where |
+|---|---|---|
+| K1 | The Šumná runs through Železné hory in an impassable gorge (cliffs, fast deep water, rapids, waterfalls); Zvonotoky at its southern mouth; Taldrim stays the only way through | §3.3, §3.6 |
+| K2 | Štíty on the western foot of Suché skály, reached from Hliniště and Loučná | §10.1 |
+| K3 | Dvojhradí on the south bank of the Bystrá; a bridge at the town carries both main roads north | §9.2, §10.1 |
+| K4 | Suché skály join Černohoří; the lake shore under Černohoří is a second, long and dangerous route between the vrchovina and Ketensko (a narrow shore path, a gate of the Černohoří barrier, dangerous spawn zones); otherwise the Bystrá's north bank is the only connection | §3.6 |
+| K5 | Stínový pahorek only a peak label for now | §9.4 |
+| K6 | Červené skály: a bare red-rock clearing (radius ≈ 40) in Chmurný Hvozd, the site at its centre | §3.6, §9.4 |
+| K7 | The bridge north of Loučná is east of the Šerá's mouth | §10.1 |
+| K8 | The islands unreachable until boats or ferries exist; Vyrmasey is the sixth town | §9.2, §9.4 |
