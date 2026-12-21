@@ -33,7 +33,7 @@
       "x": 937.5,
       "z": 654.1,
       "rot": 0,
-      "params": { "size": "medium" }
+      "params": { "size": "small", "palisade": false, "gates": 0 }
     }
   ],
   "spawnZones": [],
