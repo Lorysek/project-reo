@@ -3,7 +3,8 @@
     "id": "bandit-camp",
     "type": "bandit",
     "count": 4,
-    "near": [
+    "site": "radim",
+    "at": [
       28,
       -26
     ],
@@ -15,7 +16,8 @@
     "id": "sheep-west",
     "type": "sheep",
     "count": 3,
-    "near": [
+    "site": "radim",
+    "at": [
       -35,
       8
     ],
@@ -28,7 +30,8 @@
     "id": "sheep-south",
     "type": "sheep",
     "count": 2,
-    "near": [
+    "site": "radim",
+    "at": [
       20,
       58
     ],
@@ -41,7 +44,8 @@
     "id": "goat-west",
     "type": "goat",
     "count": 3,
-    "near": [
+    "site": "radim",
+    "at": [
       -70,
       -12
     ],
@@ -54,7 +58,8 @@
     "id": "goat-south",
     "type": "goat",
     "count": 2,
-    "near": [
+    "site": "radim",
+    "at": [
       40,
       40
     ],
@@ -67,7 +72,8 @@
     "id": "cow-river",
     "type": "cow",
     "count": 2,
-    "near": [
+    "site": "radim",
+    "at": [
       -45,
       28
     ],
@@ -80,7 +86,8 @@
     "id": "cow-east",
     "type": "cow",
     "count": 3,
-    "near": [
+    "site": "radim",
+    "at": [
       70,
       -12
     ],
@@ -93,7 +100,8 @@
     "id": "doe-south",
     "type": "doe",
     "count": 1,
-    "near": [
+    "site": "radim",
+    "at": [
       -60,
       68
     ],
@@ -106,7 +114,8 @@
     "id": "doe-east",
     "type": "doe",
     "count": 2,
-    "near": [
+    "site": "radim",
+    "at": [
       65,
       58
     ],
@@ -119,7 +128,8 @@
     "id": "stag-east",
     "type": "stag",
     "count": 1,
-    "near": [
+    "site": "radim",
+    "at": [
       80,
       28
     ],
@@ -132,7 +142,8 @@
     "id": "stag-upland",
     "type": "stag",
     "count": 1,
-    "near": [
+    "site": "radim",
+    "at": [
       -30,
       -72
     ],
@@ -145,7 +156,8 @@
     "id": "moose-southwest",
     "type": "moose",
     "count": 1,
-    "near": [
+    "site": "radim",
+    "at": [
       -120,
       118
     ],
@@ -158,7 +170,8 @@
     "id": "moose-upland",
     "type": "moose",
     "count": 1,
-    "near": [
+    "site": "radim",
+    "at": [
       -115,
       -62
     ],
@@ -171,7 +184,8 @@
     "id": "boar-east",
     "type": "boar",
     "count": 2,
-    "near": [
+    "site": "radim",
+    "at": [
       85,
       88
     ],
@@ -184,7 +198,8 @@
     "id": "boar-south",
     "type": "boar",
     "count": 1,
-    "near": [
+    "site": "radim",
+    "at": [
       -112,
       144
     ],
@@ -197,7 +212,8 @@
     "id": "wolves-upland",
     "type": "wolf",
     "count": 3,
-    "near": [
+    "site": "radim",
+    "at": [
       20,
       -82
     ],
@@ -210,7 +226,8 @@
     "id": "wolves-east",
     "type": "wolf",
     "count": 2,
-    "near": [
+    "site": "radim",
+    "at": [
       95,
       48
     ],
@@ -223,7 +240,8 @@
     "id": "bear-upland",
     "type": "bear",
     "count": 1,
-    "near": [
+    "site": "radim",
+    "at": [
       80,
       -82
     ],
@@ -236,7 +254,8 @@
     "id": "spiders-rocktown",
     "type": "spider",
     "count": 3,
-    "near": [
+    "site": "radim",
+    "at": [
       -80,
       -67
     ],
@@ -249,7 +268,8 @@
     "id": "centipedes-ravine",
     "type": "centipede",
     "count": 2,
-    "near": [
+    "site": "radim",
+    "at": [
       -64,
       -94
     ],

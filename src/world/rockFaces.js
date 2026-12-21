@@ -8,7 +8,7 @@ import { LAYERS, Wd } from './landform.js';
 import { createRockFaces } from '../worldgen/rockFaces.js';
 import { injectCloudShadow } from '../shaders/cloudShadow.js';
 import { CS, NCH } from './chunks.js';
-import { earthworksAt } from './lhotaLayout.js';
+import { SITES } from './sites.js';
 import { TC, TN, vx } from './heightmap.js';
 import { rockShader } from '../shaders/rock.js';
 
@@ -18,12 +18,12 @@ import { rockShader } from '../shaders/rock.js';
    small lateral jitter; smooth vertex colours (ledges, crevices, warm patches, moss) and a triplanar
    procedural shader (grain, cracks, very faint irregular bands, lichen).
    The displacement fades to zero at the patch border, so it joins the terrain without cracks.
-   No rock faces on Radim's and Lhota's earthworks, nor where the ground layer says sandstone (the rock town's towers stand there).
+   No rock faces on the sites' earthworks, nor where the ground layer says sandstone (the rock town's towers stand there).
    ===================================================================== */
 export const TCUT = Wd.TCUT;   // how much path cut & fill reshaped each vertex (those banks stay earth, not rock faces)
 export const { RW, WV, rockCell } = Wd;
 export const rockChunks = [];
-export const RFK = createRockFaces(Wd, LAYERS, LAY.rockFaces, NOISE, C, CONFIG.seed, { earthworks: (x, z) => earthworksAt(x, z).w });
+export const RFK = createRockFaces(Wd, LAYERS, LAY.rockFaces, NOISE, C, CONFIG.seed, { earthworks: (x, z) => SITES.earthworks(x, z) });
 export const { rockDisp, rockY, rockNormalY, rockVertex } = RFK;
 export const computeRockFaces = () => RFK.compute();
 export function buildRockFaces(scene) {

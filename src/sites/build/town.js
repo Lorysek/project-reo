@@ -1,30 +1,27 @@
-// Lhota: the fortified town on the hill south of the river (layout: lhotaLayout.js, plan: lhotaTown.js).
-// Built after Radim, the bridge, the ford and the reed bed (it draws from the world's `rand` there) and before the vegetation
-// (its footprints keep trees and grass away). Draw calls stay low: the palisade logs (town ring and the court's enclosure)
+// A town (the `town` prefab, src/sites/town.js plans it): palisade with a wall-walk, gate towers, moat bridges, the moat's water,
+// reeds and lilies, houses, workshops, stalls, the well, storage pits, woodpiles, gardens, the cart, the princely court with its
+// enclosure, the fire pit. Built in the site's own stream, before the vegetation (its footprints keep trees and grass away). Draw calls stay low: the palisade logs (town ring and the court's enclosure)
 // are instanced per chunk; houses, workshops, stalls, props, the wall-walk and the bridges are merged into one mesh per
 // chunk; the moat is one water mesh, its reeds and cattails one instanced mesh each, its lily pads instanced per chunk.
 import * as THREE from 'three';
-import { CONFIG } from '../config.js';
-import { pickR, rand, rr } from '../utils/random.js';
-import { lerp, smooth } from '../utils/math.js';
-import { vnoise } from '../utils/noise.js';
-import { M4, jitter, merge, paint } from '../utils/geometry.js';
-import { C } from './constants.js';
-import { matVC } from './materials.js';
-import { ChunkedInstances, ChunkedMerge, chunkOf } from './chunks.js';
-import { heightAt } from './worldData.js';
-import { GN, cellCenter, forCircle, markBlocked, markOccupied, markRect, occupied } from '../nav/grid.js';
-import { buildGateTower, buildSmoke, houseGeometry, roofParts, smokeSources, thatchSlabGeo } from './village.js';
+import { CONFIG } from '../../config.js';
+import { pickR, rand, rr } from '../../utils/random.js';
+import { lerp, smooth } from '../../utils/math.js';
+import { vnoise } from '../../utils/noise.js';
+import { M4, jitter, merge, paint } from '../../utils/geometry.js';
+import { C } from '../../world/constants.js';
+import { matVC } from '../../world/materials.js';
+import { ChunkedInstances, ChunkedMerge, chunkOf } from '../../world/chunks.js';
+import { heightAt } from '../../world/worldData.js';
+import { GN, cellCenter, forCircle, markBlocked, markOccupied, markRect, occupied } from '../../nav/grid.js';
+import { buildGateTower, buildSmoke, houseGeometry, roofParts, smokeSources, wellParts } from './village.js';
 import { buildCourt } from './court.js';
-import { cattailGeo, reedMaterial, reedTuftGeo } from './reeds.js';
-import { LBRIDGES, LGATES, LM, LR, LX, LZ, WM, lhotaDeckAt, lhotaInfo, lhotaR, lhotaS, ringPoint, siltAt } from './lhotaLayout.js';
-import { LCART, LCOURT, LCOURT_GATE_IN, LGARDENS, LHOUSES, LMARKET, LPITS, LSTALLS, LWELL, LWOODPILES, LWORKSHOPS, courtFenceAt } from './lhotaTown.js';
+import { buildFirePit } from './firePits.js';
+import { cattailGeo, reedMaterial, reedTuftGeo } from '../../world/reeds.js';
 
 const TAU = Math.PI * 2;
-// the outward normal of the ring at angle a (the gradient of s) and a point at distance s from the palisade line along it
-function ringFrame(a) { const P = ringPoint(a), e = .05, gx = lhotaS(P.x + e, P.z) - lhotaS(P.x - e, P.z), gz = lhotaS(P.x, P.z + e) - lhotaS(P.x, P.z - e), l = Math.hypot(gx, gz);
-  const nx = gx / l, nz = gz / l; return { P, nx, nz, at: s => ({ x: P.x + nx * s, z: P.z + nz * s }) }; }
-const nearGate = (x, z, pad) => lhotaInfo(x, z).lat < LR.towerHalf + pad;
+// the plan being built (one town at a time): its ring, constants and moat
+let T, LR, LM, ringFrame, nearGate, wallAt;
 // a box from (a) to (b) in world space, `w` wide, `h` thick, at heights ya → yb (tilted along its length)
 function beam(a, b, ya, yb, w, h, col, vary = .06) {
   const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz, yb - ya);
@@ -32,46 +29,49 @@ function beam(a, b, ya, yb, w, h, col, vary = .06) {
 }
 const postGeo = (x, y0, y1, z, r, col) => paint(new THREE.CylinderGeometry(r, r * 1.1, y1 - y0, 5), col, M4(x, (y0 + y1) / 2, z), .08);
 
-export function buildLhota(scene) {
+export function buildTown(scene, plan) {
+  T = plan; LR = T.K.ring; LM = LR.moat; ringFrame = a => T.ring.frame(a); nearGate = (x, z, pad) => T.ring.info(x, z).lat < LR.towerHalf + pad;
+  wallAt = a => T.sideAt(a).wall > .5;
   const smoke0 = smokeSources.length, statics = new ChunkedMerge();
   const posts = new ChunkedInstances(merge([paint(new THREE.CylinderGeometry(.18, .21, 2.6, 5), '#FFFFFF', M4(0, 1.3, 0), .08), paint(new THREE.CylinderGeometry(0, .18, .45, 5), '#D6D6D6', M4(0, 2.82, 0), .05)]));
   buildPalisade(posts, statics);
-  buildCourtEnclosure(scene, posts, statics);
+  if (T.court) buildCourtEnclosure(scene, posts, statics);
   posts.build(scene);
-  for (const G of LGATES) buildGateTower(scene, { crest: G.tower, dx: G.dx, dz: G.dz }, { B: LR.towerHalf, P: LR.passageHalf, wallH: LR.wallH, passH: LR.passH, steps: 0 });
-  for (const Bd of LBRIDGES) buildMoatBridge(statics, Bd);
-  buildMoat(scene);
-  for (const H of LHOUSES) { const { geo, yR } = houseGeometry(H), y = heightAt(H.x, H.z) - .05, m = M4(H.x, y, H.z, 0, H.ry, 0);
+  for (const G of T.gates) buildGateTower(scene, { crest: G.tower, dx: G.dx, dz: G.dz }, { B: LR.towerHalf, P: LR.passageHalf, wallH: LR.wallH, passH: LR.passH, steps: 0 });
+  for (const Bd of T.bridges) buildMoatBridge(statics, Bd);
+  if (T.wet) buildMoat(scene);
+  for (const H of T.houses) { const { geo, yR } = houseGeometry(H), y = heightAt(H.x, H.z) - .05, m = M4(H.x, y, H.z, 0, H.ry, 0);
     statics.add(geo, H.x, H.z, m); markRect(H.x, H.z, H.w / 2 + .35, H.d / 2 + .35, H.ry);
     if (H.smoke) smokeSources.push(new THREE.Vector3(H.w * .18, yR + .3, .15).applyMatrix4(m)); }
-  for (const W of LWORKSHOPS) statics.add(workshopGeo(W), W.x, W.z, M4(W.x, heightAt(W.x, W.z) - .03, W.z, 0, W.ry, 0)), markRect(W.x, W.z, W.w / 2 + .3, W.d / 2 + .3, W.ry);
-  for (const S of LSTALLS) statics.add(stallGeo(S), S.x, S.z, M4(S.x, heightAt(S.x, S.z), S.z, 0, S.ry, 0)), markRect(S.x, S.z, S.w / 2 + .3, S.d / 2 + .35, S.ry);
-  statics.add(wellGeo(), LWELL.x, LWELL.z, M4(LWELL.x, heightAt(LWELL.x, LWELL.z), LWELL.z, 0, rr(0, 3), 0)); markBlocked(LWELL.x, LWELL.z, 1.05); markOccupied(LWELL.x, LWELL.z, 1.6);
-  for (const p of LPITS) statics.add(storagePitGeo(), p.x, p.z, M4(p.x, heightAt(p.x, p.z), p.z, 0, rr(0, 6), 0)), markBlocked(p.x, p.z, 1.05), markOccupied(p.x, p.z, 1.5);
-  LWOODPILES.forEach((w, i) => { statics.add(woodpileGeo(i % 2 === 0), w.x, w.z, M4(w.x, heightAt(w.x, w.z), w.z, 0, w.ry, 0)); markRect(w.x, w.z, 1, .8, w.ry, .1); });
-  for (const G of LGARDENS) buildGarden(statics, G);
-  statics.add(cartGeo(), LCART.x, LCART.z, M4(LCART.x, heightAt(LCART.x, LCART.z), LCART.z, 0, LCART.ry, 0)); markRect(LCART.x, LCART.z, .9, 1.9, LCART.ry, .1);
-  buildCourt(scene, LCOURT);
+  for (const W of T.workshops) statics.add(workshopGeo(W), W.x, W.z, M4(W.x, heightAt(W.x, W.z) - .03, W.z, 0, W.ry, 0)), markRect(W.x, W.z, W.w / 2 + .3, W.d / 2 + .3, W.ry);
+  for (const S of T.stalls) statics.add(stallGeo(S), S.x, S.z, M4(S.x, heightAt(S.x, S.z), S.z, 0, S.ry, 0)), markRect(S.x, S.z, S.w / 2 + .3, S.d / 2 + .35, S.ry);
+  if (T.well) { const LWELL = T.well; statics.add(merge(wellParts()), LWELL.x, LWELL.z, M4(LWELL.x, heightAt(LWELL.x, LWELL.z), LWELL.z, 0, rr(0, 3), 0)); markBlocked(LWELL.x, LWELL.z, 1.05); markOccupied(LWELL.x, LWELL.z, 1.6); }
+  for (const p of T.pits) statics.add(storagePitGeo(), p.x, p.z, M4(p.x, heightAt(p.x, p.z), p.z, 0, rr(0, 6), 0)), markBlocked(p.x, p.z, 1.05), markOccupied(p.x, p.z, 1.5);
+  T.woodpiles.forEach((w, i) => { statics.add(woodpileGeo(i % 2 === 0), w.x, w.z, M4(w.x, heightAt(w.x, w.z), w.z, 0, w.ry, 0)); markRect(w.x, w.z, 1, .8, w.ry, .1); });
+  for (const G of T.gardens) buildGarden(statics, G);
+  const LCART = T.cart; if (LCART) { statics.add(cartGeo(), LCART.x, LCART.z, M4(LCART.x, heightAt(LCART.x, LCART.z), LCART.z, 0, LCART.ry, 0)); markRect(LCART.x, LCART.z, .9, 1.9, LCART.ry, .1); }
+  if (T.court) buildCourt(scene, T.court);
+  buildFirePit(scene, T.id);
   statics.build(scene);
   buildSmoke(scene, smoke0);
   // no scenery on the earthworks and the moat; the streets and yards stay clear of grass through the path mask and the footprints
-  forCircle(LMARKET.x, LMARKET.z, CONFIG.layout.lhota.town.market.r - 1.5, k => { occupied[k] = 1; });   // the bare market square
-  forCircle(LX, LZ, lhotaR(LR.rot * Math.PI / 180) + LR.lip + 2, k => { const s = lhotaS(cellCenter(k % GN), cellCenter(Math.floor(k / GN))); if (s > LR.rampart[0] - .5 && s < LR.lip + .5) occupied[k] = 1; });
+  if (T.market) forCircle(T.market.x, T.market.z, T.market.r - 1.5, k => { occupied[k] = 1; });   // the bare market square
+  forCircle(T.x, T.z, T.ring.reach + LR.lip + 2, k => { const x = cellCenter(k % GN), z = cellCenter(Math.floor(k / GN)), I = T.ring.info(x, z); if (I.s > LR.rampart[0] - .5 && I.s < LR.lip + .5 && wallAt(I.a)) occupied[k] = 1; });
 }
 
 /* ---------- town wall: sharpened logs on the rampart crest, the wall-walk on posts behind them, stairs and ladders ---------- */
 function buildPalisade(posts, statics) {
   const P = LR.posts, W = LR.walkway, wc = () => pickR(C.palisade);
-  for (let a = 0; a < TAU; a += P.spacing / lhotaR(a)) {
-    const p = ringPoint(a); if (nearGate(p.x, p.z, .12)) continue;
+  for (let a = 0; a < TAU; a += P.spacing / T.ring.R(a)) {
+    const p = T.ring.point(a); if (!wallAt(a) || nearGate(p.x, p.z, .12)) continue;
     posts.add(p.x, heightAt(p.x, p.z) - .3, p.z, rr(0, 6), P.girth * rr(.9, 1.1), P.height * rr(.88, 1.1), P.girth * rr(.9, 1.1), 0, wc().clone().multiplyScalar(rr(.9, 1.1)), rr(-.04, .04), rr(-.04, .04));
     markBlocked(p.x, p.z, .32);
   }
   // wall-walk: plank deck on cross beams carried by two rows of posts, a simple railing on the inner edge (decorative)
-  const s0 = -W.inset, s1 = -W.inset - W.width, n = Math.ceil(TAU * lhotaR(0) / W.postStep);
+  const s0 = -W.inset, s1 = -W.inset - W.width, n = Math.ceil(TAU * T.R / W.postStep);
   let prev = null;
   for (let i = 0; i <= n; i++) {
-    const a = i / n * TAU, F = ringFrame(a), o = F.at(s0), q = F.at(s1), yd = heightAt(F.P.x, F.P.z) + W.y, gap = nearGate(F.P.x, F.P.z, .5);
+    const a = i / n * TAU, F = ringFrame(a), o = F.at(s0), q = F.at(s1), yd = heightAt(F.P.x, F.P.z) + W.y, gap = nearGate(F.P.x, F.P.z, .5) || !wallAt(a);
     const cur = gap ? null : { o, q, yd, a };
     if (cur) {
       const parts = [postGeo(o.x, heightAt(o.x, o.z) - .2, yd - .06, o.z, .09, C.wood), postGeo(q.x, heightAt(q.x, q.z) - .2, yd - .06, q.z, .09, C.wood),
@@ -85,7 +85,8 @@ function buildPalisade(posts, statics) {
     }
     prev = cur;
   }
-  W.stairs.forEach((deg, i) => { const F = ringFrame(deg * Math.PI / 180); if (nearGate(F.P.x, F.P.z, 3)) return; statics.add(i % 2 ? ladderGeo(F) : stairGeo(F), F.P.x, F.P.z); });
+  const a0 = T.gates[0].a + Math.PI / W.stairs;   // stairs and ladders spread round the ring, between the gates
+  for (let i = 0; i < W.stairs; i++) { const a = a0 + i / W.stairs * TAU, F = ringFrame(a); if (!wallAt(a) || nearGate(F.P.x, F.P.z, 3)) continue; statics.add(i % 2 ? ladderGeo(F) : stairGeo(F), F.P.x, F.P.z); }
 }
 function stairGeo(F) {   // a steep flight down the rampart's inner slope, from the wall-walk's inner edge
   const W = LR.walkway, top = F.at(-W.inset - W.width), yTop = heightAt(F.P.x, F.P.z) + W.y, run = 3.4, foot = F.at(-W.inset - W.width - run), yFoot = heightAt(foot.x, foot.z);
@@ -108,8 +109,9 @@ function ladderGeo(F) {   // a leaning ladder against the wall-walk
 function buildMoat(scene) {
   // the water: a flat strip at the moat's level, one mesh per world chunk (culled like the rest)
   const N = 720, ring = [], strips = new Map(), wmat = new THREE.MeshLambertMaterial({ color: C.moatWater, transparent: true, opacity: .88, flatShading: true, side: THREE.DoubleSide });
+  const WM = T.WM, siltAt = T.siltAt, wetAt = a => T.sideAt(a).ditch > .5, lhotaDeckAt = T.bridges.length ? (x, z) => { for (const B of T.bridges) { const ox = x - B.x0, oz = z - B.z0, t = ox * B.ax + oz * B.az; if (t > -.2 && t < B.len + .2 && Math.abs(-ox * B.az + oz * B.ax) <= B.hw) return 1; } return null; } : () => null;
   for (let i = 0; i <= N; i++) { const F = ringFrame(i / N * TAU); ring.push([F.at(LM.inner[0] - .2), F.at(LM.outer[1] + .3)]); }
-  for (let i = 0; i < N; i++) { const [a0, b0] = ring[i], [a1, b1] = ring[i + 1], k = chunkOf((a0.x + b1.x) / 2, (a0.z + b1.z) / 2);
+  for (let i = 0; i < N; i++) { if (!wetAt((i + .5) / N * TAU)) continue; const [a0, b0] = ring[i], [a1, b1] = ring[i + 1], k = chunkOf((a0.x + b1.x) / 2, (a0.z + b1.z) / 2);
     let pos = strips.get(k); if (!pos) strips.set(k, pos = []);
     pos.push(a0.x, WM, a0.z, b0.x, WM, b0.z, a1.x, WM, a1.z, a1.x, WM, a1.z, b0.x, WM, b0.z, b1.x, WM, b1.z); }
   for (const pos of strips.values()) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
@@ -120,7 +122,7 @@ function buildMoat(scene) {
   let n = 0, nc = 0;
   for (let t = 0; t < MAXR * 12 && n < MAXR; t++) {
     const a = rand() * TAU, F = ringFrame(a), s = rr(LM.inner[0] + .6, LM.outer[1] - .6), p = F.at(s), h = heightAt(p.x, p.z), silt = siltAt(a);
-    if (h > WM + .2 || h < WM - .9 || lhotaDeckAt(p.x, p.z) !== null || nearGate(p.x, p.z, 2.5)) continue;
+    if (!wetAt(a) || h > WM + .2 || h < WM - .9 || lhotaDeckAt(p.x, p.z) !== null || nearGate(p.x, p.z, 2.5)) continue;
     const bankI = 1 - smooth(.6, 2.2, s - LM.inner[1] + 1), bankO = smooth(LM.outer[0] - 1.6, LM.outer[0] + .2, s);
     const patch = smooth(.42, .62, vnoise(Math.cos(a) * 9 + s * .2, Math.sin(a) * 9));
     const dens = Math.max(silt * .95, Math.max(bankI, bankO) * patch);
@@ -138,17 +140,17 @@ function buildMoat(scene) {
   const placed = [];
   for (let i = 0, t = 0; i < 46 && t < 5000; t++) {   // lily pads in small groups on the open water
     const a = rand() * TAU, F = ringFrame(a), p = F.at(rr(LM.inner[1] + .3, LM.outer[0] - .3));
-    if (heightAt(p.x, p.z) > WM - .35 || siltAt(a) > .3 || lhotaDeckAt(p.x, p.z) !== null || nearGate(p.x, p.z, 1.5) || placed.some(q => Math.hypot(q.x - p.x, q.z - p.z) < .7)) continue;
+    if (!wetAt(a) || heightAt(p.x, p.z) > WM - .35 || siltAt(a) > .3 || lhotaDeckAt(p.x, p.z) !== null || nearGate(p.x, p.z, 1.5) || placed.some(q => Math.hypot(q.x - p.x, q.z - p.z) < .7)) continue;
     if (vnoise(Math.cos(a) * 14, Math.sin(a) * 14) < .45) continue;
     pads[rand() < .2 ? 1 : 0].add(p.x, WM + .045, p.z, rr(0, TAU), rr(.7, 1.3), 1, undefined, .1); placed.push(p); i++; }
   pads.forEach(c => c.build(scene));
 }
 function buildMoatBridge(statics, Bd) {   // sturdy plank bridge on piles: local x along the bridge (outward), z across
-  const parts = [], L = Bd.len, hw = Bd.hw, y = t => { const u = t / L; return lerp(Bd.y0, Bd.y1, u) + LR.bridge.rise * Math.sin(Math.PI * u); };
+  const WM = T.WM, parts = [], L = Bd.len, hw = Bd.hw, y = t => { const u = t / L; return lerp(Bd.y0, Bd.y1, u) + LR.bridge.rise * Math.sin(Math.PI * u); };
   for (let t = .18; t < L; t += .38) parts.push(paint(new THREE.BoxGeometry(.34, .14, hw * 2 + .4), rand() < .5 ? C.wood : C.woodLight, M4(t, y(t) - .07, 0, 0, 0, rr(-.025, .025))));
   for (const l of [-hw + .25, 0, hw - .25]) for (let k = 0; k < 4; k++) { const t0 = k * L / 4, t1 = (k + 1) * L / 4;   // stringers under the deck
     parts.push(paint(new THREE.BoxGeometry(Math.hypot(t1 - t0, y(t1) - y(t0)) + .05, .22, .2), C.wood, M4((t0 + t1) / 2, (y(t0) + y(t1)) / 2 - .25, l, 0, 0, Math.atan2(y(t1) - y(t0), t1 - t0)))); }
-  const bottom = WM - LM.depth - .4;
+  const bottom = WM - T.depth - .4;
   for (const t of [L * .3, L * .7]) { parts.push(paint(new THREE.BoxGeometry(.24, .24, hw * 2 + .7), C.wood, M4(t, y(t) - .45, 0)));   // pile bents in the water
     for (const l of [-hw - .05, -hw / 3, hw / 3, hw + .05]) parts.push(paint(new THREE.CylinderGeometry(.15, .17, y(t) - .45 - bottom, 6), C.wood, M4(t, (y(t) - .45 + bottom) / 2, l))); }
   for (const side of [-1, 1]) {   // posts and two rails
@@ -159,7 +161,7 @@ function buildMoatBridge(statics, Bd) {   // sturdy plank bridge on piles: local
 }
 
 /* ---------- buildings and props (local: front / door toward +z) ---------- */
-function workshopGeo(W) {   // open-sided shed: corner posts, plank back wall, thatched gable roof, workbench, tools; a forge hearth and anvil
+export function workshopGeo(W) {   // open-sided shed: corner posts, plank back wall, thatched gable roof, workbench, tools; a forge hearth and anvil
   const parts = [], { w, d } = W, top = 2.1;
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.18, top, .18), C.wood, M4(sx * (w / 2 - .1), top / 2, sz * (d / 2 - .1))));
   parts.push(paint(new THREE.BoxGeometry(w, top - .2, .1), C.woodLight, M4(0, (top - .2) / 2, -d / 2 + .05)));
@@ -206,12 +208,6 @@ function stallGeo(S) {   // market stall: four posts, a counter with baskets, a 
   parts.push(paint(new THREE.CylinderGeometry(.16, .12, .35, 7), C.clay, M4(.4, .2, -d / 2 + .4)), paint(new THREE.CylinderGeometry(.12, .09, .28, 7), C.clay, M4(.75, .15, -d / 2 + .5)));   // clay pots
   return merge(parts);
 }
-function wellGeo() {   // as Radim's well
-  return merge([paint(new THREE.CylinderGeometry(.85, .95, .8, 8, 1, true), C.rock, M4(0, .4, 0)), paint(new THREE.CylinderGeometry(.7, .7, .05, 8), '#2E6E78', M4(0, .3, 0)),
-    paint(new THREE.CylinderGeometry(.9, .9, .12, 8), C.greyC, M4(0, .8, 0)), paint(new THREE.BoxGeometry(.14, 1.9, .14), C.wood, M4(-.95, .95, 0)), paint(new THREE.BoxGeometry(.14, 1.9, .14), C.wood, M4(.95, .95, 0)),
-    paint(new THREE.CylinderGeometry(.07, .07, 2.1, 5), C.woodLight, M4(0, 1.55, 0, 0, 0, Math.PI / 2)), paint(new THREE.BoxGeometry(2.4, .1, 1.0), C.thatch, M4(0, 2.05, .35, .6, 0, 0)),
-    paint(new THREE.BoxGeometry(2.4, .1, 1.0), C.thatch, M4(0, 2.05, -.35, -.6, 0, 0)), paint(new THREE.CylinderGeometry(.16, .13, .26, 6), C.woodLight, M4(0, 1.15, 0))]);
-}
 function storagePitGeo() {   // a covered storage pit: earth rim, plank collar, low thatched cone
   return merge([paint(new THREE.CylinderGeometry(1.05, 1.15, .22, 9), C.mud, M4(0, .06, 0), .1), paint(new THREE.CylinderGeometry(.92, .92, .14, 9, 1, true), C.wood, M4(0, .2, 0)),
     paint(new THREE.ConeGeometry(.98, .7, 9), C.thatch, M4(0, .6, 0), .08), paint(new THREE.CylinderGeometry(.06, .08, .3, 5), C.wood, M4(0, 1.02, 0))]);
@@ -253,7 +249,7 @@ function cartGeo() {   // a two-wheeled wooden cart, shafts resting on the groun
 
 /* ---------- the princely court's enclosure: a lower palisade with one gate toward the market ---------- */
 function buildCourtEnclosure(scene, posts, statics) {
-  const F = CONFIG.layout.lhota.town.court.fence, P = F.posts, gate = LCOURT_GATE_IN, wc = () => pickR(C.palisade);
+  const LCOURT = T.court, F = T.K.court.fence, P = F.posts, gate = LCOURT.gateIn, courtFenceAt = LCOURT.fenceAt, wc = () => pickR(C.palisade);
   const n = Math.round(TAU * Math.sqrt((F.rx * F.rx + F.rz * F.rz) / 2) / P.spacing);
   for (let i = 0; i < n; i++) { const p = courtFenceAt(i / n * TAU); if (Math.hypot(p.x - gate.x, p.z - gate.z) < F.gateHalf + .05) continue;
     posts.add(p.x, heightAt(p.x, p.z) - .25, p.z, rr(0, 6), P.girth * rr(.9, 1.1), P.height * rr(.9, 1.08), P.girth * rr(.9, 1.1), 0, wc().clone().multiplyScalar(rr(.95, 1.12)), rr(-.04, .04), rr(-.04, .04));

@@ -1,13 +1,7 @@
 [
   {
-    "id": "radim",
+    "site": "radim",
     "name": "Radim",
-    "type": "village",
-    "center": [
-      0,
-      0
-    ],
-    "radius": 32,
     "respawnPoint": [
       3,
       2
@@ -18,21 +12,15 @@
     ]
   },
   {
-    "id": "lhota",
+    "site": "lhota",
     "name": "Lhota",
-    "type": "town",
-    "center": [
-      -5,
-      108.2
-    ],
-    "radius": 46,
     "respawnPoint": [
-      -5.5,
-      111.7
+      -0.5,
+      3.5
     ],
     "firePit": [
-      -3,
-      106.7
+      2,
+      -1.5
     ]
   }
 ]

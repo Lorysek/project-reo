@@ -31,7 +31,7 @@ vec4 bake(vec2 px) { vec2 p = px * ${(CONFIG.world.size / NF).toFixed(6)} - ${f(
 
 export function shoreShader(sh) {   // per-pixel shore zones from the distance texture (smoothstep blends; very low-frequency width noise ±20%)
   const S = SHO, E = SHO.edge, [d0, d1] = S.range;
-  Object.assign(sh.uniforms, { uShore: { value: shoreTex }, uShoreN1: shoreNoiseU.coarse, uShoreN2: shoreNoiseU.fine, uFord: { value: new THREE.Vector2(FORD.cx, FORD.cz) },
+  Object.assign(sh.uniforms, { uShore: { value: shoreTex }, uShoreN1: shoreNoiseU.coarse, uShoreN2: shoreNoiseU.fine, uFord: { value: FORD ? new THREE.Vector2(FORD.cx, FORD.cz) : new THREE.Vector2(1e5, 1e5) },
     uZMud: { value: C.mudWet }, uZBank: { value: C.bank }, uZDamp: { value: C.damp }, uOlive: { value: C.bankOlive }, uBedL: { value: C.bedLight }, uBedD: { value: C.bedDark },
     uGravel: { value: C.gravel }, uShelf: { value: C.shelfBed }, uPebble: { value: C.pebble } });
   sh.vertexShader = 'varying vec3 vShoreW;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>

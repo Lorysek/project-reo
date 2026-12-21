@@ -1,13 +1,13 @@
 // Riding: the E key and the "E – nasednout" prompt. A hero on foot within data/config.json mount.range of a riding animal sees
 // the prompt over its back (the nearest one); E climbs on (Player.startMount: the animal is untied). Mounted, E steps down on
 // the animal's left side, or its right one when the left is blocked; with no free ground on either side the hero stays up and
-// a message says why. An animal left within mount.hitchRange of the hitching post in Radim (world/hitching.js) walks to the
+// a message says why. An animal left within mount.hitchRange of the hitching post (sites/build/hitching.js) walks to the
 // nearest free slot there and is tied (Mount.update); elsewhere it stays idle where it was left.
 // The hero's right-click walking is unchanged; mounted, input/input.js asks for paths with the animal's clearance.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { cellOf, isFree } from '../nav/grid.js';
-import { HITCH } from '../world/hitching.js';
+import { HITCH } from '../sites/build/hitching.js';
 
 const _v = new THREE.Vector3();
 

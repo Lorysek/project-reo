@@ -1,21 +1,30 @@
-// Settlement markers: villages and towns from CONFIG.settlements (plain data: id, name, type 'village' | 'town', center,
-// radius, respawnPoint, positions relative to the village centre). A new settlement needs only a new data entry.
-// Used for the place name shown on entering one (ui/placeName.js) and for the hero's wake-up point after death.
-// Resolved on first use, after the walk grid exists (the respawn point snaps to the nearest free cell); no `rand`.
+// Settlements: every village and town site (src/sites/, world/sites.js) is one. data/settlements.json may add to a site by its id
+// (`site`): a name or radius of its own, the respawn point and the fire pit, in units from the site's centre; without an
+// entry a settlement takes the site's name, the radius its plan gives, and both points at its centre.
+// Used for the place name shown on entering one (ui/placeName.js), the map's labels, the fire pits and the hero's wake-up point
+// after death. getSettlements() resolves on first use, after the walk grid exists (the respawn point snaps to the nearest free
+// cell); settlementDefs() only needs the planned sites. No `rand`.
 import { CONFIG } from '../config.js';
-import { VX, VZ } from './constants.js';
+import { SITES } from './sites.js';
 import { cellCenter, cellOf, nearestFree } from '../nav/grid.js';
 
-let list = null;
+let defs = null, list = null;
 
-// → [{ id, name, type, x, z, radius, respawn: { x, z } }] in world coordinates
+// → [{ id (the site's), name, type ('village' | 'town'), x, z, radius, respawnAt: { x, z }, firePit: { x, z } }] in world coordinates
+export function settlementDefs() {
+  if (defs) return defs;
+  const data = new Map(CONFIG.settlements.map(S => [S.site, S]));
+  for (const S of CONFIG.settlements) if (!SITES.byId[S.site]) console.warn(`[settlements] data/settlements.json: no site "${S.site}"`);
+  defs = SITES.settlements.map(P => { const S = data.get(P.id) || {}, at = v => ({ x: P.x + (v?.[0] ?? 0), z: P.z + (v?.[1] ?? 0) });
+    return { id: P.id, name: S.name || P.name, type: P.prefab, x: P.x, z: P.z, radius: S.radius ?? P.settlement.radius, respawnAt: at(S.respawnPoint), firePit: at(S.firePit) }; });
+  return defs;
+}
+
+// → [{ id, name, type, x, z, radius, respawn: { x, z }, firePit }]
 export function getSettlements() {
   if (list) return list;
-  list = CONFIG.settlements.map(S => {
-    const rx = VX + S.respawnPoint[0], rz = VZ + S.respawnPoint[1], c = nearestFree(cellOf(rx), cellOf(rz), 12);
-    return { id: S.id, name: S.name, type: S.type, x: VX + S.center[0], z: VZ + S.center[1], radius: S.radius,
-             respawn: c ? { x: cellCenter(c[0]), z: cellCenter(c[1]) } : { x: rx, z: rz } };
-  });
+  list = settlementDefs().map(S => { const r = S.respawnAt, c = nearestFree(cellOf(r.x), cellOf(r.z), 12);
+    return { ...S, respawn: c ? { x: cellCenter(c[0]), z: cellCenter(c[1]) } : { ...r } }; });
   return list;
 }
 

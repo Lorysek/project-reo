@@ -1,4 +1,4 @@
-// Straw training dummy as an entity. Its mesh is built with the world (world/village.js, it draws from the
+// Straw training dummy as an entity. Its mesh is built with the world (sites/build/village.js, it draws from the
 // seeded `rand`), the entity adopts it. Hits make it flash, wobble and throw straw; it never breaks.
 import * as THREE from 'three';
 import { Entity } from './Entity.js';

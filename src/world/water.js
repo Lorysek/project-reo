@@ -1,5 +1,5 @@
 // Water planes of the lakes and rivers (one per chunk that holds water), each at the level of its centre (world/waterLevel.js
-// waterBodyLevelAt). Site water draws itself (Lhota's moat: world/lhota.js).
+// waterBodyLevelAt). Site water draws itself (a town's moat: sites/build/town.js).
 import * as THREE from 'three';
 import { C, HALF } from './constants.js';
 import { CS, NCH } from './chunks.js';

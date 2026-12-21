@@ -1,23 +1,23 @@
-// Ford: stepping stones, foam rings, wading splashes.
+// A ford (every vectors.json crossing of type ford; world/layout.js FORDS): stepping stones, foam rings, wading splashes.
 import * as THREE from 'three';
-import { pickR, rand, rr } from '../utils/random.js';
-import { clamp } from '../utils/math.js';
-import { hash2 } from '../utils/noise.js';
-import { M4, jitter, merge, paint } from '../utils/geometry.js';
-import { C, LAY } from './constants.js';
-import { matVC } from './materials.js';
-import { ChunkedInstances } from './chunks.js';
-import { FORD } from './layout.js';
-import { heightAt, waterLevelAt } from './worldData.js';
-import { greyFace } from './rocks.js';
-import { _m, _q, _s } from '../hero/effects.js';
+import { pickR, rand, rr } from '../../utils/random.js';
+import { clamp } from '../../utils/math.js';
+import { hash2 } from '../../utils/noise.js';
+import { M4, jitter, merge, paint } from '../../utils/geometry.js';
+import { C, LAY } from '../../world/constants.js';
+import { matVC } from '../../world/materials.js';
+import { ChunkedInstances } from '../../world/chunks.js';
+import { fordAt } from '../../nav/ground.js';
+import { heightAt, waterLevelAt } from '../../world/worldData.js';
+import { greyFace } from '../../world/rocks.js';
+import { _m, _q, _s } from '../../hero/effects.js';
 
 /* =====================================================================
    FORD — wide shallow crossing with stepping stones, foam rings, splashes
    ===================================================================== */
-export let fordFX = null;
-export function buildFord(scene) {
-  const F = FORD, A = LAY.ford; let u0 = null, u1 = null;
+export const fordFX = [];   // one per ford: its stones, foam rings, splash drops, wading rings
+export function buildFord(scene, F) {
+  const A = LAY.ford; let u0 = null, u1 = null;
   for (let u = -F.hl; u <= F.hl; u += .1) { const x = F.cx + F.ax * u, z = F.cz + F.az * u; if (heightAt(x, z) < waterLevelAt(x, z) - .02) { if (u0 === null) u0 = u; u1 = u; } }
   const P = (u, t) => ({ x: F.cx + F.ax * u + F.tx * t, z: F.cz + F.az * u + F.tz * t });   // u = across the river, t = along the flow
   const stones = [], fits = (x, z, r) => stones.every(s => Math.hypot(s.x - x, s.z - z) > s.r + r + .06), underwater = s => s.top < waterLevelAt(s.x, s.z);
@@ -56,15 +56,16 @@ export function buildFord(scene) {
   const SPL = 90, spl = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(.07, 0), new THREE.MeshBasicMaterial({ color: C.foam }), SPL); spl.frustumCulled = false; scene.add(spl);
   const wade = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(new THREE.RingGeometry(.18, .26, 12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: C.foam, transparent: true, opacity: 0, depthWrite: false }));
     m.renderOrder = 5; scene.add(m); return { m, life: 0 }; });   // expanding rings at the hero's feet
-  fordFX = { stones: stones.filter(s => s.top > waterLevelAt(s.x, s.z)), rings, spl, wade, wi: 0, drops: Array.from({ length: SPL }, () => ({ life: 0, wl: 0, p: new THREE.Vector3(0, -99, 0), v: new THREE.Vector3() })), di: 0, acc: 0 };
+  fordFX.push({ F, stones: stones.filter(s => s.top > waterLevelAt(s.x, s.z)), rings, spl, wade, wi: 0, drops: Array.from({ length: SPL }, () => ({ life: 0, wl: 0, p: new THREE.Vector3(0, -99, 0), v: new THREE.Vector3() })), di: 0, acc: 0 });
   return mesh;
 }
 export function spawnWadeSplash(x, z) {   // one footstep in the water: a ripple ring and a few splash drops
-  const F = fordFX, w = F.wade[F.wi = (F.wi + 1) % F.wade.length], wl = waterLevelAt(x, z); w.life = 1; w.m.position.set(x, wl + .08, z);
+  const at = fordAt(x, z), F = fordFX.find(q => q.F === at) || fordFX[0]; if (!F) return;
+  const w = F.wade[F.wi = (F.wi + 1) % F.wade.length], wl = waterLevelAt(x, z); w.life = 1; w.m.position.set(x, wl + .08, z);
   for (let i = 0; i < 5; i++) { const d = F.drops[F.di = (F.di + 1) % F.drops.length]; d.life = rr(.3, .5); d.wl = wl; d.p.set(x + rr(-.15, .15), wl + .06, z + rr(-.15, .15)); d.v.set(rr(-.9, .9), rr(1, 1.8), rr(-.9, .9)); }
 }
-export function updateFord(dt, t) {
-  const F = fordFX; if (!F) return;
+export function updateFord(dt, t) { for (const F of fordFX) updateOne(F, F.F, dt, t); }
+function updateOne(F, FORD, dt, t) {
   for (const r of F.rings) { const p = (t * .55 + r.ph) % 1; r.m.scale.setScalar(1 + p * 1.1); r.m.material.opacity = (1 - p) * .55 * r.w; }
   for (const w of F.wade) { if (w.life <= 0) { w.m.material.opacity = 0; continue; } w.life -= dt * 1.4; w.m.scale.setScalar(1 + (1 - w.life) * 4); w.m.material.opacity = Math.max(0, w.life) * .7; }
   F.acc += dt;

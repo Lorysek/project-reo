@@ -3,8 +3,8 @@ import './debug/regressSeed.js';   // first: seeds Math.random for the regressio
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { inStream } from './utils/random.js';
-import { VIL, VX, VZ } from './world/constants.js';
-import { FORD, GATES, TOWN, ringInfo } from './world/layout.js';
+import { FORD } from './world/layout.js';
+import { SITES, siteXZ } from './world/sites.js';
 import { buildHeightmap } from './world/heightmap.js';
 import { groundY, heightAt } from './world/worldData.js';
 import { PATHS, planPaths } from './world/paths.js';
@@ -17,17 +17,15 @@ import { bakeShoreTextures } from './shaders/shore.js';
 import { cellCenter, cellOf, finalizeGrid, isFree, nearestFree } from './nav/grid.js';
 import { findPath } from './nav/pathfinding.js';
 import { buildRocks } from './world/rocks.js';
-import { buildVillage, dummySpawns, updateSmoke, vanes } from './world/village.js';
-import { firePitOcclusion, firePits, updateFirePits } from './world/firePits.js';
+import { dummySpawns, updateSmoke, vanes } from './sites/build/village.js';
+import { firePitOcclusion, firePits, updateFirePits } from './sites/build/firePits.js';
 import { cookingEvents, updateCooking } from './items/cooking.js';
 import { createNameLabels } from './ui/nameLabels.js';
 import { nextAnchorFrame } from './ui/labelAnchor.js';
-import { buildHitching } from './world/hitching.js';
-import { buildBridge } from './world/bridge.js';
-import { banners } from './world/court.js';
-import { buildFord, updateFord } from './world/ford.js';
+import { buildHitchingPost, buildSites } from './sites/build/index.js';
+import { banners } from './sites/build/court.js';
+import { buildCrossings, updateFord } from './sites/crossings/index.js';
 import { buildReeds } from './world/reeds.js';
-import { buildLhota } from './world/lhota.js';
 import { buildVegetation, computeForest } from './world/vegetation.js';
 import { sortDrawOrder } from './world/drawOrder.js';
 import { buildSkyLife, updateSkyLife } from './world/sky.js';
@@ -82,7 +80,7 @@ import { setupHotkeys } from './input/keys.js';
 // The world is generated from the layer set (CONFIG.world.layers, world/landform.js) by the passes of src/worldgen/ in a fixed
 // order (each pass reads what the earlier ones made: elevation → roads → forest → shores → colours → rock faces → placement →
 // walk grid). Random numbers come from DERIVED streams: the placement passes draw per chunk (worldgen/placement.js), and every
-// hand-built site or builder below runs in its own stream, inStream(['site', 'radim'], …), so what one makes does not depend on
+// site and crossing below is built in its own stream, inStream(['site', id], …), so what one makes does not depend on
 // which ran before it. Shared runtime objects travel in `ctx` / are passed explicitly.
 const tick = () => new Promise(r => setTimeout(r, 0));   // yield to the browser so the loading text can paint
 
@@ -107,16 +105,15 @@ await step('Smoothing the shores…'); computeShore();
 await step('Painting the terrain…'); computeTerrainColors(); computeRockFaces();
   tagSystem(scene, 'terrain', () => buildTerrain(scene)); tagSystem(scene, 'rocks', () => buildRockFaces(scene)); tagSystem(scene, 'water', () => buildWater(scene));
   bakeShoreTextures(renderer); bakeRockTexture(renderer);   // shader noise → textures, once (GPU, no rand)
-await step('Raising the rocks…'); tagSystem(scene, 'rocks', () => buildRocks(scene)); tagSystem(scene, 'village', () => inStream(['site', 'radim'], () => buildVillage(scene)));
-const bridgeMesh = tagSystem(scene, 'village', () => inStream(['site', 'bridge'], () => buildBridge(scene))), fordMesh = tagSystem(scene, 'water', () => inStream(['site', 'ford'], () => buildFord(scene)));
+await step('Raising the rocks…'); tagSystem(scene, 'rocks', () => buildRocks(scene)); tagSystem(scene, 'village', () => buildSites(scene));   // the villages and towns (before the forests: their footprints keep them out)
+const crossingMeshes = tagSystem(scene, 'water', () => buildCrossings(scene));   // every bridge and ford, each in its own stream
 tagSystem(scene, 'vegetation', () => inStream(['site', 'reeds'], () => buildReeds(scene)));
-tagSystem(scene, 'village', () => inStream(['site', 'lhota'], () => buildLhota(scene)));   // the town of Lhota on the hill south of the river (before the forests: its footprints keep them out)
 await step('Planting the forests…'); tagSystem(scene, 'vegetation', () => inStream(['vegetation'], () => buildVegetation(scene))); finalizeGrid();
-tagSystem(scene, 'village', () => buildHitching(scene));   // the hitching post in Radim (no rand; blocks its cells)
+tagSystem(scene, 'village', () => buildHitchingPost(scene));   // the hitching post of a village with params.hitching (no rand; blocks its cells)
 sortDrawOrder(scene);   // static meshes front to back along the fixed view direction: less overdraw, same image
 tagSystem(scene, 'clouds', () => inStream(['sky'], () => buildSkyLife(scene))); const player = inStream(['player'], () => new Player(scene)); tagSystem(scene, 'combat', () => scene.add(strawMesh, splinterMesh, marker));   // the Player builds the hero model
-const pickTargets = [...terrainChunks, ...rockChunks, bridgeMesh, fordMesh];
-{ const s = nearestFree(cellOf(VX + VIL.heroStart[0]), cellOf(VZ + VIL.heroStart[1])); player.teleport(cellCenter(s[0]), cellCenter(s[1]), Math.PI / 4); player.setSpawn(); }
+const pickTargets = [...terrainChunks, ...rockChunks, ...crossingMeshes];
+{ const p = siteXZ(CONFIG.world.start.site, CONFIG.world.start.at), s = nearestFree(cellOf(p.x), cellOf(p.z)); player.teleport(cellCenter(s[0]), cellCenter(s[1]), Math.PI / 4); player.setSpawn(); }
 entities.add(player); player.applyAppearance();   // the hero's sex and looks (rebuilt again when a save is loaded)
 dummySpawns.forEach((d, i) => entities.add(new Dummy('dummy-' + i, d)));   // world entities: ids follow the config order
 createNpcs(scene, entities);                                               // friendly villagers (CONFIG.npcs): the merchant Bořek in Radim
@@ -195,7 +192,7 @@ const toggleChar = () => { if (!menu.isOpen && !creation.isOpen) { closeWindows(
 function toggleMap() { if (!menu.isOpen && !creation.isOpen) { closeWindows(fullMap); fullMap.toggle(); } }
 function toggleJournal() { if (!menu.isOpen && !creation.isOpen) { closeWindows(journal); journal.toggle(); } }
 document.getElementById('questbtn').addEventListener('click', e => { toggleJournal(); e.currentTarget.blur(); });
-// debug mode: warn about a fire pit the default camera cannot see (world/firePits.js firePitOcclusion)
+// debug mode: warn about a fire pit the default camera cannot see (sites/build/firePits.js firePitOcclusion)
 function checkFirePits() {
   for (const p of firePits) {
     const r = firePitOcclusion(scene, p);
@@ -238,7 +235,7 @@ await step('Preparing the shaders…'); await renderer.compileAsync(scene, camer
 watchOverlays({ hidden: ['creation', 'menu', 'deathfade', 'fullmap', 'trade', 'dialog', 'journal', 'windows'], opacity: ['placename', 'deathfade'], removed: ['loading'] });
 loading.remove();
 const gpuWatch = createGpuWatch(renderer, scene);
-Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
+Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, SITES: () => SITES, FORD, heightAt, isFree, cellOf,
   game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, tradeWin, dialogueWin, journal, quests, healthHud, creation, portrait, portraitModel, profiler, hitches, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer, mounts, riding } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);

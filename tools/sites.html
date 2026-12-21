@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bohemian Diorama · Site prefabs</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #EFE4C8; color: #2E3A24; font: 13px/1.45 system-ui, "Segoe UI", sans-serif; }
+  body { display: grid; grid-template-columns: 300px 1fr; }
+  aside { padding: 14px 16px; overflow: auto; border-right: 1px solid #C9B58C; background: rgba(250, 246, 236, .97); }
+  h1 { margin: 0 0 2px; font: 600 19px Georgia, "Times New Roman", serif; color: #5A3B22; }
+  h2 { margin: 14px 0 6px; font: 600 14px Georgia, serif; color: #5A3B22; }
+  .sub { margin: 0 0 10px; color: #6B4A2F; opacity: .8; }
+  label { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 6px; margin: 4px 0; }
+  input, select, textarea { width: 100%; box-sizing: border-box; }
+  input, select, textarea, button { font: inherit; padding: 4px 8px; border: 1px solid #8A6440; border-radius: 7px; background: #F7F1E2; color: #3E2C1E; }
+  input[type=checkbox] { justify-self: start; width: auto; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 64px; font: 12px/1.4 ui-monospace, Consolas, monospace; }
+  button { cursor: pointer; } button:hover { background: #EFE3C4; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .meta { font: 12px/1.6 ui-monospace, Consolas, monospace; color: #4A3520; white-space: pre-wrap; }
+  .bad { color: #9A2E1E; } .ok { color: #3E6B2A; }
+  main { display: grid; grid-template-rows: 1fr 1fr; min-height: 0; }
+  main > div { position: relative; min-height: 0; border-bottom: 1px solid #C9B58C; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .tag { position: absolute; left: 10px; top: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(250, 246, 236, .85); color: #5A3B22; font-weight: 600; pointer-events: none; }
+  .legend { position: absolute; right: 10px; top: 8px; padding: 4px 8px; border-radius: 6px; background: rgba(250, 246, 236, .85); font-size: 12px; pointer-events: none; }
+  .legend i { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 8px; vertical-align: -1px; border-radius: 2px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Site prefabs</h1>
+  <p class="sub">The village, town and rock-town prefabs (src/sites/) on test ground, with the game's CONFIG.sites. ARCHITECTURE-WORLD.md §9.</p>
+  <label>Prefab <select id="prefab"><option>village</option><option>town</option><option>rocktown</option></select></label>
+  <label>Seed <input id="seed" type="number" value="1"></label>
+  <label>Ground <select id="ground">
+    <option value="flat">flat</option><option value="slope">slope (6°)</option><option value="steep">steep slope (14°)</option>
+    <option value="river">river bank</option><option value="lake">lake shore</option><option value="hill">hill top</option></select></label>
+  <label>Road from (°) <input id="road" type="number" value="90" title="the direction a road comes from (world angle, atan2(z, x)); empty: no road"></label>
+  <h2>Params</h2>
+  <label>size <select id="size"><option value="">(seeded)</option><option>small</option><option>medium</option><option>large</option></select></label>
+  <label>palisade <select id="palisade"><option value="">(seeded)</option><option value="true">yes</option><option value="false">no</option></select></label>
+  <label>gates <select id="gates"><option value="">(seeded)</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+  <label>court <input id="court" type="checkbox"></label>
+  <label>moat (town) <select id="moat"><option value="">(by the ground)</option><option>none</option><option>dug</option><option>river</option><option>lake</option></select></label>
+  <label>more (JSON) <textarea id="more" placeholder='{ "dummies": true, "hitching": true, "gateAt": [30, 210], "courtAt": 300 }'></textarea></label>
+  <div class="row"><button id="go">Plan</button><button id="next">Next seed</button></div>
+  <h2>Result</h2>
+  <div id="out" class="meta"></div>
+</aside>
+<main>
+  <div><canvas id="plan"></canvas><span class="tag">Plan (2D)</span>
+    <span class="legend"><i style="background:#3C5A7A"></i>water<i style="background:#2B2118"></i>wall<i style="background:#9B7A55"></i>building<i style="background:#C9B27A"></i>yard<i style="background:#8E6B45"></i>field<i style="background:#B23A2A"></i>gate</span></div>
+  <div><canvas id="view"></canvas><span class="tag">3D (drag to turn, wheel to zoom)</span></div>
+</main>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="sites.js"></script>
+<script>
+  if (location.protocol === 'file:') document.body.innerHTML = '<p style="padding:20px">Start the dev server (spustit.bat or node tools/devserver.js) and open http://localhost:3000/tools/sites.html</p>';
+</script>
+</body>
+</html>

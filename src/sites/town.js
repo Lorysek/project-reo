@@ -1,0 +1,202 @@
+// The `town` prefab (ARCHITECTURE-WORLD.md §9.2), from Lhota: a fortified town on its own terrace (the hilltop where the layers
+// paint a hill), a rampart with a palisade and a wall-walk, a moat (water-filled, dry, or the river / lake itself on that side),
+// gate towers with moat bridges, a market with stalls and a well, houses, workshops, storage pits, woodpiles, gardens, an
+// optional princely court with its own enclosure on the highest ground, a cart outside the last gate. plan() is deterministic and
+// pure (no three.js, no CONFIG: K = CONFIG.sites.town). The terrain adapts as the village's does (makeTerrace): a stepped town
+// (2–3 terraces) cannot hold water in its moat, so it gets a dry ditch.
+import { clamp, lerp, smooth } from '../utils/math.js';
+import { angDist, ellipseShape, makeRing, ringLimits } from './ring.js';
+import { makeTerrace } from './terrace.js';
+import { corners, facingTo, inRect, pickWeighted, rectSegDist, rectsOverlap } from './place.js';
+import { fitRing, gateAngles, streamOf } from './village.js';
+
+const TAU = Math.PI * 2, SIZES = ['medium', 'large'];
+
+export function planTown(S, K) {
+  const P = S.params || {}, probe = S.probe, cx = S.x, cz = S.z, C0 = { x: cx, z: cz }, KR = K.ring, LM = KR.moat, problems = [], noise = S.noise;
+  const size = SIZES.includes(P.size) ? P.size : streamOf(S, 'size').rand() < .6 ? 'medium' : 'large', Z = K.sizes[size];
+  const gs = streamOf(S, 'gates'), nGates = clamp(Math.round(P.gateAt?.length || (P.gates ?? gs.int(2, 3))), 2, 4);
+  const gA = gateAngles(S, nGates, S.rot + gs.rr(0, TAU), gs, K.minGateGap * Math.PI / 180);
+  const rg = streamOf(S, 'ring'), R = (P.r ?? Z.ring) * rg.rr(.97, 1.03);
+  const lim = ringLimits(probe, cx, cz, R * 1.9, k => k === 1 ? KR.bankGap : k === 2 ? KR.shoreGap : KR.lip + 6);
+  const fit = fitRing(S, R, [K.aspect[0], (K.aspect[0] + K.aspect[1]) / 2, K.aspect[1]], K.wobble, lim, rg);
+  const ring = makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind, gates: gA, gateReach: 14 });
+  const wallW = a => 1 - ring.side(a).lake, ditchW = a => 1 - Math.max(ring.side(a).water, ring.side(a).lake);
+  const meanR = Math.sqrt(ring.area / Math.PI), Rt = ring.reach + KR.lip;
+  const terrace = makeTerrace(probe.plane(cx, cz, Rt), cx, cz, Rt, K.terrace);
+  const moat = ['none', 'dug', 'river', 'lake'].includes(P.moat) ? P.moat : (lim.kind.some(k => k === 1) ? 'river' : lim.kind.some(k => k === 2) ? 'lake' : 'dug');
+  if ((moat === 'river' && !lim.kind.some(k => k === 1)) || (moat === 'lake' && !lim.kind.some(k => k === 2))) problems.push(`moat "${moat}": no ${moat} beside the town`);
+  const wet = moat !== 'none' && terrace.steps === 1;   // water stands only in a moat round one terrace
+  if (moat !== 'none' && !wet) problems.push('stepped terraces: a dry ditch instead of the moat');
+  const depth = wet ? LM.depth : LM.dryDepth;
+
+  // the gates: tower (its outer face meets the moat), inner and outer ends of the passage
+  const gates = ring.gates.map(G => ({ ...G, tower: G.at(KR.bridge.from - KR.towerHalf), inner: G.at(KR.rampart[0] - 1.6), outer: G.at(KR.lip + 1.2), ditch: ditchW(G.a) > .5 }));
+  // silted stretches of a wet moat (never by the gates)
+  const siltAt = a => { if (!wet) return 0; const n = noise.vnoise(Math.cos(a) * LM.silt.scale + 31.3 + S.salt, Math.sin(a) * LM.silt.scale + 7.7);
+    let g = 1; for (const G of gates) g = Math.min(g, smooth(.12, .22, angDist(a, G.a))); return smooth(1 - LM.silt.share - .07, 1 - LM.silt.share + .07, n) * g; };
+
+  // the court on the highest natural ground in the arcs between the gates; a gentle mound (the dome) under it
+  const KC = K.court; let court = null, dome = null;
+  const placeCourt = (a, f) => {
+    const p = { x: cx + Math.cos(a) * ring.R(a) * f, z: cz + Math.sin(a) * ring.R(a) * f }, ry = facingTo(p, C0), c = Math.cos(ry), s = Math.sin(ry);
+    const toW = (lx, lz) => ({ x: p.x + lx * c + lz * s, z: p.z - lx * s + lz * c }), centre = toW(0, 0);
+    const sub = ([lx, lz]) => { const q = toW(lx, lz); return { ...q, ry: facingTo(q, centre) }; };
+    const y0 = KC.wid / 2 + KC.porch, K2 = { ...KC, ...p, ry, toW, yard1: y0 + KC.yardDepth, granaryP: sub(KC.granary), shedP: sub(KC.stable) }, F = KC.fence;
+    K2.fenceAt = t => toW(Math.cos(t) * F.rx, F.cz + Math.sin(t) * F.rz);
+    K2.fenceIn = (x, z, pad = 0) => { const dx = x - p.x, dz = z - p.z, lx = dx * c - dz * s, lz = dx * s + dz * c; return (lx / (F.rx + pad)) ** 2 + ((lz - F.cz) / (F.rz + pad)) ** 2 < 1; };
+    K2.gate = toW(0, F.cz + F.rz + 1.6); K2.gateIn = toW(0, F.cz + F.rz);
+    K2.rects = [{ ...toW(0, KC.porch / 2), w: KC.len + 1.2, d: KC.wid + KC.porch + .8, ry, raise: KC.raise }, { ...toW(0, (y0 + K2.yard1) / 2), w: 2 * KC.yardHalf + .6, d: KC.yardDepth + .4, ry },
+      { x: K2.granaryP.x, z: K2.granaryP.z, w: 3.4, d: 3.4, ry: K2.granaryP.ry }, { x: K2.shedP.x, z: K2.shedP.z, w: 4.6, d: 3.6, ry: K2.shedP.ry }];
+    return K2; };
+  if (P.court) {
+    const cands = [], pinC = P.courtAt != null ? P.courtAt * Math.PI / 180 : null;   // params.courtAt (deg): the court's direction, else the highest ground
+    for (let i = 0; i < 48; i++) { const a = i / 48 * TAU; if (gates.some(G => angDist(G.a, a) < .55) || ring.side(a).lake > .2) continue;
+      for (const f of [KC.r, KC.r - .08, KC.r + .06]) { const K2 = placeCourt(a, f);
+        let ok = true; for (let t = 0; t < 32 && ok; t++) { const q = K2.fenceAt(t / 32 * TAU); if (ring.s(q.x, q.z) > KR.rampart[0] - 1.2) ok = false; }
+        if (ok) cands.push({ K2, h: pinC != null ? -angDist(a, pinC) - Math.abs(f - KC.r) : probe.h(K2.x, K2.z) + (S.rng('court')() - .5) * .3 }); } }
+    cands.sort((p, q) => q.h - p.h); court = cands[0]?.K2 || null;
+    if (court) dome = { x: court.x, z: court.z }; else problems.push('the princely court does not fit');
+  }
+  const domeAt = (x, z) => dome ? K.dome.h * (.5 + .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, Math.hypot(x - dome.x, z - dome.z) - K.dome.flat) / (K.dome.R - K.dome.flat)))) : 0;
+  const plateauAt = (x, z) => terrace.level(x, z) + domeAt(x, z);
+  let WM = Infinity; for (let i = 0; i < 90; i++) { const a = i / 90 * TAU; if (ditchW(a) < .5) continue; const q = ring.point(a); WM = Math.min(WM, plateauAt(q.x, q.z)); }
+  WM = WM === Infinity ? terrace.level(cx, cz) - LM.water : WM - LM.water;
+
+  // the market: an open square near the centre with stalls round its edge and a well
+  const ms = streamOf(S, 'market'), market = P.market === false ? null : (() => { const a = ms.rr(0, TAU), d = ms.rr(0, meanR * .06);
+    return { x: cx + Math.cos(a) * d, z: cz + Math.sin(a) * d, r: Z.market }; })();
+  const centre = market || C0, taken = [], reserve = S.reserve || [];
+  const stalls = [], well = market ? { x: market.x + Math.cos(ms.rr(0, TAU)) * market.r * .45, z: market.z + Math.sin(ms.rr(0, TAU)) * market.r * .45 } : null;
+  if (well) taken.push({ ...well, w: 2.6, d: 2.6, ry: 0 });
+  if (market) for (let i = 0, a0 = ms.rr(0, TAU); i < Z.stalls; i++) { const a1 = a0 + i / Z.stalls * TAU + ms.rr(-.25, .25), r = market.r * ms.rr(.8, .95), w = ms.rr(2.8, 3.2), d = ms.rr(1.9, 2.05);
+    for (const da of [0, .3, -.3, .6, -.6]) {   // off the streets: a few tries beside its place round the square
+      const a = a1 + da, p = { x: market.x + Math.cos(a) * r, z: market.z + Math.sin(a) * r }, st = { ...p, w, d, ry: facingTo(p, market) };
+      if (gates.some(G => rectSegDist(st, G.inner, market) < K.street / 2 + .4) || (court && rectSegDist(st, court.gate, market) < K.street / 2 + .4) || taken.some(t => rectsOverlap(t, st, 1))) continue;
+      stalls.push(st); taken.push(st); break; } }
+  // the streets: each gate to the market, the court's gate to the market
+  const lanes = gates.map(G => [G.inner, centre]); if (court) lanes.push([court.gate, centre]);
+  const inside = r => corners(r).every(p => ring.s(p.x, p.z) < KR.rampart[0] - 1.2) && (!market || corners(r).every(p => Math.hypot(p.x - market.x, p.z - market.z) > market.r + 1));
+  const free = (r, gap) => !taken.some(t => rectsOverlap(r, t, gap)) && lanes.every(([a, b]) => rectSegDist(r, a, b) > K.street / 2) && (!court || corners(r, .8).every(p => !court.fenceIn(p.x, p.z, 1)))
+    && reserve.every(q => !inRect(q.x, q.z, r, q.r)) && corners(r).every(p => terrace.bankDist(p.x, p.z) > K.terrace.bank / 2 + .6)
+    && probe.clearance(r.x, r.z, K.waterGap + 3) > K.waterGap;
+  const hs = streamOf(S, 'houses'), area = ring.area;
+  const sample = (n, mk, gap, tries = 400) => { const out = [];
+    for (let i = 0; i < n; i++) { let ok = null; const T = mk(i);
+      for (let t = 0; t < tries && !ok; t++) { const a = hs.rr(0, TAU), r = Math.sqrt(hs.rand()) * ring.R(a), p = { x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r };
+        const q = { ...T, ...p, ry: (T.faceOut ? facingTo(centre, p) : facingTo(p, centre)) + hs.rr(-.15, .15) }; if (inside(q) && free(q, gap)) ok = q; }
+      if (ok) { out.push(ok); taken.push(ok); } else if (T.need) problems.push(`a ${T.kind} does not fit`); }
+    return out; };
+  const D = K.density, count = (v, need = 1) => Math.max(need, Math.round(area / v * hs.rr(.9, 1.1)));
+  const houses = sample(count(D.houses), () => { const type = hs.rand() < K.longShare ? 'long' : pickWeighted(hs.rand, K.houseShare), T = K.types[type];
+    return { kind: 'house', need: true, type, w: hs.rr(T.w[0], T.w[1]), d: hs.rr(T.d[0], T.d[1]), smoke: type === 'long' || hs.rand() < K.smoke * (type === 'pit' ? 0 : 1), a: Math.round(hs.rr(0, 360)) }; }, K.houseGap);
+  const workshops = sample(count(D.workshops), i => ({ kind: 'workshop', w: hs.rr(4.2, 4.6), d: hs.rr(3.2, 3.4), forge: i % 2 === 0, a: Math.round(hs.rr(0, 360)) }), K.houseGap);
+  const gardens = sample(count(D.gardens), () => ({ kind: 'garden', w: hs.rr(5, 6), d: hs.rr(3.6, 4) }), 1.2).map(G => ({ ...G, rot: G.ry }));
+  const pits = sample(count(D.pits), () => ({ kind: 'pit', w: 2.2, d: 2.2 }), .8);
+  const woodpiles = sample(count(D.woodpiles), () => ({ kind: 'woodpile', w: 2.2, d: 1.8 }), .8).map(W => ({ ...W, ry: W.ry + Math.PI / 2 }));
+  // the cart: outside the last gate, beside its road
+  const cart = (() => { const G = gates[gates.length - 1], q = G.at(KR.lip + K.cart.at), sx = -G.dz, sz = G.dx;
+    for (const side of [K.cart.side, -K.cart.side]) { const p = { x: q.x + sx * side, z: q.z + sz * side }; if (probe.clearance(p.x, p.z, 3) > 2) return { ...p, ry: Math.atan2(G.dx, G.dz) + .35 }; }
+    return null; })();
+  // the moat bridges: from the tower's outer face to the counterscarp (only where the moat is dug)
+  const bridges = gates.filter(G => G.ditch).map(G => { const B = KR.bridge, a = G.at(B.from), b = G.at(B.to);
+    return { g: G.i, x0: a.x, z0: a.z, ax: G.dx, az: G.dz, len: B.to - B.from, hw: KR.passageHalf, cx: (a.x + b.x) / 2, cz: (a.z + b.z) / 2, y0: plateauAt(a.x, a.z) + .12, y1: plateauAt(b.x, b.z) + .12 }; });
+  const deckAt = (x, z) => { for (const Bd of bridges) { const ox = x - Bd.x0, oz = z - Bd.z0, t = ox * Bd.ax + oz * Bd.az, l = -ox * Bd.az + oz * Bd.ax;
+    if (t < -.2 || t > Bd.len + .2 || Math.abs(l) > Bd.hw) continue; const u = clamp(t / Bd.len, 0, 1); return lerp(Bd.y0, Bd.y1, u) + KR.bridge.rise * Math.sin(Math.PI * u); } return null; };
+
+  // the earthworks relative to the plateau: rampart, moat (rounded bottom), counterscarp; cut for the gate passages
+  const earthworks = (s, lat, a) => {
+    const Cr = KR.crest, [r0, r1] = KR.rampart, silt = siltAt(a), Dp = lerp(depth, LM.silt.depth, silt), dw = ditchW(a);
+    let h, ditch;
+    if (s < r0) h = 0; else if (s < r1) h = Cr * smooth(r0, r1, s); else h = Cr;
+    if (s < LM.inner[0]) ditch = h;
+    else if (s < LM.inner[1]) ditch = lerp(Cr, -Dp, smooth(LM.inner[0], LM.inner[1], s));
+    else if (s < LM.outer[0]) ditch = -Dp - (wet ? .25 * Math.sin(Math.PI * (s - LM.inner[1]) / (LM.outer[0] - LM.inner[1])) * (1 - silt) : 0);
+    else if (s < LM.outer[1]) ditch = lerp(-Dp, 0, smooth(LM.outer[0], LM.outer[1], s)); else ditch = 0;
+    if (s >= LM.inner[0]) h = lerp(Cr * (1 - smooth(LM.inner[0], LM.inner[0] + 3, s)), ditch, dw);   // no ditch where the water guards the town
+    if (s < LM.inner[0]) { const cw = 1 - smooth(KR.towerHalf - .2, KR.towerHalf + .9, lat); h = lerp(h, 0, cw); }
+    return h * wallW(a);
+  };
+  const flankWidth = a => { let w = lerp(K.flank.slope[0], K.flank.slope[1], noise.vnoise(Math.cos(a) * 1.7 + 11 + S.salt, Math.sin(a) * 1.7 + 3));
+    for (const G of gates) w = lerp(w, K.flank.gentle.width, 1 - smooth(0, K.flank.gentle.spread / ring.R(G.a), angDist(a, G.a))); return w; };
+  const far = Rt + K.flank.gentle.width + 6;
+  const near = (x, z, pad) => { const dx = x - cx, dz = z - cz; return dx * dx + dz * dz < (ring.reach + pad) ** 2; };
+  const info = (x, z) => ring.info(x, z, far);
+  const rect = (o, pad = .6) => ({ x: o.x, z: o.z, hw: o.w / 2 + pad, hd: o.d / 2 + pad, rot: o.ry });
+  const fieldsNone = [];
+
+  return {
+    prefab: 'town', id: S.id, name: S.name, x: cx, z: cz, size, ring, gates, R: meanR, reach: far, terrace, K, problems, moat, wet, WM, depth,
+    market, stalls, well, houses, workshops, gardens, pits, woodpiles, court, cart, bridges, siltAt, plateauAt, fields: fieldsNone,
+    settlement: { radius: meanR + 7 },
+    sideAt: a => ({ wall: wallW(a), ditch: ditchW(a) }),
+    stamp(h, x, z, rd, ld, rhw) {
+      const I = info(x, z); if (I.s > 900) return h;
+      const u = smooth(KR.lip, KR.lip + flankWidth(I.a), I.s), keep = (1 - u) * smooth(rhw + 1.5, rhw + 8, rd) * smooth(2, 12, ld);
+      if (keep <= 0) return h;
+      return lerp(h, plateauAt(x, z) + (I.s < KR.lip ? earthworks(I.s, I.lat, I.a) : 0), keep);
+    },
+    pads: [...houses.map(H => rect(H)), ...workshops.map(W => rect(W, .4)), ...gardens.map(G => rect(G, .4)), ...stalls.map(s => rect(s, .3)),
+           ...(court ? court.rects.map(r => ({ x: r.x, z: r.z, hw: r.w / 2, hd: r.d / 2, rot: r.ry, raise: r.raise })) : [])],
+    // ground colours: trampled town ground, the bare market square
+    paint(c, x, z, Cl, nz) {
+      if (!near(x, z, 2)) return;
+      const s = ring.s(x, z); if (s > KR.rampart[0]) return;
+      const inT = smooth(KR.rampart[0], KR.rampart[0] - 3, s);
+      c.lerp(Cl.dirt, inT * .35 * smooth(.35, .65, nz.fbm(x * .13 + 7, z * .13, 2)));
+      if (market) { const dm = Math.hypot(x - market.x, z - market.z); c.lerp(Cl.path, (1 - smooth(market.r - 1.5, market.r + .5, dm)) * .85); }
+      for (const G of gardens) if (inRect(x, z, G, .4)) c.lerp(Cl.mud, .85);
+    },
+    earthworks(x, z) { const I = info(x, z); if (I.s > 900) return 0; return smooth(KR.rampart[0] - 1.5, KR.rampart[0] - .5, I.s) * (1 - smooth(KR.lip, KR.lip + 1.5, I.s)) * wallW(I.a); },
+    paintEarthworks(c, x, z, Cl) {
+      const I = info(x, z); if (I.s > 900) return 0;
+      const w = smooth(KR.rampart[0] - 1.5, KR.rampart[0] - .5, I.s) * (1 - smooth(KR.lip, KR.lip + 1.5, I.s)) * wallW(I.a); if (w <= 0) return 0;
+      const dw = ditchW(I.a), bank = smooth(LM.inner[0] - .5, LM.inner[1], I.s) * (1 - smooth(LM.outer[0], LM.outer[1] + .5, I.s)) * dw;
+      c.lerp(Cl.grassShade, smooth(KR.rampart[0], KR.rampart[1], I.s) * (1 - bank) * .5 * w);
+      c.lerp(Cl.mud, bank * w * (wet ? .9 : .6));
+      c.lerp(Cl.path, (1 - smooth(KR.passageHalf, KR.passageHalf + .8, I.lat)) * (1 - smooth(KR.lip, KR.lip + 1, I.s)) * w * .9);
+      return w;
+    },
+    water(x, z) { if (!wet || !near(x, z, KR.lip)) return null; const I = info(x, z); return I.s > -1 && I.s < LM.outer[1] + 1 && ditchW(I.a) > .3 ? WM : null; },
+    deckAt,
+    forest: (x, z) => !near(x, z, far - ring.reach) ? 1 : smooth(KR.lip + 2, KR.lip + 14, ring.s(x, z)),
+    exclude: (x, z) => near(x, z, KR.lip + 4) && ring.s(x, z) <= KR.lip + 2,
+    treeOut: (x, z) => near(x, z, KR.lip + 6) && ring.s(x, z) <= KR.lip + 3,
+    bushOut: () => false,
+    anchor(name, insideFirst) {
+      if (name === '' || name === 'market') return [{ p: centre }];
+      if (name === 'court') return court ? [{ p: court.gate }] : null;
+      const m = /^gate-([a-h])$/.exec(name); if (!m) return null; const G = gates[m[1].charCodeAt(0) - 97]; if (!G) return null;
+      return insideFirst ? [{ p: G.inner, cross: true }, { p: G.outer }] : [{ p: G.outer, cross: true }, { p: G.inner }];
+    },
+    roadBad(x, z) {
+      if (!near(x, z, KR.lip + 2)) return false;
+      for (const L of [houses, workshops, gardens, stalls]) for (const r of L) if (inRect(x, z, r, .3)) return true;
+      for (const q of [...pits, ...woodpiles]) if (Math.hypot(x - q.x, z - q.z) < 1.2) return true;
+      if (well && Math.hypot(x - well.x, z - well.z) < 1.4) return true;
+      if (court && court.fenceIn(x, z, .4) && !inRect(x, z, { x: court.gateIn.x, z: court.gateIn.z, w: 3, d: 3, ry: court.ry })) return true;
+      const I = info(x, z); return I.s > KR.rampart[0] && I.s < KR.lip && I.lat > KR.passageHalf - .2 && wallW(I.a) > .5;
+    },
+    roadKeep(x, z) { if (!near(x, z, KR.lip + 3)) return 1; const s = ring.s(x, z); return 1 - smooth(KR.rampart[0] - 1, KR.rampart[0], s) * (1 - smooth(KR.lip, KR.lip + 2, s)); },
+    walk(x, z) {
+      if (!near(x, z, KR.lip + 1)) return -1; if (deckAt(x, z) !== null) return 0;
+      const I = info(x, z); if (wallW(I.a) < .5) return -1;
+      if (I.s > KR.rampart[0] + .3 && I.s < LM.inner[0] + .3) return I.lat < KR.passageHalf - .1 ? 0 : 1;
+      return -1;
+    },
+    roomy(x, z) { if (!near(x, z, KR.lip + 2)) return false; const I = info(x, z); return I.lat < KR.passageHalf + .4 && I.s > KR.rampart[0] - 3 && I.s < KR.lip + 2; },
+    wallAt(x, z) { if (!near(x, z, 2)) return false; const I = info(x, z); return Math.abs(I.s) < .5 && I.lat > KR.passageHalf + .2 && wallW(I.a) > .5; },
+    mapShapes() {
+      const out = [];
+      if (market) out.push({ kind: 'market', x: market.x, z: market.z, r: market.r });
+      for (const G of gardens) out.push({ kind: 'garden', x: G.x, z: G.z, w: G.w, d: G.d, ry: G.ry });
+      for (const L of [houses, workshops, stalls]) for (const r of L) out.push({ kind: 'building', x: r.x, z: r.z, w: r.w, d: r.d, ry: r.ry });
+      if (court) { const r = court.rects; out.push({ kind: 'yard', ...r[1] }); for (const q of [r[0], r[2], r[3]]) out.push({ kind: 'building', x: q.x, z: q.z, w: q.w - .8, d: q.d - .6, ry: q.ry }); out.push({ kind: 'fence', court }); }
+      for (const G of gates) out.push({ kind: 'tower', x: G.tower.x, z: G.tower.z, w: KR.towerHalf * 2, d: KR.towerHalf * 2, ry: Math.atan2(G.dx, G.dz) });
+      for (const B of bridges) out.push({ kind: 'deck', x: B.cx, z: B.cz, w: B.hw * 2, d: B.len, ry: Math.atan2(B.ax, B.az) });
+      return out;
+    },
+  };
+}
+
+export default { id: 'town', plan: planTown };

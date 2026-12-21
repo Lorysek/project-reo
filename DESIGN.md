@@ -45,26 +45,25 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `utils/devserverCheck.js` | `devServerStatus()` (does the local dev server answer, and is it the current version of `tools/devserver.js`?) and `showRestartBanner(how)`; used by the map editor and `tables.html` (§28.5). |
 | `worldgen/` | **Pure world generation** (no three.js, no `CONFIG`, no DOM; the same code runs in the browser and in Node, §3.1): `rng.js` (`mulberry32`, `seedOf`, `streamOf`), `noise.js` (`makeNoise(seed)`), `geom.js` (Catmull-Rom lines with per-point width and depth, nearest points, polygons), `png.js` (the PNG codec, shared with the map editor), `layers.js` (`readLayerSet`: project, vectors and rasters sampled in world coordinates; `fetchReader`), `world.js` (`createWorldData`: the object `Wd` with every world array and its lookups), `water.js` (rivers with levels, lakes, reed beds, crossings), `elevation.js` (`makeGuide`, `computeElevation`, `flattenPads`), `roads.js` (`planRoads`), `shore.js` (`computeShore`, `makeBankEdge`), `colors.js` (`computeTerrainColors`, `vcolAt`), `rockFaces.js` (`createRockFaces`), `placement.js` (`computeForest`, `createPlacement`: rocks, rock-face details, vegetation as instance records), `walk.js` (`markStaticWalk`). |
 | `utils/geometry.js` | `M4`, `paint()` (one colour per face baked into vertex colours), `merge`, `jitter()`. |
-| `world/constants.js` | Palette `C` (THREE.Color per `CONFIG.colors` entry) and world aliases (`W`, `TER`, `HALF`, `LAY`, `VIL`, `VX/VZ` = Radim's centre from the layer set, `polar`). There is no water-level constant: the level is asked per point (`world/waterLevel.js`). |
+| `world/constants.js` | Palette `C` (THREE.Color per `CONFIG.colors` entry) and world aliases (`W`, `TER`, `HALF`, `LAY`). There is no water-level constant: the level is asked per point (`world/waterLevel.js`). |
 | `world/worldData.js` | **The world-data facade** (§2.2): `heightAt`, `coarseHeightAt`, `smoothHeightAt`, `slopeAt`, `groundY`, `onBridge`, `inFordZone`, `waterLevelAt`, `waterBodyLevelAt`, `waterDepthAt`, `WATER_BASE`, `shoreDistAt`, `forestAt`, `pathMaskAt`, `riverDistAt`, `vcolAt`, `rockFaceAt`, `isBlocked`, the world's extent. |
-| `world/landform.js` | The layer set `CONFIG.world.layers` read once at boot (top-level await), the generator's parameters, `guide` and `uplandAt` (0 lowland … 1 upland), the water bodies (`WATER`), the world-data object `Wd`, the sites (`SITES`) and crossings (`CROSSINGS`) the hand-built parts stand at (§3.1). |
-| `world/waterLevel.js` | The water surface per point (§9): `waterLevelAt(x, z)` (site water such as Lhota's moat, else the lakes' and rivers'), `waterBodyLevelAt(x, z)` (lakes and rivers only: what the water planes draw), `WATER_BASE` (the lake's level, for the shader constants). |
+| `world/landform.js` | The layer set `CONFIG.world.layers` read once at boot (top-level await), the generator's parameters, `guide` and `uplandAt` (0 lowland … 1 upland), the water bodies (`WATER`), the world-data object `Wd`, the river crossings (`CROSSINGS`) (§3.1). |
+| `world/sites.js` | The game's side of the sites (§8): `planWorldSites()` (the probe, then every site's plan: `SITES`, `PROBE`), `siteXZ(id, at)` (a site-relative data position in the world), `sitesOf(prefab)`, `inRockTown`; the points the data reserves at each site; `Wd.hooks.siteWater`. |
+| `sites/` | **The prefabs** (§8, pure): `index.js` (`PREFABS`, `planSites`, `combine`: the hooks of all sites, `roadsAt`), `village.js`, `town.js`, `rocktown.js` (the plans), `probe.js`, `ring.js`, `terrace.js`, `place.js` (rects, picking); `build/` the meshes (`index.js` `buildSites`, `buildHitchingPost`; `village.js`, `town.js`, `court.js`, `hitching.js`, `rocktown.js`, `firePits.js`); `crossings/` (`bridge.js`, `ford.js`, `index.js` `buildCrossings`). |
+| `world/waterLevel.js` | The water surface per point (§9): `waterLevelAt(x, z)` (site water such as a town's moat, else the lakes' and rivers'), `waterBodyLevelAt(x, z)` (lakes and rivers only: what the water planes draw), `WATER_BASE` (the lake's level, for the shader constants). |
 | `world/materials.js`, `world/chunks.js` | Shared vertex-colour material `matVC`; **chunks** (`ChunkedInstances` (optional own material), `ChunkedMerge`: static geometries merged into one mesh per chunk, `chunkOf`). |
-| `world/layout.js` | The water and the sites from the layer set in the shapes the builders use: the river line (`RIVER`, `RH`), the lake (`LAKE`, `lakeEdgeDist`) and its reed bed (`reedInfo`, `reedPos`), the crossings (`BRIDGE`, `FORD`), the rock town (`TOWN`); Radim's houses, court and fortification ring (`ringInfo`, `GATES`). |
-| `world/heightmap.js` | `buildHeightmap()`: the elevation pass with Radim's terrace and ring and Lhota's hill as stamps, then the levelled pads; the world arrays (`TH`, `FH`, `TPM` …) and lookups (`heightAt`, `coarseHeightAt`, `slopeAt`, the masks) re-exported from `Wd`. |
-| `world/paths.js` | `planPaths()`: the roads of the layer set (`worldgen/roads.js`) with the sites' anchors (gates, Lhota's market and court), the cells roads must avoid and the earthworks they must not cut; `PATHS`, `ROAD_REPORT` (§6). |
+| `world/layout.js` | The water and the sites from the layer set in the shapes the builders use: the river line (`RIVER`, `RH`), the lake (`LAKE`, `lakeEdgeDist`) and its reed bed (`reedInfo`, `reedPos`), the crossings (`CROSSING_LIST`, `BRIDGES`, `FORDS`, `FORD` = the first ford). The sites are in `world/sites.js`. |
+| `world/heightmap.js` | `buildHeightmap()`: the elevation pass, the sites' plans (§8.0), their stamps, then the levelled pads; the world arrays (`TH`, `FH`, `TPM` …) and lookups (`heightAt`, `coarseHeightAt`, `slopeAt`, the masks) re-exported from `Wd`. |
+| `world/paths.js` | `planPaths()`: the roads of the layer set (`worldgen/roads.js`) with the sites' anchors (`SITES.anchor`: gates, a town's market and court), the cells roads must avoid and the earthworks they must not cut; `PATHS`, `ROAD_REPORT` (§6). |
 | `world/shoreline.js` | `computeShore()`: the shore pass (`worldgen/shore.js`) and its `DataTexture`; `bankEdge`, the CPU mirror of the bank-edge noise. |
-| `world/terrain.js` | `computeTerrainColors()`: the colour pass (`worldgen/colors.js`) with the sites' own ground (Radim's trampled dirt and garden, Lhota's town ground and market, the earthworks); the chunked terrain mesh; diorama skirt. |
+| `world/terrain.js` | `computeTerrainColors()`: the colour pass (`worldgen/colors.js`) with the sites' own ground (`SITES.paintSite`, `paintEarthworks`: trampled dirt, gardens, fields, a town's ground and market, the earthworks); the chunked terrain mesh; diorama skirt. |
 | `world/rockFaces.js` | Large rock faces: the rock-face pass (`worldgen/rockFaces.js`: masks, Voronoi features, sparse features) and the displaced meshes. |
 | `world/water.js` | Water planes and the wave-time uniform. |
-| `world/rocks.js`, `world/sandstone.js` | Grey boulders and outcrops and the rock-face decoration from the placement records, the rock town's fallen blocks (`buildRocks`); the sandstone rock town (oval-lobed towers; `TOWN_LOBES`: every tower's base ovals, for the map). |
-| `world/village.js`, `world/court.js`, `world/bridge.js` | Houses, smoke, palisade and gate towers, props, dummy meshes (`buildVillage`, `dummySpawns`); princely court and banners; the bridge. |
-| `world/lhotaLayout.js`, `world/lhotaTown.js`, `world/lhota.js` | The town of **Lhota** (§34): its hill, ring, earthworks, moat level (`moatLevelAt`), gates and bridge decks (`lhotaDeckAt`), no meshes; its town plan (houses, workshops, market, court, pads and street obstacles), no meshes; `buildLhota(scene)`: every mesh of the town. |
-| `world/firePits.js` | One fire pit per settlement (§32): `buildFirePits(scene)` (stones, logs, spit posts, flames, light, the spit with its meat, sparks and smoke), `firePits` (their places), `updateFirePits(dt, t)` (flames, light and the cooking look), `firePitOcclusion(scene, pit)` (the debug check that the camera sees it). |
-| `world/ford.js`, `world/reeds.js` | Ford (stones, foam rings, wading splashes); lake reed bed. |
+| `world/rocks.js`, `sites/build/rocktown.js` | Grey boulders and outcrops and the rock-face decoration from the placement records, the rock town's fallen blocks (`buildRocks`: every `rocktown` site); the sandstone rock town (oval-lobed towers; `TOWN_LOBES`: every tower's base ovals, for the map). |
+| `sites/build/firePits.js` | One fire pit per settlement (§32): `buildFirePits(scene)` (stones, logs, spit posts, flames, light, the spit with its meat, sparks and smoke), `firePits` (their places), `updateFirePits(dt, t)` (flames, light and the cooking look), `firePitOcclusion(scene, pit)` (the debug check that the camera sees it). |
+| `world/reeds.js` | Lake reed bed. |
 | `world/vegetation.js`, `world/placing.js` | Every instanced plant from the placement records (`placement().vegetation()`) plus the rock town's plants; `placing.js`: the forest mask with the sites' clearings (`computeForest`), the one placement object of the boot (`placement()`) with the sites' exclusion rules, records → chunked instances (`addRecords`). |
-| `world/hitching.js` | The hitching post (úvazník) in Radim (§30.6): `buildHitching(scene)`, `HITCH` (its place, facing and the animals' slots with their rope rings). |
-| `world/settlements.js` | Settlement markers from `CONFIG.settlements` (`data/settlements.json`, §24): `getSettlements()`, `nearestSettlement(x, z)`, `settlementAt(x, z)`. |
+| `world/settlements.js` | Settlements: every village and town site, with what `data/settlements.json` adds (§24): `getSettlements()`, `nearestSettlement(x, z)`, `settlementAt(x, z)`. |
 | `world/sky.js`, `world/lighting.js` | Birds and clouds (they feed the cloud-shadow uniform); sun + hemisphere light, `SUN_DIR`, shadow-frustum follow. |
 | `shaders/` | Shader injections: `cloudShadow.js` (all lit materials), `shore.js` (terrain shore zones; `bakeShoreTextures`), `rock.js` (rock faces; `bakeRockTexture`), `water.js` (waves, ford/reed shallows); `bake.js` (`bakeTexture`: renders a GLSL pattern once into a texture at startup). The reed sway shader stays next to the reeds in `world/reeds.js`. |
 | `world/drawOrder.js` | `sortDrawOrder(scene)`: stores the triangles of static meshes front to back along the fixed view direction (instanced ones top down), so hidden pixels are rejected before shading. |
@@ -97,7 +96,7 @@ Everything outside world generation reads the world through one module, so the l
 swap what is behind it (the resident chunks, a coarse grid further out) without touching its callers.
 - **Below the facade** (they compute and own the world's arrays and import each other directly): the pure passes `src/worldgen/`,
   `world/landform.js`, `heightmap.js`, `shoreline.js`, `terrain.js`, `rockFaces.js`, `paths.js`, `placing.js` and `vegetation.js`,
-  `water.js`, `waterLevel.js`, `layout.js`, `lhotaLayout.js`, `nav/grid.js`, `nav/ground.js`; and the world-size benchmark's case module, which reshapes the heightmap itself.
+  `water.js`, `waterLevel.js`, `layout.js`, `sites.js`, `nav/grid.js`, `nav/ground.js`; and the world-size benchmark's case module, which reshapes the heightmap itself.
 - **Through the facade**: entities and spawn points, the hero (movement, animation, effects), the riding animals and wildlife animators,
   input, the map image, debug mode, and the builders that only ask about the ground (village, court, bridge, ford, reeds, rocks, rock
   town, Lhota's meshes, fire pits, hitching post, sky). They never touch `TH`, `FH`, `VCOL`, `WV` or the walk grid's arrays.
@@ -145,9 +144,9 @@ swap what is behind it (the resident chunks, a coarse grid further out) without 
 - **The passes** (`src/worldgen/`, pure, in this order; each fills its arrays in `Wd`): water bodies (river lines with width, depth and a
   level that never rises downstream, lakes with reed beds, crossings snapped to the river) → elevation (§4) → roads (§6) → forest mask →
   shores (§5.1, against the local water level) → terrain colours (§5) → rock faces (§7.3) → placement (§7.2, §10) → the static walk flags
-  (§15). The hand-built sites (Radim, Lhota, the rock town, the bridge, the ford, the reed bed) stay game code until step 4 makes them
-  prefabs; they plug into the passes through hooks: terrain stamps, their own ground colours, earthworks, site water (Lhota's moat),
-  exclusion zones for rocks and plants, forest clearings, road anchors and the cells roads avoid.
+  (§15). Since step 4 the sites are prefabs (§8): planned after the elevation from the probe, they plug into the passes through hooks:
+  terrain stamps and pads, their own ground colours, earthworks, site water (a town's moat), exclusion zones for rocks and plants,
+  forest clearings, road anchors and the cells roads avoid.
 - **Derived seeds:** `seedOf(worldSeed, pass, ...keys)` (FNV-1a + an avalanche) seeds a `mulberry32` stream per pass and key. Placement
   runs per 64-unit chunk: each pass draws its target count (density × the chunk's qualifying weight, `CONFIG.worldgen`) from
   `seedOf(seed, pass, cx, cz)`. So a chunk's content does not depend on the order of the chunks, a rebaked region equals the same region
@@ -172,7 +171,7 @@ The heightmap is the **guide height** from `elevation.png` plus 5-octave fBm (`n
 | **Guide height** | `elevation.png` (0…255 → 0…18.5, `elevationBlur` 0 in the test world): the meadow plains at 4.6, the wooded upland in the north at 15.25 behind its boundary line (cliffs of about 5 units alternating with gentle slopes of about 24), the rounded hill in the south-east (6.5 high), the river valley. |
 | **Detail noise** | fBm × `reliefAmp` [1, 5, 13] (`relief.png` 0 / 0.5 / 1; the test world uses 0.5 on the plains and 0.59 on the upland, so about ±2.5 and ±3) plus fine noise ±0.17 (`fineAmp`). |
 | **Ridges and peaks** | From `vectors.json` (crest lines with a height and width, `profile` ridge / plateau, `cliffs`; rounded cones): none in the test world. |
-| **Lhota's hill** | One broad hill south of the river, opposite Radim (centre (0.117, 0.625) ≈ world (15, 80)): a flat top at 12 inside the town ring, a low flat mound (+0.8) under the princely court, natural noisy flanks 17–27 wide, gentler (34 wide) round the two gate approaches; the river and the lake are protected. The rampart, moat and outer lip are dug into it (§34.2). `lhotaTerrain` in `world/lhotaLayout.js`. |
+| **Lhota's hill** | One broad hill south of the river, opposite Radim (centre (0.117, 0.625) ≈ world (15, 80)): a flat top at 12 inside the town ring, a low flat mound (+0.8) under the princely court, natural noisy flanks 17–27 wide, gentler (34 wide) round the two gate approaches; the river and the lake are protected. The rampart, moat and outer lip are dug into it (§34.2). Since step 4 in the test world's layers (§8.0.2); the town levels its top. |
 | **River valley** | Within `valleyWidth` 34 of every river, the noise flattens onto the valley floor (the guide height smoothed along the river, never rising downstream; the river's level is the floor minus `riverDrop` 2, never below the level downstream); the channel has the river's half-width (3.2) with sloped banks and a bed `depth` 1.4 below its level. |
 | **Lake basin** | Every lake's polygon (the test world's lake is an irregular ring at (−82, 52), level 2): the surroundings within `basinWidth` 30 sink toward 0.6 above the level, the bed is 1.8 below it, islands rise from it (none here). |
 | **Reed shelf** | On the lake's shore point nearest to its `reeds` entry (the meadow side, toward the north-west), a shallow shelf about 10 units along the shore (`length` 13 including the fades at both ends). It reaches 3–5 units into the lake (the reach varies along the shore with noise and shortens toward the ends). Its depth grows from 0.15 at the shore to 0.55 at its outer edge, then it drops to the normal lake bed. On land it forms a gentle, low mudflat bank. |
@@ -304,12 +303,81 @@ Steep slopes (terrain slope 0.5–0.75 and up) are **rebuilt as finer meshes**: 
 
 ---
 
-## 8. Village of the fortified hillfort type
+## 8. Sites: the village and town prefabs (`src/sites/`, `CONFIG.sites`, migration step 4, ARCHITECTURE-WORLD.md §9)
 
-The village centre is at (0.156, −0.22) · half, on the terrace (§4). The **30°/210° gate axis** through the centre is kept clear of buildings. The southern half holds the houses; the **northern half belongs to the princely court**.
+Every village, town and rock town is a **site** of the layer set (`vectors.json` `sites`: `id`, `prefab`, `name`, `x`, `z`, `rot`,
+`params`), planned by its **prefab**. No settlement is code any more: Radim and Lhota are two sites of the test world's layer set,
+and a new village is a new site entry.
+
+### 8.0 How a site is made
+- **The plan** (`sites/village.js`, `sites/town.js`, `sites/rocktown.js`; pure: no three.js, no CONFIG): `plan(S, K)` gets the site
+  (position, params, its own random streams `S.rng(pass)` = `seedOf(seed, 'site', id, pass)`, the roads that reach it, the points the
+  data reserves there: fire pit, respawn point, NPCs, the hero's start) and the prefab's constants (`CONFIG.sites.village` / `.town`),
+  and asks the **terrain probe** (`sites/probe.js`: the ground as the layers made it, before any site stamped it: heights, the water
+  level, river / lake / world edge, rays, clearance, a fitted plane). It returns a plain plan (ring, gates, terrace, houses, court,
+  well, gardens, fields, jetties, moat, market …) and its **problems**. The same site, params and seed give the same plan, wherever
+  and in whatever order it is planned.
+- **Ring** (`sites/ring.js`): an ellipse with the size's **mean radius** (`√(area / π)`), fitted to the ground (8 rotations × the
+  prefab's aspects: the least clipped and the flattest wins, the seed breaks ties), clipped by the water and the world's edge
+  (`ringLimits`); `s(x, z)` is the signed distance from the wall line, `side(a)` says which arcs face a river or a lake.
+- **Gates:** the first faces the road that reaches the site (a gate that several roads name faces their mean direction; roads name
+  gates by the `<site>/gate-a` … tokens, §6), the others spread round the ring at least `minGateGap` apart. `params.gateAt`
+  [deg, …] pins them (art direction, world angles `atan2(z, x)`).
+- **Terrain adaptation** (`sites/terrace.js`): a plane fitted to the natural ground under the site; up to `flatSlope` (about 8°) one
+  tilted terrace, steeper ground 2–3 stepped terraces with banks between them (nothing stands on a bank). Next to a **river** the wall
+  runs on the bank without a ditch and no house stands within `bankGap` (4) of the water; on a **lake shore** the wall stays open on
+  the water side and jetties go out. Every settlement stamps its clearing and its fields.
+- **Hooks** (`sites/index.js` `combine`): the plans of all sites as one object, `SITES` (`world/sites.js`), which the later passes
+  ask: terrain stamps and pads (elevation, `worldgen/elevation.js` `applyStamps`, `flattenPads`), road anchors and the cells roads
+  avoid (§6), ground colours and earthworks (§5, §7.3), site water (a town's moat, through `Wd.hooks.siteWater`), forest clearings and
+  the exclusion rules for rocks and plants (§10), the walk grid (`walk`, `roomy`, §15), the decks (`deckAt`, `groundY`) and the
+  map (`mapShapes`, `wallAt`, §25.1). Each hook asks only the sites whose box holds the point.
+- **Boot order** (`world/heightmap.js`): elevation without sites → probe → `planWorldSites()` → the sites' stamps → the pads → the later
+  passes with the hooks.
+- **Meshes** (`sites/build/`), each site in its own random stream `inStream(['site', id])`: `buildSites(scene)` (villages:
+  `build/village.js` with `court.js` and `hitching.js`; towns: `build/town.js`), the rock town (`build/rocktown.js`, from
+  `world/rocks.js`), the fire pits (`build/firePits.js`, §32). The crossings are not sites (§8.5).
+- **Problems** (`SITES.problems`, one console warning at boot, listed by the debug page): a house, a court or a hitching post that does
+  not fit, a moat that became a dry ditch on stepped terraces.
+
+### 8.0.1 Params (ARCHITECTURE-WORLD.md §9.2)
+| Prefab | Param | Values (default) |
+|---|---|---|
+| village | `size` | `small` / `medium` / `large` (seeded, 45 % small): houses 4–7 / 8–13 / 14–20, ring mean radius — / 22 / 30, fields 1–2 / 2–4 / 4–6 |
+| | `palisade` | small no, large yes, medium 50 % (seeded) |
+| | `gates`, `gateAt` | 1–3 (seeded); `gateAt` pins them |
+| | `court`, `courtAt` | no; in the middle of the widest arc between the gates, at half the ring's radius, or at `courtAt` (deg) |
+| | `houseMix`, `houses` | the weights of the house kinds (log, wattle, pit, long, workshop, granary, barn); an exact count |
+| | `dummies`, `hitching` | the training dummies outside gate A (§11.3), the hitching post inside beside it (§8.6) |
+| | `style` | `inland` / `lake` |
+| town | `size` | `medium` / `large` (seeded, 60 % medium): ring mean radius 34 / 46, market stalls 3 / 4, market radius 7 / 8.5 |
+| | `gates`, `gateAt` | 2–4 |
+| | `moat` | `none` / `dug` / `river` / `lake` (default: river near a river, lake near a lake, else dug); a dry ditch on stepped terraces |
+| | `court`, `courtAt` | no; on the highest natural ground between the gates, on a low mound, or toward `courtAt` |
+| | `market` | yes |
+| rocktown | `r` | its radius (15) |
+
+### 8.0.2 Radim and Lhota in the test world (`tools/bake/fromLayout.js` writes their entries)
+- **Radim**: `village`, `size: large, court, palisade, gateAt [30, 210], courtAt 300, dummies, hitching`: the old village's gate axis
+  and court side; 11 houses (3 of the 14 drawn do not fit beside the court in a ring of radius 30: reported), the court, the well,
+  gardens, log stacks, fields outside, the dummies and the hitching post.
+- **Lhota**: `town`, `size: large, moat: dug, gateAt [243, 50], court, courtAt 354, market`, `rot` −10: the old gates (A faces the
+  ford), the court in the east, 17 houses, workshops, 3 stalls, the wet moat with its bridges.
+- Their ground is now in the layers: the test world's guide elevation holds Radim's knoll (a terrace 6.4 high, r 30 × 1.23) and Lhota's
+  hill (plateau 12, the old oval × 1.144, lip 14, flanks 17–27, wider at the gates), grown to the prefabs' larger rings (the means
+  were 25 and 39.5).
+- The data at a site is site-relative (`site` + `at`, §24.1, §28): `settlements.json`, `npcs.json`, `spawners.json`,
+  `CONFIG.world.start`.
+
+### 8.0.3 The debug page (`tools/sites.html`, `tools/sites.js`)
+One site on test ground (flat, a 6° slope, a 14° slope, a river bank, a lake shore, a hill top) with a road from any direction: the
+prefab, the seed and the params on the left; the 2D plan (the ground after the stamps and pads, water, the wall, the shapes the map
+draws, gates, the reach), a 3D view of the same as blocks, and the plan's numbers and problems. The prefabs run unchanged, as at boot.
+
+The village builder's look (`sites/build/village.js`, the same for every village):
 
 ### 8.1 Houses
-- **Six houses**, each facing the village centre on a levelled pad:
+- **Houses** (the count by size, §8.0.1), each facing the village centre on a levelled pad; besides the kinds below, workshops (§34.4), granaries and barns:
   - 2 **log houses**: round log walls with interlocking corners.
   - 1 **wattle-and-daub** house: daub walls with timber posts.
   - 2 **half-sunken pit houses**: low walls, the roof almost to the ground, and a thatched porch over the entrance.
@@ -317,18 +385,18 @@ The village centre is at (0.156, −0.22) · half, on the terrace (§4). The **3
 - **Roofs:** all are **thick straw thatch**, 0.38 thick, pitched 52–54°, with 0.6–0.7 eaves, ragged drooping eave and gable edges, and a **rounded bundled ridge**.
   - Colours: golden `#C9A65A`, weathered toward the ridge `#A88A4A`, dark underside `#7E6534`.
 - **No chimneys anywhere.** Two houses, plus the court's gable smoke hole, release faint smoke wisps.
-- **Props:** a well (grey stone ring, thatched roof), two log stacks, and a 6 × 4 fenced garden with vegetable rows. The **fire pit** is no longer a village prop: every settlement has one at its data position (§32), built at the same point of the build so the `rand` stream is unchanged.
-- **Training dummies:** three, outside the ditch (§11.3). They are entities (§19.2).
+- **Props:** a well (grey stone ring, thatched roof), log stacks and fenced gardens with vegetable rows; fields outside the ring (tilled, green or ripe), jetties on a lake shore. The **fire pit** is no longer a village prop: every settlement has one at its data position (§32), built at the same point of the build so the `rand` stream is unchanged.
+- **Training dummies** (`params.dummies`): three, outside gate A (§11.3). They are entities (§19.2).
 
 ### 8.2 Palisade, rampart and ditch
-- **Ring:** a closed, rounded, slightly irregular oval (rx 26, rz 24, wobble ±5%). `s` is the signed distance outward from the palisade line.
+- **Ring:** a closed, rounded, slightly irregular oval (§8.0; wobble ±5%). `s` is the signed distance outward from the palisade line.
 - **Rampart:** a grassy bank about 1.0 high. The palisade stands on its crest (s from −0.8 to 0.8), and its inner slope runs out to s = −3.2.
 - **Palisade:** sharpened vertical logs every 0.42, with uneven heights and tilts, in weathered grey-brown `#7A6A58`, `#5E5044` and `#8C7D6A`.
 - **Ditch:** dug into the heightmap. The inner wall drops steeply from the crest; the bottom is a rounded U, **1.25 deep**, at s ≈ 2.0–2.5; the outer side slopes gently back to the ground at s = 4.4 (about 3 wide at the top).
   - Mostly dry: grassy sides, a muddy bottom, and **six small puddles** in the lowest spots.
 
 ### 8.3 Gates and gate towers
-- **Two gates**, at **30° (Gate A, south-east)** and **210° (Gate B, north-west)**, where the main paths enter.
+- **Gates** where the roads enter (§8.0); Radim's at **30° (Gate A, south-east)** and **210° (Gate B, north-west)**.
 - **Causeways:** at each gate the ditch becomes an earthen causeway (half-width 1.25). Four wooden **steps** lead from the causeway up the bank to the gate.
 - **Gate towers:**
   - a 3.4 × 3.4 tower of horizontal logs on a grey stone footing sunk into the rampart
@@ -340,7 +408,7 @@ The village centre is at (0.156, −0.22) · half, on the terrace (§4). The **3
 - `buildGateTower(scene, g, T)` takes optional sizes `T = { B, P, wallH, passH, steps }`; Radim's towers use the defaults above, Lhota's are larger (§34.3).
 
 ### 8.4 Princely court
-- **Placement:** north side of the village (angle 300°, 12.5 from the centre), facing the centre, on a pad **raised 0.35**, with open space in front of it.
+- **Placement** (`params.court`): in the widest arc between the gates or at `courtAt`, at half the ring's radius (Radim: 300°), facing the centre, on a pad **raised 0.35**, with open space in front of it.
 - **Long house:** **21 × 7.5** (measured **2,876 tris**).
   - Walls: horizontal logs (`#7A5A3C`, `#6B4A2F`, `#8C6A48`) with **notched, overlapping corners**, darker gaps between the logs, and a low grey stone sill.
   - Front: a **covered porch** along 70% of the front long side, on carved posts, with a shingled lean-to roof; a **wide double main door** in the middle; small windows with open **shutters** front and back.
@@ -352,14 +420,15 @@ The village centre is at (0.156, −0.22) · half, on the terrace (§4). The **3
   - **Raised granary** on posts with mushroom stones, a shingle roof and a ladder (measured 580 tris).
   - **Open stable or shed** with a lean-to roof, hay and a manger (measured 368 tris).
 - **Collision:** walls, fences, outbuildings and the porch posts are blocked. The courtyard is reached through its gateway (checked with A*).
-- `buildCourt(scene, K)` builds any court descriptor of the same shape as `COURT` (`layout.js`): Lhota's court is the second (§34.5).
+- `buildCourt(scene, K)` builds the plan's court (a village's or a town's, §34.5).
 
-### 8.5 Bridge
+### 8.5 Crossings: bridge and ford (`sites/crossings/`)
+The crossings of the layer set (`vectors.json` `crossings`, snapped to the river) are not sites: `buildCrossings(scene)` builds every one, each in its own stream `['site', id]` (the ford's stones and foam, §9; `world/layout.js` `BRIDGES`, `FORDS`; the near end faces the nearest village or town).
 - A wooden plank bridge with an arched deck, railings and piles. It crosses the river at the crossing `bridge` of the layer set (snapped to the river), perpendicular to the flow.
 - The deck is walkable. `groundY()` follows the deck height.
 
-### 8.6 Hitching post (`world/hitching.js`, `CONFIG.hitching`)
-An úvazník inside the palisade, a few units from gate A (polar `a` 2°, `r` 19 from the village centre), facing the village: a wooden rail (`length` 5.2, `height` 1.05) on three posts with a lower rail between them, a rope ring at each of the three slots (`slots`, along the rail), a heap of hay at one end and a wooden water trough with water at the other. The riding animals stand in the slots `stand` (1.3) in front of the rail, heads to it, each tied by a rope from its halter to its ring (§30.6). The rail, the hay and the trough block their cells on the walk grid. Built after `finalizeGrid` without `rand` (the hay tufts come from a hash), so the world is unchanged. Neither the post nor the animals can be targeted or attacked.
+### 8.6 Hitching post (`sites/build/hitching.js`, `CONFIG.hitching`, `params.hitching`)
+An úvazník inside the palisade beside gate A (`CONFIG.sites.village.hitching`: 28° from the gate, at 0.76 of the ring's radius), facing the village: a wooden rail (`length` 5.2, `height` 1.05) on three posts with a lower rail between them, a rope ring at each of the three slots (`slots`, along the rail), a heap of hay at one end and a wooden water trough with water at the other. The riding animals stand in the slots `stand` (1.3) in front of the rail, heads to it, each tied by a rope from its halter to its ring (§30.6). The rail, the hay and the trough block their cells on the walk grid. Built after `finalizeGrid` without `rand` (the hay tufts come from a hash), so the world is unchanged. Neither the post nor the animals can be targeted or attacked.
 
 ---
 
@@ -671,7 +740,7 @@ One central object, `gameState`, holds **all data that changes during play**, as
 - **`EntityManager`**: `add`, `remove`, `get(id)`, `all()`, `count`, `byType(type)`, `newId(type)`, `near(x, z, r, { type, alive, exclude, filter })` (sorted by distance, the entity radius counts), `update(dt, t)` and `syncMeshes()` each frame, the `aiPaused` flag (set while the character window is open), and the save binding: `applyState(scene)` after a load and `serializeEntities()` for a save. Queries are linear scans, which is fine for tens of entities.
 - **`Fighter`** (base of `Player` and `Enemy`): the character model dressed from `state.equipment` (`buildCharacterModel`, `setEquipmentModel`), getters `equipment`, `weaponId`, `weapon` (stats of the weapon in hand, or bare hands), `skill(key)`; `setVanish(k)` (sinks and fades the body) and `dispose()` (frees its geometries and materials when removed); `refreshEquipment()` after the equipment changed (swing timer weapon, meshes); the swing-timer state (`combat`, transient), `onHit` (health, hit flash, knockback, death), `onBlock` (shield raise), regeneration, separation, walk-grid-safe `tryMove`, and the per-frame `updateFighter` (swing timer, knockback, regen, flash, block timer, ground height, animation). See §20.6.
 - **`Player`** (`type 'player'`, id `player`): the hero, a `Fighter` with team `hero`, starting with `CONFIG.player.equipment`. `skill(key)` reads `gameState.skills` (§22). Its `update` runs walking and wading (`hero/movement.js`, slowed by the load), then `updateFighter`. `target` / `setTarget(e)` hold the combat target; path, speed, swing timer and walk phase are transient and reset on load or teleport. `teleport(x, z)` moves it straight to a point (and the ridden animal with it). Riding (§30): `riding` (the ridden `Mount`), `startMount(m)` / `startDismount(x, z)`, `mounting` (a mount-up or step-down is playing), `damageReduction` (the animal's). At 0 health it dies and, 3.8 s later (`death.fadeDelay + fadeTime + holdTime`), `respawn()`s at the respawn point of the **settlement nearest the place of death** with **50%** health (`death.health`), keeping equipment and pack (§24). The equipment is saved (`equipment`).
-- **`Dummy`** (`type 'dummy'`, ids `dummy-0` … `dummy-2` in config order): adopts the mesh that `world/village.js` builds during generation (that builder draws from `rand`, so it stays in the boot order). Flash and wobble are transient; `hits` is saved. Indestructible.
+- **`Dummy`** (`type 'dummy'`, ids `dummy-0` … `dummy-2` in config order): adopts the mesh that `sites/build/village.js` builds during generation (that builder draws from `rand`, so it stays in the boot order). Flash and wobble are transient; `hits` is saved. Indestructible.
 - **`Enemy`** (`type 'enemy'`): a **dynamic** `Fighter` with team `enemies`, spawned by a spawn point (`spawners.js`), whose behaviour comes from its row in `data/enemies.csv` (`CONFIG.enemies`, via `enemyDef(kind, member)`: look, skills, gear, speeds, ranges, respawn time, loot table). `state.enemyType` is its **kind**; member `i` of a spawn point uses the `i`-th row of the kind (repeating; saved as `member`, older saves use the slot). `loseTarget()` drops the hero as target (used when the hero dies). A dead enemy records `diedAt` (game time); its body sinks and fades during the last `loot.sinkTime` (1.5 s) before `loot.corpseTime` (120 s) and is then removed. `skill(key)` returns the type's fixed value. State machine `idle / patrol / chase / attack / dead`, each state with optional `enter` / `exit` and `update` (§20.7). Movement follows an A* path re-planned every 0.4 s. While `aiPaused`, it stands still (no AI, no swing timer) and only breathes. Saved: `enemyType`, `ai`, `homeX`, `homeZ`, `wander`, `spawner`, `slot`, `diedAt`, `equipment`, plus the base fields.
 - **`LootBag`** (`type 'loot'`, ids `loot-N`): a **dynamic** entity (§21.3): a small sack mesh and `state.items` (item instances). Not hittable. `dropIntoBag(scene, entities, x, z, items, { expiresAt })` adds items to a bag of the same kind (expiring or not) within 1.2 units or spawns a new one (stackables join a stack); `rollEnemyLoot(enemy)` rolls a dead enemy's drops. An emptied bag is removed. A bag with `expiresAt` (an enemy's drop) sinks during its last 1.5 s and is removed with its contents at that game time; bags the hero drops never expire.
 - **`spawners.js`**: `createSpawners(ctx)` finds the spawn points of `CONFIG.spawners` (`data/spawners.json`, no `rand`); `sync()` spawns all members of a spawn point that has no state yet (new game, old save), `update()` runs the respawn timers (§20.7).
@@ -742,8 +811,10 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
   - **scene**: per drawable object, a hash of its geometry attributes and index, instance matrices and colours, world matrix,
     material and flags;
   - **programs**: a hash of the source of every compiled shader;
+  - **chunks** (since step 4): per 32-unit chunk a hash of the heights, colours, path and forest masks and the walk grid, so a report
+    lists which chunks a change touched;
   - **views**: 12 screenshots at 1280 × 720 (Radim, the ford, the bridge, Lhota, its moat, the reeds, the rock town, the lake, and the
-    four quarters at the minimum zoom).
+    four quarters at the minimum zoom; the sites' views from the layer set's sites, the moat view at the step-3 spot).
 - **Deterministic runs:** `debug/regressSeed.js`, imported first by `main.js`, seeds `Math.random` (AI, animation phases, three.js ids)
   and switches the game to its own save slot (`<storageKey>.regress`, emptied first), so every run starts as a new game and the
   player's save is never touched. Two runs of the same code then agree in every hash; the screenshots differ only by ±1 of a colour
@@ -753,6 +824,12 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
   difference. `identical` = bit for bit; `ok` = every hash equal and every view within ±1. The report is also printed to the console
   (`[regress] …`) and kept in `window.regressResult`; the game then starts as usual.
 - **Step 3** changed the world on purpose; its comparison with step 2 is in §3.1.
+- **Step 4** (2026-12-21, `?regress=step4&against=step3`) changed the sites on purpose. Shaders identical; every data hash and view
+  differs. Of the 66 049 height vertices 37 315 are identical, 28 232 changed inside the two sites' footprints (Lhota's hill within 105
+  of its centre, Radim within its reach of 67 with the fields) and 502 along the roads that now leave from the generated gates;
+  **none elsewhere**. Trees and rocks moved only in the 64-unit placement chunks those touch (the rock-town view: Radim's chunk);
+  the reeds view differs by 539 pixels, the ford's stones by their new stream. Before/after of Radim, Lhota and the moat:
+  `tools/results/step4_before_after_*.png`.
 - **Comparing with older code:** run the old commit from a git worktree with the check copied in (the same 3 lines in `main.js`) on
   another port, and copy its `regress_<label>*` files into `tools/results/`.
 
@@ -866,7 +943,7 @@ Enemies follow exactly the same swing rules (own weapon, recharge only within 2�
 - **Bandit** (kind `bandit`, the test kind; every row of `enemies.csv` has the same stats): health 45, damage × 0.6, fixed skills dagger 20 / sword 20 / axe 20 / blocking 20 (hit chance 94%), walk 2.2, run **4.4** (the hero walks 5.5, so the hero can always disengage), sight 9, lose 16, **respawn time 60 s**. Hood and cape (unless a head piece is worn), brown tunic.
 - **Variants** (one row each in `enemies.csv`; member i of a spawn point uses the i-th row of its kind, `i % 4`): `bandit_axe` Bronzová sekera, Prošívanice, Ovinky · `bandit_sax` Bronzový sax, Kožená čepice, Kožená zbroj, Ovinky · `bandit_sword` Bronzový meč, Kožená čepice, Prošívanice, Kožené chrániče, Dřevěný štít (block chance 15%) · `bandit_bearded` Bronzová bradatice, Bronzová přilba, Bronzová šupinová zbroj, Ovinky. An enemy row with a two-handed weapon and a shield is an error (the shield is dropped). Enemies wield a single weapon (no second dagger).
 - **Loot:** on death **each worn armour piece, shield and weapon has only a 10% chance** (`loot.equipmentChance`) to go into the bag, otherwise it is destroyed; plus its loot table `bandit` (`data/loot.csv`): 2–15 zlaťáků always and Chléb with 35% chance (§21.3).
-- **Spawn points** (`data/spawners.json`, `entities/spawners.js`): each entry is plain data `{ id, type (enemy kind), count, near, search, spread, wander, habitat? }`. The point is the free cell within `search` of `near` that best fits `habitat`: `edge` (default: forest density closest to 0.45), `meadow` (no forest within 5 units, flat, lowland), `forest` (density near 0.75), `deepForest` (forest all round within 6 units), `upland` (on the ridge), `rocks` (inside the sandstone rock town), `ravine` (a dark, damp hollow: forest all round within 6 units, lower than the ground 8 units round it, near water scores a little better, and no path within 8 units); water cells are skipped. **Aggressive and pack animals** never get a point closer than `spawning.safeDistance` (30) + their wander radius to a settlement's edge (a console warning if the whole search square is too close). The wildlife spawn points are listed in §31.4. `bandit-camp` places **4 bandits** near the village-relative point (28, −26): the free cell within 8 units whose forest density is closest to 0.45 (a forest edge) becomes the spawn point, and the members' places lie on a golden-angle spiral around it (2.2 units). Measured camp: about (48, −54), east of the village beyond the ring. This uses no `rand`, so the world is unchanged. Enemies are dynamic entities with ids `<spawner>-N` (e.g. `bandit-camp-5`); a respawned member gets a new id.
+- **Spawn points** (`data/spawners.json`, `entities/spawners.js`): each entry is plain data `{ id, type (enemy kind), count, site, at, search, spread, wander, habitat? }` (`at`: units from the centre of the site `site`, §8). The point is the free cell within `search` of `at` that best fits `habitat`: `edge` (default: forest density closest to 0.45), `meadow` (no forest within 5 units, flat, lowland), `forest` (density near 0.75), `deepForest` (forest all round within 6 units), `upland` (on the ridge), `rocks` (inside the sandstone rock town), `ravine` (a dark, damp hollow: forest all round within 6 units, lower than the ground 8 units round it, near water scores a little better, and no path within 8 units); water cells are skipped. **Aggressive and pack animals** never get a point closer than `spawning.safeDistance` (30) + their wander radius to a settlement's edge (a console warning if the whole search square is too close). The wildlife spawn points are listed in §31.4. `bandit-camp` places **4 bandits** near the village-relative point (28, −26): the free cell within 8 units whose forest density is closest to 0.45 (a forest edge) becomes the spawn point, and the members' places lie on a golden-angle spiral around it (2.2 units). Measured camp: about (48, −54), east of the village beyond the ring. This uses no `rand`, so the world is unchanged. Enemies are dynamic entities with ids `<spawner>-N` (e.g. `bandit-camp-5`); a respawned member gets a new id.
 - **Respawn:** a member's timer starts at its death and lasts its row's `respawnTime`. When it is due, the member comes back at its place with full health only while the hero is **farther than 25 units** (`spawning.minHeroDistance`) from the spawn point **and** none of the members' places is on screen (projected through the camera, with a 0.15 margin); otherwise it **waits** until both hold. A body still lying there is removed at that moment. The state (`gameState.spawners`: each slot's enemy id and pending `respawnAt`) is saved, so timers survive save / load.
 - Saved per bandit (always, as dynamic entities): position, health, AI state (a fight in progress loads as `idle`), home point, wander radius, spawn point and slot, equipment, `dead` and `diedAt`.
 - **Paused AI:** while the character window, the full map or the trade window is open, enemies stand still (no AI, no swing timer, no regeneration).
@@ -1012,12 +1089,12 @@ At startup a second small `WebGLRenderer` (offscreen canvas, transparent, its ow
 ## 24. Settlements, death and respawn
 
 ### 24.1 Settlements (`world/settlements.js`, `CONFIG.settlements`)
-Each settlement is plain data: `{ id, name, type: 'village' | 'town', center, radius, respawnPoint, firePit }` (`firePit` [x, z]: its one fire pit, §32), positions in world units relative to the village centre (like the dummies). **A new settlement needs only a new entry** in the config. `getSettlements()` resolves them to world coordinates on first use (after the walk grid exists; the respawn point snaps to the nearest free cell; no `rand`), `nearestSettlement(x, z)` and `settlementAt(x, z)` query them.
+Every village and town site (§8) is a settlement: `{ id, name, type (its prefab), x, z, radius, respawnAt, firePit }`. `data/settlements.json` adds to a site by its `site` id: `name` (default the site's), `radius` (default the ring's radius + 7), `respawnPoint` and `firePit` ([x, z] from the site's centre, default the centre); the prefab keeps its buildings clear of them. **A new settlement is a new site** in the layer set. `getSettlements()` resolves them on first use (after the walk grid exists; the respawn point snaps to the nearest free cell; no `rand`), `nearestSettlement(x, z)` and `settlementAt(x, z)` query them.
 
-| Id | Name | Type | Centre | Radius | Respawn point | Fire pit |
-|---|---|---|---|---|---|---|
-| `radim` | Radim | village | (0, 0) | 32 | (3, 2): the hero's start point, measured world (22.5, −26.5) | (−4.5, 1): the open ground west of the centre |
-| `lhota` | Lhota | town | (−5, 108.2): world (15, 80), the hilltop south of the river | 46: just past the walkable inside along the oval's long axis, so the name shows on the bridges | (−5.5, 111.7): beside the market, world (14.5, 83.5) | (−3, 106.7): the market square, world (17, 78.5), open toward the camera (debug check: not hidden) |
+| Site | Name | Prefab | Radius | Respawn point | Fire pit |
+|---|---|---|---|---|---|
+| `radim` | Radim | village (large) | ring + 7 | (3, 2): the hero's start point (`CONFIG.world.start`) | (−4.5, 1): the open ground west of the centre |
+| `lhota` | Lhota | town (large, dug moat) | ring + 7 | (−0.5, 3.5): beside the market | (2, −1.5): the market square |
 
 ### 24.2 Place name (`ui/placeName.js`, `#placename` in `index.html`)
 Walking into a settlement's radius shows its **plain name** ("Radim"; the settlement type stays in the data but is not shown) at the top centre of the screen, in a serif face: it fades in, stays and fades out over `placeName.time` (3.2 s). Leaving and entering again shows it again; it also shows at the start of a game and after waking up in a settlement.
@@ -1088,7 +1165,7 @@ Unexplored areas and the area outside the world show **parchment** (a code-gener
 - **Selling** (both merchants: `npcs.json` `buys` "all"; a list of item types limits it, no `buys` = buys nothing): **right-click** an item in the pack sells 1 piece, **Shift + right-click** the whole stack, for **round(price × `trade.sellRatio` 0.4), at least 1 zlaťák** per piece (`shops.js` `sellPrice`). Merchants have unlimited money. The currency cannot be sold; worn items are not in the pack, so they cannot be sold. An item whose price is **≥ `trade.confirmValue` (50)** asks first over the window ("Prodat Medvědí drápy × 2 za 48 zlaťáků?", **Prodat** / Enter, **Zrušit** / Esc). The coins go onto the coin stack (or into the freed cell); the weight limit counts the coins. The pack tooltip shows "Prodej: N zlaťáků / ks" (and the whole stack's worth) with the right-click hints, or "… tohle nekupuje". A sale shows "Prodáno: … za N zlaťáků".
 - **Zpětný odkup** (buyback): the last **5** sales to this merchant (`trade.buyback`; this session only, not saved) are a row under the goods, each with what the hero got for it; double-click, right-click or drag it into the pack buys it back for that price (all pieces of that sale).
 - **Goods are data:** one row per item in `data/merchants.csv` (`merchantId`, `itemId`, `price` (empty = the item's price), `stock` (empty = unlimited; a limited stock counts down for the session only)), read into `CONFIG.merchants[shop].stock = [{ id, price, stock }]`. Bořek: Pečené maso 5, Chléb 3 and Zelí 2 zlaťáky, all unlimited. A new merchant = new rows in `merchants.csv` and an NPC in `data/npcs.json` with that `shop`.
-- **Zkušební kupec** (test merchant, a development tool): stands in Radim a few steps from Bořek, across the street (`pos` [2.5, −0.3], snapped to a free cell clear of the respawn point and of roofs), facing the same way. He is clearly not a villager: a **purple tunic**, dark purple trousers, dark hair, no beard and a **purple coin pouch** (`look.pouch` `#8A4FC2`, its worn bottom darker). He trades exactly like Bořek (right-click, walk there, the same window, buying, money, weight and room checks).
+- **Zkušební kupec** (test merchant, a development tool): stands in Radim a few steps from Bořek, across the street (`site` radim, `at` [2.5, −0.3], snapped to a free cell clear of the respawn point and of roofs), facing the same way. He is clearly not a villager: a **purple tunic**, dark purple trousers, dark hair, no beard and a **purple coin pouch** (`look.pouch` `#8A4FC2`, its worn bottom darker). He trades exactly like Bořek (right-click, walk there, the same window, buying, money, weight and room checks).
   - **Flag:** `data/config.json` `testMerchant` (default `true`); with `false` he is not created at all (his `npcs.json` entry has `"flag": "testMerchant"`). He is never saved.
   - **Stock generated from the item registry** (`items/shops.js` `buildTestShop`, once at startup): every item in `ITEMS` (weapons, shields, armour, foods, misc items, from every data table) **except the currency**, for `testShop.price` (1) zlaťák each, unlimited. His shop id is `testShop.id` (`test`, not in `merchants.csv`). A new item appears in his shop with no other change.
   - **Sections:** the goods are grouped by `testShop.sections` (in order): **Zbraně** (type weapon; by weapon class dagger → sword → axe, then by average damage), **Štíty** (type shield; by block chance), **Zbroj – hlava / hruď / nohy** (type armor and that slot; by AR), **Jídlo** (type food; by category maso → ovoce/zelenina → ostatní, then by HP bonus), **Trofeje** (type trophy; by price), **Ostatní** (no type: everything no other section took; by name). A section matches by `type` and optionally `slot`; the first match wins; ties sort by the Czech name. Sort keys: `weaponClass`, `damage`, `ar`, `block`, `foodCategory`, `hpBonus`, `price`, `weight`, `name`, a leading `-` for high to low. Without an Ostatní section the leftovers get one at the end, so a new item type is never lost; empty sections are not shown (Ostatní is empty now: the only misc item is the currency). A new section is a new entry in the list.
@@ -1099,7 +1176,7 @@ Unexplored areas and the area outside the world show **parchment** (a code-gener
 
 ### 26.5 Config
 Gameplay values in `data/config.json` (§28), the rest in `src/config.js`:
-`player { maxHealth 50, startCoins 25, inventory [] }`; `healthBar { pxPerHp 1.68, minHeight 63, maxHeight 231, tick 25, drain 10, trailDelay 0.35, trailSpeed 3, flashTime 0.22, low 0.2 }`; `food { blinkAt 30, categories [{ id 'maso', name 'Maso' }, { id 'ovoce_zelenina', name 'Ovoce/zelenina' }, { id 'ostatni', name 'Ostatní' }] }`; `npcs [{ id, name, role, shop, flag?, pos (relative to the village centre, snapped to the nearest free cell), face, look (+ pouch colour) }]`; `testMerchant true`; `testShop { id 'test', price 1, sections [{ title, type?, slot?, sort? } × 8] }`; `npc { talkRange 2.5, leaveRange 4, faceRange 5, turnSpeed 4, pickPx 34, pouch { height 2.45, bob 0.07, bobSpeed 1.8, spin 0.9, scale 1.4 } }`; `data/merchants.csv` borek: roast_meat 5, bread 3, zeli 2, all stock empty; colours `cabbage`, `cabbageLight`, `cabbageDark`; `trade { buyMany 5, sellRatio 0.4, confirmValue 50, buyback 5 }`; `npcs[].buys` ("all" or item types).
+`player { maxHealth 50, startCoins 25, inventory [] }`; `healthBar { pxPerHp 1.68, minHeight 63, maxHeight 231, tick 25, drain 10, trailDelay 0.35, trailSpeed 3, flashTime 0.22, low 0.2 }`; `food { blinkAt 30, categories [{ id 'maso', name 'Maso' }, { id 'ovoce_zelenina', name 'Ovoce/zelenina' }, { id 'ostatni', name 'Ostatní' }] }`; `npcs [{ id, name, role, shop, flag?, site, at (units from that site's centre, snapped to the nearest free cell), face, look (+ pouch colour) }]`; `testMerchant true`; `testShop { id 'test', price 1, sections [{ title, type?, slot?, sort? } × 8] }`; `npc { talkRange 2.5, leaveRange 4, faceRange 5, turnSpeed 4, pickPx 34, pouch { height 2.45, bob 0.07, bobSpeed 1.8, spin 0.9, scale 1.4 } }`; `data/merchants.csv` borek: roast_meat 5, bread 3, zeli 2, all stock empty; colours `cabbage`, `cabbageLight`, `cabbageDark`; `trade { buyMany 5, sellRatio 0.4, confirmValue 50, buyback 5 }`; `npcs[].buys` ("all" or item types).
 
 ## 27. Quests and dialogue (`quests/`, `ui/dialogueWindow.js`, `ui/journal.js`)
 Quests and dialogues are **data**: a new quest is a new entry in `data/quests.json`, a new conversation a new entry in `data/dialogues.json` (and the NPC that speaks it gets `"dialogue": "<id>"` in `data/npcs.json`); their formats are described in `quests/quests.js` and `quests/dialogues.js`. No code changes are needed for either.
@@ -1334,7 +1411,7 @@ gear, so they never drop equipment.
 | centipedes-ravine | centipede × 2 | ravine | (−41, −122), (−49, −119): a forest hollow on the upland, north-west of the rock town's edge, no path within 8 units | 6 |
 
 Herds graze on the meadows round Radim (livestock may come close); every aggressive or pack animal is at least 30 units beyond
-Radim's radius (the nearest: wolves-upland, 52; the centipedes about 113 from Radim's centre) and Lhota's: **boar-south moved** from (−55, 83) (8 units outside Lhota's edge) to the deep forest in the far south-west, `near` (−112, 144), measured (−90, 123), about 113 from Lhota and 30 from the moose. The bandit camp's place is unchanged.
+Radim's radius (the nearest: wolves-upland, 52; the centipedes about 113 from Radim's centre) and Lhota's: **boar-south moved** from (−55, 83) (8 units outside Lhota's edge) to the deep forest in the far south-west, `at` (−112, 144) from Radim, measured (−90, 123), about 113 from Lhota and 30 from the moose. The bandit camp's place is unchanged.
 
 ### 31.5 Models and animation (`animals/`, `CONFIG.animalLooks`, `CONFIG.animalAnim`)
 - **Quadrupeds** reuse the mount system (§30.5): the same 37-bone skeleton and gait kit, built for each species' proportions
@@ -1423,10 +1500,10 @@ bear toughness 3, regen 0.6 → iron + bronze / iron armour 48–50%, bronze 33�
 undulate, bob }, wave, wavelength, moveBlend, runBlend, halfLength, rattle { plate, leg, freq, fade, speed }), `animalLooks.centipede`
 (scale 1, radius 0.75, the colours), `colors.animalSilhouette`, the meat and hide colours and the trophy colours. `data/config.json`: `animal.idleTime`, `spawning.safeDistance`.
 
-## 32. Fire pits and cooking (`world/firePits.js`, `items/cooking.js`, the Ohniště panel in `ui/charWindow.js`)
+## 32. Fire pits and cooking (`sites/build/firePits.js`, `items/cooking.js`, the Ohniště panel in `ui/charWindow.js`)
 
 ### 32.1 The fire pit
-- **Exactly one per settlement**, at `firePit` in `data/settlements.json` (relative to the village centre, like the NPCs; `data/load.js` warns and uses the centre when it is missing). It must stand in an **open central spot the isometric camera sees whole**: no building, palisade, tree or NPC in front of it. Radim's moved from behind a house to (−4.5, 1), west of the centre: flat, every cell within 2 units free, no NPC or animal within 3 units, nobody in front of it on screen, and none of its rays to the camera blocked.
+- **Exactly one per settlement**, at `firePit` in `data/settlements.json` (units from the site's centre, like the NPCs; without it the pit is at the centre). It must stand in an **open central spot the isometric camera sees whole**: no building, palisade, tree or NPC in front of it. Radim's moved from behind a house to (−4.5, 1), west of the centre: flat, every cell within 2 units free, no NPC or animal within 3 units, nobody in front of it on screen, and none of its rays to the camera blocked.
 - **Model:** 8 grey stones in a ring (r 0.7), 4 crossed logs, two forked **spit posts** (±0.88, fork at 1.02), 4 flickering flame cones and a warm point light (`fireLight`) and a thin smoke plume (3 puffs). Blocked on the walk grid within 0.9 units (`markBlocked`), kept clear of vegetation within 1.5.
 - **Occlusion check** (`firePitOcclusion(scene, pit)`): 8 points of the pit (its centre at two heights, the stone ring, the spit ends) cast a ray toward the camera (`ISO_DIR`) against the village, vegetation and rocks (transparent parts skipped). More than `CONFIG.firePit.occludedShare` (25 %) blocked = occluded. Debug mode runs it on every pit when it is turned on (§19.5). Radim's old place: 50 % blocked by a house; the new one: 0 %.
 
@@ -1458,21 +1535,24 @@ undulate, bob }, wave, wavelength, moveBlend, runBlend, halfLength, rattle { pla
 - Labels are hidden while the menu or the character creation is open (the timers stop too). Health bars of enemies, animals and NPCs are 60 % of their former height (3.6 px, the length unchanged, §20.5).
 - **Config** (`src/config.js`): `nameLabels { showTime 5, fadeTime 0.5, fontSize 15, scaleMin 0.7, scaleMax 2, barGap 7, smooth 0.25, fallbackTop 2.2, lift { human, quad, spider, centipede, stag, moose }, colors { neutral, friendly, hostile } }`.
 
-## 34. Lhota, the fortified town (`world/lhotaLayout.js`, `world/lhotaTown.js`, `world/lhota.js`, `CONFIG.layout.lhota`)
+## 34. The town prefab: Lhota (`sites/town.js`, `sites/build/town.js`, `CONFIG.sites.town`)
 A second, larger settlement on the far side of the river from Radim: a walled town on a hilltop, reached from Radim over the
-ford. Everything is generated from `CONFIG.layout.lhota` (sizes, ring, moat, gates, town plan); the settlement entry (name,
-radius, respawn point, fire pit) is data in `data/settlements.json` (§24.1).
+ford. Since step 4 it is the `town` prefab (§8) on the site `lhota` (`size: large`, `moat: dug`, `gateAt [243, 50]`, `courtAt 354`);
+the plan places the ring, gates, market, houses, workshops, gardens, pits, woodpiles and the court from the params and the seed, so
+the numbers below are the look and the rules, and the counts and positions are the generator's. The settlement entry (name,
+respawn point, fire pit) is data in `data/settlements.json` (§24.1).
 
 ### 34.1 The hill
-- Where the two small hills south of the river were (§4), one **broad hill** centred at (0.117, 0.625) ≈ world (15, 80).
+- Where the two small hills south of the river were (§4), one **broad hill** centred at (0.117, 0.625) ≈ world (15, 80); since step 4
+  it is part of the test world's layers (`tools/bake/fromLayout.js`, grown ×1.144 to the large town's ring), the town only levels its top.
 - **Flat top at 12** inside the ring, with a **low flat mound** (+0.8, flat within 11 of the court, easing out by 18) under the
   princely court: the town's highest point.
 - **Flanks** 17–27 wide (noise), widened to 34 round the two gate approaches so the paths climb gently; the river and the
   lake keep their banks (the hill fades out before them). `lhotaTerrain` runs in `rawHeight` after the reed shelf.
 
 ### 34.2 Ring, rampart and moat
-- **Ring:** an irregular rounded oval (`rx` 51, `rz` 30.5, turned −10°, wobble 0.055), scaled so the **enclosed area is 2.5 ×
-  Radim's** (Radim's ring 1,962 units² → Lhota 4,904). `lhotaS(x, z)`: signed distance from the palisade line (− inside).
+- **Ring:** an irregular rounded oval fitted to the hill (§8.0; aspect 1.25–1.75, wobble 0.055), mean radius 46 for a large town
+  (34 medium). `lhotaS(x, z)`: signed distance from the palisade line (− inside).
 - **Rampart:** an earthen bank on the hilltop edge, crest +1.8 at the palisade, inner foot 6 units in, outer face down to the moat.
 - **Moat:** water-filled, 5–6 wide at the water (inner bank 1–2.6, outer bank 6.8–8.8 from the palisade), bed 2.9 below the
   top, water at **10.9** (top − 1.1: `WM`; `waterLevelAt(x, z)` gives it inside the moat and the normal level `WL`
@@ -1491,7 +1571,7 @@ radius, respawn point, fire pit) is data in `data/settlements.json` (§24.1).
 - **Wall-walk (ochoz):** a plank walkway along the inner side near the top (deck 2.35 above the crest, 1.05 wide, 0.75 in
   from the logs) on two rows of posts every 2.2, cross beams, three plank runs and a two-rail railing on the inner edge;
   **stairs** (flights down the rampart's inner slope) and **leaning ladders** at six places. Decorative: not walkable.
-- **Gates:** two, on roughly opposite sides: **A** (243°) faces the ford, **B** (50°) faces the south-east countryside.
+- **Gates:** 2–4 (§8.0); Lhota's two on roughly opposite sides: **A** (243°) faces the ford, **B** (50°) faces the south-east countryside.
   Gate towers in Radim's style (`buildGateTower` with sizes): 5.2 wide, walls 4.4, a passage **3.6 wide and 3.3 high** (2 ×
   Radim's width, high enough for a wagon), two large open door leaves, gallery, shingled roof and vane.
 - **Bridges:** at each gate a sturdy plank bridge (3.6 wide, slightly arched) crosses the moat from the gate to the outer
@@ -1501,7 +1581,7 @@ radius, respawn point, fire pit) is data in `data/settlements.json` (§24.1).
   (half-width 1.7), so the town can only be entered **over the two bridges and through the gates**. Riding animals fit
   (checked with A* for the donkey, gelding and warhorse, clearance 1.2–1.5, through both gates).
 
-### 34.4 Inside the town (`CONFIG.layout.lhota.town`, positions relative to the centre)
+### 34.4 Inside the town (`CONFIG.sites.town`: densities and sizes; the plan places them)
 - **12 houses** in Radim's style (`houseGeometry`: log, wattle-and-daub, long houses and sunken houses; thatched, no
   chimneys), two long houses with smoke through the thatch; doors face the market.
 - **3 workshops:** open-sided sheds (corner posts, plank back wall, thatched gable roof), a workbench with a hammer, an axe

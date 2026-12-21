@@ -1,28 +1,28 @@
-// Fire pits: exactly one per settlement (data/settlements.json `firePit`, relative to the village centre), in an open central
+// Fire pits: exactly one per settlement (data/settlements.json `firePit`, units from the site's centre), in an open central
 // spot the isometric camera sees. Each pit: a ring of stones, crossed logs, flickering flames with a point light, a thin
 // smoke plume, and a spit on two forked posts. While meat cooks in it (gameState.firePits, items/cooking.js) the pieces hang
 // on the turning spit, raw red turning brown with the progress, with sizzle sparks and thicker smoke; cooked meat stays on the
 // spit browned until it is taken.
-// Built inside buildVillageProps (village.js) at the place the single village fire had, so the world's rand stream is
-// unchanged. The debug check `firePitOcclusion` casts rays from the pit toward the default camera (ISO_DIR) and reports
+// Built with its village or town (sites/build/), in that site's random stream. The debug check `firePitOcclusion` casts rays from the pit toward the default camera (ISO_DIR) and reports
 // any building, palisade, tree or rock in the way.
 import * as THREE from 'three';
-import { CONFIG } from '../config.js';
-import { rr } from '../utils/random.js';
-import { M4, jitter, merge, paint } from '../utils/geometry.js';
-import { C, VX, VZ } from './constants.js';
-import { matVC } from './materials.js';
-import { heightAt } from './worldData.js';
-import { markBlocked, markOccupied } from '../nav/grid.js';
-import { gameState } from '../state/gameState.js';
-import { ISO_DIR } from '../camera/camera.js';
+import { CONFIG } from '../../config.js';
+import { rr } from '../../utils/random.js';
+import { M4, jitter, merge, paint } from '../../utils/geometry.js';
+import { C } from '../../world/constants.js';
+import { matVC } from '../../world/materials.js';
+import { heightAt } from '../../world/worldData.js';
+import { markBlocked, markOccupied } from '../../nav/grid.js';
+import { gameState } from '../../state/gameState.js';
+import { ISO_DIR } from '../../camera/camera.js';
+import { settlementDefs } from '../../world/settlements.js';
 
 export const firePits = [];   // [{ id (the settlement's), name, x, y, z, group, flames, light, spit, meat: [mesh], meatMat, sparks, smoke }]
 
 const SPIT_Y = 1.02, POST_X = .88;
-export function buildFirePits(scene) {
-  for (const S of CONFIG.settlements) {
-    const fp = S.firePit || S.center, x = VX + fp[0], z = VZ + fp[1], parts = [];
+export function buildFirePit(scene, siteId) {   // the fire pit of the settlement at that site
+  for (const S of settlementDefs()) { if (S.id !== siteId) continue;
+    const x = S.firePit.x, z = S.firePit.z, parts = [];
     for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; parts.push(paint(jitter(new THREE.DodecahedronGeometry(.2, 0), .08), C.rock, M4(Math.cos(a) * .7, .1, Math.sin(a) * .7))); }
     for (let i = 0; i < 4; i++) parts.push(paint(new THREE.CylinderGeometry(.07, .07, 1, 5), C.wood, M4(0, .18, 0, Math.PI / 2 - .35, i * .8, 0)));
     for (const s of [1, -1]) {   // the spit's forked posts, outside the stones

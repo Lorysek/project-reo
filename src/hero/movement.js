@@ -7,7 +7,7 @@ import { CONFIG } from '../config.js';
 import { angDiff, clamp, lerp } from '../utils/math.js';
 import { LAY } from '../world/constants.js';
 import { groundY, waterLevelAt } from '../world/worldData.js';
-import { spawnWadeSplash } from '../world/ford.js';
+import { spawnWadeSplash } from '../sites/crossings/ford.js';
 import { aimAngle, moveFactor } from '../combat/swing.js';
 import { loadSpeedFactor } from '../items/inventory.js';
 

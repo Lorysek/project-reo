@@ -5,7 +5,7 @@
 // nav/grid.js). With streaming (step 6) the same functions read the resident chunks (stream/chunkStore.js) and fall back to the
 // coarse height grid outside them, so none of their callers change again.
 // Below the facade (they own the arrays and import each other directly): world/heightmap.js, shoreline.js, terrain.js,
-// rockFaces.js, paths.js, vegetation.js (the forest mask), water.js, waterLevel.js, layout.js, lhotaLayout.js, nav/grid.js,
+// rockFaces.js, paths.js, vegetation.js (the forest mask), water.js, waterLevel.js, layout.js, sites.js, nav/grid.js,
 // nav/ground.js.
 import { HALF, TER, W } from './constants.js';
 import { TC, TH, heightAt, sampleV } from './heightmap.js';

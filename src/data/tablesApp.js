@@ -227,8 +227,8 @@ const VIEWS = [
       rows: Object.entries(L.json.dialogues || {}).flatMap(([d, D]) => Object.entries(D.nodes || {}).map(([n, N]) => ({ cells: { dialogue: d, node: n,
         'opens when': (D.entry || []).filter(e => e.node === n).map(e => e.quest ? `${e.quest} ${e.state}` : 'always').join(' · ') || null, text: N.text,
         choices: (N.choices || []).map(c => `${c.label}${(c.actions || []).map(a => ` [${a.type}${a.quest ? ' ' + a.quest : ''}]`).join('')}${c.next ? ` → ${c.next}` : ''}`).join(' · ') } }))) }) },
-  { key: 'spawners', title: 'Spawn points', file: 'spawners.json', desc: 'Enemy spawn points (near = units from the village centre).', build: () => objectTable(L.json.spawners || []) },
-  { key: 'settlements', title: 'Settlements', file: 'settlements.json', desc: 'Villages and towns.', build: () => objectTable(L.json.settlements || []) },
+  { key: 'spawners', title: 'Spawn points', file: 'spawners.json', desc: 'Enemy spawn points (at = units from the centre of the site named by site).', build: () => objectTable(L.json.spawners || []) },
+  { key: 'settlements', title: 'Settlements', file: 'settlements.json', desc: 'Villages and towns: what the data adds to a village or town site (site = its id; positions in units from its centre).', build: () => objectTable(L.json.settlements || []) },
   { key: 'npcs', title: 'NPCs', file: 'npcs.json', desc: 'Friendly NPCs.', build: () => objectTable(L.json.npcs || []) },
 ];
 

@@ -12,7 +12,8 @@ import { DATA, dataError } from './data/gameData.js';
 const CODE = {
   seed: 9031,
   world: { size: 256, chunkSize: 32, terrainCell: 1.0, gridCell: 1, pathGridCell: 2, waterLevel: 2, skirtBottom: -5,
-           layers: 'layers-test/' },   // the layer set the world is generated from (relative to index.html)
+           layers: 'layers-test/',   // the layer set the world is generated from (relative to index.html)
+           start: { site: 'radim', at: [3, 2] } },   // where a new hero starts: units from that site's centre
   terrain: {
     // the generator (worldgen/elevation.js): guide height from elevation.png + detail noise whose amplitude follows relief.png
     // (0 → reliefAmp[0], 128 → [1], 255 → [2]), the river valleys, channels and fords, the lake basins and beds
@@ -83,62 +84,8 @@ const CODE = {
     // a lake's reed bed (vectors.json lakes[].reeds marks where): a shallow shelf along the shore, sizes in world units
     lake: { reeds: { length: 13, reach: [3, 5], depth: [.15, .55], clumps: 1600, cattails: 55, lilyPads: 28,
                      height: [1, 2.5], dryShare: .3, sway: .09 } },
-    // Radim (vectors.json site "radim" places it)
-    village: { r: 30, terrace: 6.4, tilt: .02,
-      houses: [   // a = angle around the village centre (deg), r = distance (world units); the 30°/210° gate axis stays clear,
-                  // the northern half belongs to the princely court
-        { type: 'log', a: 60, r: 11, w: 5, d: 4, smoke: true }, { type: 'wattle', a: 105, r: 10.5, w: 4.6, d: 3.6 },
-        { type: 'pit', a: 150, r: 10, w: 4, d: 4 }, { type: 'log', a: 185, r: 12.5, w: 5, d: 4 },
-        { type: 'long', a: 85, r: 17, w: 7, d: 4.2, smoke: true }, { type: 'pit', a: 125, r: 16.5, w: 3.6, d: 3.6 },
-      ],
-      // princely court: long house (len × wid), porch on the front long side, fenced courtyard in front of it (world units)
-      court: { a: 300, r: 12.5, len: 21, wid: 7.5, porch: 2.4, porchLen: .7, yardDepth: 4.1, yardHalf: 7, yardGate: 1.3, raise: .35,
-               granary: { a: 240, r: 12 }, shed: { a: 5, r: 13 } },
-      // closed palisade ring on a rampart, ditch outside it, two gate towers (world units)
-      ring: { rx: 26, rz: 24, wobble: .05, crest: 1.0, ditchDepth: 1.25, gates: [30, 210], towerHalf: 1.7, passageHalf: .9, causewayHalf: 1.25,
-              innerReach: -3.9, outerReach: 5.4, postSpacing: .42, puddles: 6, steps: 4, stepRun: .4 },
-      well: { a: 105, r: 5 },   // the fire pit is in data/settlements.json (firePit)
-      logStacks: [{ a: 45, r: 16.5 }, { a: 225, r: 17 }],
-      garden: { a: 160, r: 16.8, w: 6, d: 4 },
-      dummies: [[36, -4], [38.5, -7.5], [35.5, -11]],
-      heroStart: [3, 2] },
-    // Lhota: a fortified town on ONE broad, flat-topped hill south of the river (world units). vectors.json site "lhota" places
-    // it; its marker, fire pit and respawn point are in data/settlements.json (id "lhota").
-    lhota: {
-      top: 12, slope: [17, 27], slopeNoise: 2.5,          // plateau height; width of the hill's flanks (varies round the hill), bumps
-      gentle: { width: 34, spread: 26 },                  // the flank is wider and gentler round each gate (the path approaches)
-      dome: { at: [30, -3], h: .8, flat: 11, R: 18 },             // a gentle rise toward the princely court (its highest point)
-      // irregular rounded ring: an ellipse (rx × rz, major axis turned by rot°) with a wobble, scaled so its area is area × Radim's
-      ring: { rx: 51, rz: 30.5, rot: -10, wobble: .055, area: 2.5,
-              crest: 1.8, rampart: [-6, -1.2],           // rampart: rises from s = -6 to its crest (−1.2 … 1.0), 1.8 above the town
-              moat: { inner: [1, 2.6], outer: [6.8, 8.8], depth: 2.9, water: 1.1, silt: { share: .3, depth: 1.45, scale: 2.2 } },
-              lip: 11,                                    // flat counterscarp beyond the moat; the hill's flank starts there
-              gates: [243, 50], towerHalf: 2.6, passageHalf: 1.8, passH: 3.3, wallH: 4.4,   // gate A faces the ford
-              bridge: { from: .8, to: 9.8, rise: .25 },  // over the moat: from the tower's outer face to the counterscarp
-              posts: { spacing: .5, height: 1.3, girth: 1.15 },   // logs 1.3 × Radim's, a little thicker
-              walkway: { y: 2.35, width: 1.05, inset: .75, postStep: 2.2, railH: .85, stairs: [270, 335, 20, 120, 165, 200] } },
-      // the town plan: positions [dx, dz] from Lhota's centre (world axes); doors face `face` (default: the market)
-      town: {
-        market: { at: [1, -1], r: 8.5, well: [-3.5, 3.5],
-                  stalls: [{ at: [-7.5, .5], w: 3.2, d: 2 }, { at: [-4, 7.2], w: 3, d: 2 }, { at: [5.2, -7.2], w: 3.2, d: 2 }, { at: [8.6, 2.6], w: 2.8, d: 1.9 }] },
-        houses: [
-          { type: 'long', at: [-17, -10], w: 7.5, d: 4.4, smoke: true }, { type: 'log', at: [-27, -12], w: 5, d: 4 },
-          { type: 'wattle', at: [-23, -1], w: 4.6, d: 3.6 }, { type: 'pit', at: [-35, -4], w: 4, d: 4 },
-          { type: 'log', at: [-27, 9], w: 5, d: 4.2 }, { type: 'log', at: [-14, 10], w: 5.2, d: 4 },
-          { type: 'long', at: [-24, 16], w: 7, d: 4.2, smoke: true }, { type: 'wattle', at: [-5, 17], w: 4.6, d: 3.6 },
-          { type: 'pit', at: [-13, 20], w: 3.6, d: 3.6 }, { type: 'log', at: [6, -16], w: 5, d: 4 },
-          { type: 'wattle', at: [14, -16], w: 4.4, d: 3.6 }, { type: 'log', at: [-4, -19.5], w: 4.8, d: 3.8 },
-        ],
-        workshops: [{ at: [7, 16], w: 4.6, d: 3.4, forge: true }, { at: [-35, 3.5], w: 4.2, d: 3.2 }, { at: [22, 12], w: 4.4, d: 3.2, forge: true }],
-        pits: [[-20, 6], [-29, -5], [10, 19], [-1, 21]],                   // covered storage pits
-        woodpiles: [[-11, -6], [-32, 14], [17, -11], [16, 6], [-19, 22], [4, 11]],
-        gardens: [{ at: [-20, -17], w: 6, d: 4 }, { at: [-38, 10], w: 5, d: 4 }, { at: [8, -22], w: 5.5, d: 3.6 }],
-        court: { at: [30, -3], face: [1, -1], len: 19, wid: 7, porch: 2.2, porchLen: .7, yardDepth: 3.6, yardHalf: 6.5, yardGate: 1.3, raise: .3,
-                 granary: [6.5, -5.8], stable: [-11.8, 3.9],    // court-local: x along the long house, z toward its front
-                 fence: { cz: 1.2, rx: 15.5, rz: 10.5, gateHalf: 1.6, posts: { spacing: .5, height: .8, girth: .9 } } },   // inner palisade, lower than the town's
-        cart: { gate: 1, at: 3.5, side: 4.2 } } },                       // the cart: outside gate B, beside the road
-    // the roads themselves are vectors.json roads; their anchors: 'radim', 'radim/gate-a' | 'gate-b', 'lhota/gate-a' | 'gate-b',
-    // 'lhota/market', 'lhota/court', 'crossing:<id>' (world/paths.js)
+    // the roads themselves are vectors.json roads; their anchors: '<site>' (its centre), '<site>/gate-a' … 'gate-d', '<site>/market',
+    // '<site>/court', 'crossing:<id>' (world/paths.js; every prefab resolves its own)
     pathHalfWidth: 1.1, pathMaxGrade: .24, pathGradeCost: 16, pathReuse: .55,
     // the ONLY sandstone: a rock town inside one upland forest (pillar sizes in world units)
     // towers have OVAL (noisy elliptical) footprints; shapes: taper (needles/cones), column, massive (merged ovals)
@@ -148,12 +95,65 @@ const CODE = {
                 heightBins: [[3, 5, .22], [6, 10, .45], [10.5, 13.5, .16], [14, 18, .17]],   // [min, max, share]: stumps, many medium, some tall, a few dominant
                 neighborDiff: 2.6, neighborRadius: 7, clusterChance: .55, layerThick: [1.0, 1.6],
                 chasm: [.25, .5], groupGap: 1.9, lean: .05, leanChance: .3, fallenBlocks: 14, topPlants: .45, ledgePlants: .3 },
+    bridge: { halfWidth: 1.25 },   // a bridge deck's half-width (src/sites/crossings/bridge.js)
     ford: { widen: 2.4, stones: [14, 20], zone: 3.5, submerged: 3, pebbles: 200, wadeSpeed: .6, bigStone: .45, bankWiden: 2.5 },   // zone = half-width along the flow
     // large grey rock faces: finer displaced patches on steep slopes, assembled from irregular Voronoi blocks and slabs
     rockFaces: { slope: [.5, .75], subdiv: 3, jitter: .35,
                  cells: [3.4, 1.2], warp: 2.4, protrude: [-.45, .6], tilt: .32, groove: .26, slabs: .5, ridged: .3,   // block sizes, domain warp, block offsets
                  ledges: .035, ledgeLen: [2.5, 7], ledgeStep: [1.0, 2.2],                                               // per rock cell: rare, short, tilted ledges
                  bulges: .02, bulgeR: [1.3, 2.8], bulgeAmp: [.5, 1.1], gullies: .012, cracks: .05 },
+  },
+  // The settlement prefabs (src/sites/, ARCHITECTURE-WORLD.md §9.2): the generator's constants. A site's own params (vectors.json
+  // sites[].params) choose among them; the seed varies the rest. World units unless said otherwise.
+  sites: {
+    village: {
+      sizes: { small: { houses: [4, 7], ring: 0, reach: 15, fields: [1, 2] }, medium: { houses: [8, 13], ring: 22, reach: 20, fields: [2, 4] },
+               large: { houses: [14, 20], ring: 30, reach: 24, fields: [4, 6] } },   // ring: the palisade's mean radius; reach: an open village's
+      palisadeChance: { small: 0, medium: .5, large: 1 },
+      houseMix: { house: .74, longhouse: .1, workshop: .07, granary: .05, barn: .04 },   // params.houseMix overrides these weights
+      houseShare: { log: .45, wattle: .3, pit: .25 },                                    // a 'house' is one of these
+      types: { log: { w: [4.6, 5.2], d: [3.8, 4.2] }, wattle: { w: [4.2, 4.8], d: [3.4, 3.8] }, pit: { w: [3.6, 4.1], d: [3.6, 4.1] },
+               long: { w: [6.6, 7.6], d: [4.0, 4.4] }, workshop: { w: [4.2, 4.6], d: [3.2, 3.4] }, granary: { w: [2.6, 2.6], d: [2.6, 2.6] }, barn: { w: [5.6, 6.4], d: [3.8, 4.2] } },
+      smoke: .35,                 // share of the log, long and wattle houses with smoke seeping through the thatch
+      green: 7,                   // the open green round the centre (the fire pit and the well stand there)
+      houseGap: 1.4, waterGap: 4, gateLane: 3,   // between buildings; from the water; the lanes from the gates to the centre
+      terrace: { blend: 16, maxTilt: .02, flatSlope: .14, steps3: .26, bank: 2.5 },   // flatSlope ≈ 8°: above it 2 (above steps3 3) stepped terraces
+      ring: { aspect: [1, 1.15], wobble: .05, crest: 1.0, ditchDepth: 1.25, towerHalf: 1.7, passageHalf: .9, causewayHalf: 1.25,
+              innerReach: -3.9, outerReach: 5.4, postSpacing: .42, puddles: 6, steps: 4, stepRun: .4, minGateGap: 70,
+              bankGap: 4, shoreGap: 1.5 },   // the palisade's distance from a river's water (no ditch there) and from a lake's (no wall there)
+      // princely court (params.court): long house (len × wid), porch on the front long side, fenced courtyard in front of it;
+      // r = its distance from the centre as a share of the ring's radius; granary and shed: angle offset (deg) and share
+      court: { r: .5, len: 21, wid: 7.5, porch: 2.4, porchLen: .7, yardDepth: 4.1, yardHalf: 7, yardGate: 1.3, raise: .35,
+               granary: { da: -60, r: .48 }, shed: { da: 65, r: .52 } },
+      well: { r: 5 }, logStacks: 2, gardens: [1, 2], garden: { w: 6, d: 4 },
+      dummies: { count: 3, da: -41, r: 12, spread: 3.6 },   // params.dummies: outside, beside gate A (deg from its axis, units beyond the ring)
+      hitching: { da: -28, r: .76, w: 6, d: 3 },            // params.hitching: inside, beside gate A (deg, share of the ring's radius)
+      fields: { length: [14, 24], width: [4, 6], gap: 1.2, from: 7, to: 30, maxSlope: .16, furrow: 1.1, crops: ['tilled', 'green', 'ripe'] },
+      jetty: { count: [1, 3], length: [6, 10], width: 1.6, deck: .45 },   // style 'lake': jetties into the lake
+    },
+    town: {
+      sizes: { medium: { ring: 34, stalls: 3, market: 7 }, large: { ring: 46, stalls: 4, market: 8.5 } },   // ring: the mean radius
+      aspect: [1.25, 1.75], wobble: .055, minGateGap: 60,
+      density: { houses: 410, workshops: 1650, pits: 1250, woodpiles: 820, gardens: 1650 },   // one per so many square units inside the ring
+      houseShare: { log: .45, wattle: .3, pit: .25 }, longShare: .17, smoke: .1,
+      types: { log: { w: [4.8, 5.2], d: [3.8, 4.2] }, wattle: { w: [4.4, 4.6], d: [3.6, 3.6] }, pit: { w: [3.6, 4], d: [3.6, 4] }, long: { w: [7, 7.5], d: [4.2, 4.4] } },
+      street: 3.2, houseGap: 1.6, waterGap: 4,
+      terrace: { maxTilt: .01, flatSlope: .14, steps3: .26, bank: 3 },
+      flank: { slope: [17, 27], gentle: { width: 34, spread: 26 } },   // the terrace's edge down to the natural ground: wider round the gates
+      dome: { h: .8, flat: 11, R: 18 },                                 // a gentle rise under the princely court
+      ring: { crest: 1.8, rampart: [-6, -1.2],                          // rampart: rises from s = -6 to its crest (−1.2 … 1.0), 1.8 above the town
+              moat: { inner: [1, 2.6], outer: [6.8, 8.8], depth: 2.9, dryDepth: 1.6, water: 1.1, silt: { share: .3, depth: 1.45, scale: 2.2 } },
+              lip: 11,                                                  // flat counterscarp beyond the moat
+              towerHalf: 2.6, passageHalf: 1.8, passH: 3.3, wallH: 4.4, bankGap: 4, shoreGap: 1.5,
+              bridge: { from: .8, to: 9.8, rise: .25 },                 // over the moat: from the tower's outer face to the counterscarp
+              posts: { spacing: .5, height: 1.3, girth: 1.15 },
+              walkway: { y: 2.35, width: 1.05, inset: .75, postStep: 2.2, railH: .85, stairs: 6 } },
+      // princely court (params.court): court-local granary / stable (x along the long house, z toward its front), the enclosure
+      court: { r: .62, len: 19, wid: 7, porch: 2.2, porchLen: .7, yardDepth: 3.6, yardHalf: 6.5, yardGate: 1.3, raise: .3,
+               granary: [6.5, -5.8], stable: [-11.8, 3.9],
+               fence: { cz: 1.2, rx: 15.5, rz: 10.5, gateHalf: 1.6, posts: { spacing: .5, height: .8, girth: .9 } } },
+      cart: { at: 3.5, side: 4.2 },   // outside the last gate, beside its road
+    },
   },
   clouds: { clearance: 18, minY: 30, lookAhead: 12, rise: .6, opacity: .7, wind: [1, .35], speed: [.8, 1.5], top: '#E8EEF4', under: '#C9D3DD', shadow: .13, shadowRadius: 1.1 },
   counts: { birds: 10, clouds: 12 },
@@ -289,15 +289,15 @@ const CODE = {
                 ears: .16, maneStyle: 'flowing', tail: 'long', girth: 1.1, neck: 1.14, head: 1.05,
                 tack: 'war', saddle: '#4E3020', strap: '#3A2618', metal: '#C9B27A', cloth: '#8A3A2E', clothDark: '#6A2A22', trim: '#C9A24A', trimDark: '#2E2620' },
   },
-  // the hitching post in Radim (world/hitching.js): polar position in the village (deg, units), the rail's length and
+  // the hitching post (a village's params.hitching; sites/build/hitching.js; its place: CONFIG.sites.village.hitching): the rail's length and
   // height, the posts, the slots for the tied animals (along the rail, units from its centre; how far out from it they
   // stand), the hay pile and the water trough beside it, the rope's sag; colours: CONFIG.colors (wood, woodLight, straw)
-  hitching: { a: 2, r: 19, facing: 0, length: 5.2, height: 1.05, posts: 3, slots: [-1.7, 0, 1.7], stand: 1.3,
+  hitching: { facing: 0, length: 5.2, height: 1.05, posts: 3, slots: [-1.7, 0, 1.7], stand: 1.3,
               hay: [-3.5, -.1], trough: [3.3, .15], ropeSag: .35, rope: '#B59A6A', hayColor: '#D9BE6A', hayDark: '#B89A4E', water: '#6FC7C0' },
   // riding (entities/Mount.js, mount/riding.js): the rider's body radius on a mount (× its scale; enemies keep off it), how long
   // mounting and dismounting take (s), how far beside the animal the rider lands, the hop of the mount-up arc, the prompt's height
   // above the ground (× scale), how hard an animal pushes a hero on foot out of its body, and a riderless walk's turn speed
-  // fire pits (world/firePits.js): the debug check calls a pit occluded when more than this share of its rays to the camera is blocked
+  // fire pits (sites/build/firePits.js): the debug check calls a pit occluded when more than this share of its rays to the camera is blocked
   firePit: { occludedShare: .25 },
   // name labels over enemies, animals and NPCs (ui/nameLabels.js): neutral and hostile ones shown showTime s after coming onto
   // the screen, then a fadeTime fade (friendly NPCs always); fontSize px at 1080 rows (scaled with the window height between

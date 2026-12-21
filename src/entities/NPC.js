@@ -19,7 +19,7 @@ import { createCombat } from '../combat/swing.js';
 import { makeEquipment } from '../items/items.js';
 import { makePartFn } from '../items/models.js';
 import { angDiff } from '../utils/math.js';
-import { VX, VZ } from '../world/constants.js';
+import { siteXZ } from '../world/sites.js';
 import { ISO_DIR } from '../camera/camera.js';
 import { giverMarker } from '../quests/questSystem.js';
 
@@ -155,13 +155,13 @@ export class NPC extends Entity {
   dispose() { super.dispose(); for (const o of [this.pouch, this.staff, this.marker]) if (o?.parent) o.parent.remove(o); }
 }
 
-// The world's NPCs from CONFIG.npcs: each on the free cell nearest its place (relative to the village centre), facing its
-// `face` point; its cell is blocked so the hero walks round it. An NPC whose `flag` is false in data/config.json is left out. Called once after the world is generated (no rand).
+// The world's NPCs from CONFIG.npcs: each on the free cell nearest its place (`at`, units from its `site`'s centre), facing its
+// `face` point (also from the site's centre); its cell is blocked so the hero walks round it. An NPC whose `flag` is false in data/config.json is left out. Called once after the world is generated (no rand).
 export function createNpcs(scene, entities) {
   return CONFIG.npcs.filter(D => !D.flag || CONFIG[D.flag] !== false).map(D => {
-    const c = nearestFree(cellOf(VX + D.pos[0]), cellOf(VZ + D.pos[1]), 8) || [cellOf(VX + D.pos[0]), cellOf(VZ + D.pos[1])];
-    const x = cellCenter(c[0]), z = cellCenter(c[1]), f = D.face || [0, 0];
-    const npc = new NPC(scene, 'npc-' + D.id, { ...D, key: D.id, x, z, rot: Math.atan2(VX + f[0] - x, VZ + f[1] - z) });
+    const p = siteXZ(D.site, D.at), f = siteXZ(D.site, D.face || [0, 0]), c = nearestFree(cellOf(p.x), cellOf(p.z), 8) || [cellOf(p.x), cellOf(p.z)];
+    const x = cellCenter(c[0]), z = cellCenter(c[1]);
+    const npc = new NPC(scene, 'npc-' + D.id, { ...D, key: D.id, x, z, rot: Math.atan2(f.x - x, f.z - z) });
     markBlocked(x, z, .3);
     npc.setSpawn(); entities.add(npc);
     return npc;

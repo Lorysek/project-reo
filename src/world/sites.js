@@ -1,0 +1,41 @@
+// The game's side of the sites (src/sites/, ARCHITECTURE-WORLD.md §9): the terrain probe taken right after the elevation pass, the
+// plans of every vectors.json site (villages, towns, the rock town), and their hooks for the later passes (roads, forest,
+// colours, placement, the walk grid, the map). Also what the data in /data puts at a site (settlements.json, npcs.json,
+// spawners.json: positions in units from the site's centre) resolved into the world, and the crossings' near ends.
+// SITES is null until planWorldSites() ran (world/heightmap.js buildHeightmap, at boot); read it at run time, never at import.
+import { CONFIG } from '../config.js';
+import { NOISE } from '../utils/noise.js';
+import { LAYERS, WATER, Wd } from './landform.js';
+import { makeProbe } from '../sites/probe.js';
+import { planSites } from '../sites/index.js';
+
+export let SITES = null, PROBE = null;
+const K = () => ({ ...CONFIG.sites, rocktown: { r: 15 } });   // a rock town without params.r
+
+// world position of [dx, dz] at a site (or at the world's origin when the site is unknown)
+export function siteXZ(id, at = [0, 0]) {
+  const s = SITES?.byId[id] || LAYERS.site(id);
+  if (!s) { console.warn(`[sites] no site "${id}"`); return { x: at[0], z: at[1] }; }
+  return { x: s.x + at[0], z: s.z + at[1] };
+}
+
+// the points the data puts at each site: the buildings keep clear of them
+function dataReserve() {
+  const R = {}, add = (id, at, r) => { if (!id || !Array.isArray(at)) return; const s = LAYERS.site(id); if (!s) return; (R[id] ||= []).push({ x: s.x + at[0], z: s.z + at[1], r }); };
+  for (const S of CONFIG.settlements) { add(S.site, S.firePit, 2.6); add(S.site, S.respawnPoint, 1.2); }
+  for (const N of CONFIG.npcs) add(N.site, N.at, 1.4);
+  if (CONFIG.world.start) add(CONFIG.world.start.site, CONFIG.world.start.at, 1.2);
+  return R;
+}
+
+export function planWorldSites() {
+  PROBE = makeProbe(Wd, WATER);
+  SITES = planSites({ L: LAYERS, probe: PROBE, noise: NOISE, seed: CONFIG.seed, K: K(), water: WATER, reserve: dataReserve() });
+  if (SITES.problems.length) console.warn('[sites]', SITES.problems.join('; '));
+  return SITES;
+}
+// the site water (a town's moat) for waterLevelAt
+Wd.hooks.siteWater = (x, z) => SITES ? SITES.water(x, z) : null;
+
+export const inRockTown = (x, z, pad = 0) => !!SITES?.inRockTown(x, z, pad);
+export const sitesOf = prefab => SITES ? SITES.sites.filter(P => P.prefab === prefab) : [];

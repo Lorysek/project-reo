@@ -1,4 +1,4 @@
-// Cooking at the fire pits (world/firePits.js; rules in data/config.json `cooking`). Each pit has one slot, saved in
+// Cooking at the fire pits (sites/build/firePits.js; rules in data/config.json `cooking`). Each pit has one slot, saved in
 // gameState.firePits[settlement id] = { item: { id, n } | null, endsAt: game time | null }:
 // - putting up to cooking.maxStack pieces of cooking.input (Syrové maso) into an empty slot starts the countdown
 //   (endsAt = now + cooking.time); while it runs nothing can be added;

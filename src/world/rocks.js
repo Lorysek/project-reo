@@ -7,7 +7,8 @@ import { C } from './constants.js';
 import { ChunkedInstances } from './chunks.js';
 import { heightAt } from './worldData.js';
 import { addRecords, placement } from './placing.js';
-import { buildRockTown } from './sandstone.js';
+import { buildRockTown } from '../sites/build/rocktown.js';
+import { sitesOf } from './sites.js';
 import { SUN_DIR } from './lighting.js';
 
 /* =====================================================================
@@ -36,6 +37,7 @@ export function buildGreyRocks() {
 export function buildRocks(scene) {
   inStream(['geometry', 'rocks'], () => { SBLOCKS = [0, 1].map(s => new ChunkedInstances(sandBlockGeo(s)));
     GBOULDERS = [0, 1, 2].map(s => new ChunkedInstances(greyBoulderGeo(s))); OUTCROPS = [0, 1, 2].map(s => new ChunkedInstances(outcropGeo(s))); });
-  inStream(['site', 'rocktown'], () => buildRockTown(scene)); buildGreyRocks();
+  for (const P of sitesOf('rocktown')) inStream(['site', P.id], () => buildRockTown(scene, P));   // every rock town in its own stream
+  buildGreyRocks();
   [...SBLOCKS, ...GBOULDERS, ...OUTCROPS].forEach(c => c.build(scene));
 }

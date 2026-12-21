@@ -6,9 +6,9 @@ import { FORD } from '../world/layout.js';
 import { SNN, shoreTex } from '../world/shoreline.js';
 import { waveTime } from '../world/water.js';
 
-export function waterShader(sh) {   // gentle waves (calm at the shoreline and among the reeds), lighter water over the ford
+export function waterShader(sh) {   // gentle waves (calm at the shoreline and among the reeds), lighter water over the (first) ford
   const S = TER.shore, f = v => v.toFixed(4);
-  sh.uniforms.uTime = waveTime; sh.uniforms.uFord = { value: new THREE.Vector2(FORD.cx, FORD.cz) }; sh.uniforms.uFordColor = { value: C.fordWater }; sh.uniforms.uShore = { value: shoreTex };
+  sh.uniforms.uTime = waveTime; sh.uniforms.uFord = { value: FORD ? new THREE.Vector2(FORD.cx, FORD.cz) : new THREE.Vector2(1e5, 1e5) }; sh.uniforms.uFordColor = { value: C.fordWater }; sh.uniforms.uShore = { value: shoreTex };
   sh.vertexShader = 'uniform float uTime;\nuniform sampler2D uShore;\nvarying vec3 vWPos;\nvarying float vShallow;\n' + sh.vertexShader.replace('#include <begin_vertex>',
       `#include <begin_vertex>
        vec4 wpos = modelMatrix * vec4(transformed, 1.0);   // world coords: waves stay seamless across chunks

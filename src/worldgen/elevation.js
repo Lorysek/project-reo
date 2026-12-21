@@ -72,6 +72,16 @@ export function computeElevation(Wd, L, P, noise, water, guide, stamps = []) {
   }
 }
 
+// The sites' terrain (src/sites/): stamps planned on the probe of the ground computeElevation made, applied in order inside their
+// boxes: [{ x0, x1, z0, z1, fn(h, x, z, riverDist, lakeDist, riverHalfWidth) → h }]
+export function applyStamps(Wd, water, stamps, maxHeight) {
+  const { TH, TRD, TRH, VNX, VNZ, vx, vz } = Wd;
+  for (const st of stamps) for (let j = 0; j < VNZ; j++) { const z = vz(j); if (z < st.z0 || z > st.z1) continue;
+    for (let i = 0; i < VNX; i++) { const x = vx(i); if (x < st.x0 || x > st.x1) continue;
+      const k = j * VNX + i; let ld = 999; for (const l of water.lakes) ld = Math.min(ld, l.edgeDist(x, z));
+      TH[k] = clamp(st.fn(TH[k], x, z, TRD[k], ld, TRD[k] < 900 ? TRH[k] : 3), 0, maxHeight); } }
+}
+
 // Flattens the terrain exactly under each pad (houses, gardens, courts): { x, z, hw, hd, rot, raise? }
 export function flattenPads(Wd, pads) {
   const { TH, VNX, VNZ, vx, vz } = Wd;

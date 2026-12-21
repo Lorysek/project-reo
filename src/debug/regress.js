@@ -17,9 +17,10 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { rand } from '../utils/random.js';
 import { randomCalls } from './regressSeed.js';
-import { HALF, VX, VZ } from '../world/constants.js';
-import { BRIDGE, FORD, LAKE, TOWN, reedPos } from '../world/layout.js';
-import { LX, LZ, lhotaR } from '../world/lhotaLayout.js';
+import { HALF } from '../world/constants.js';
+import { BRIDGES, FORDS, LAKE, reedPos } from '../world/layout.js';
+import { LAYERS } from '../world/landform.js';
+import { TV } from '../world/heightmap.js';
 import { FH, TFM, TH, TPM, TRD, TRS, shoreCell } from '../world/heightmap.js';
 import { SDF, SREED } from '../world/shoreline.js';
 import { VCOL } from '../world/terrain.js';
@@ -46,7 +47,7 @@ function dataHashes({ mapImage, entities }) {
   const arrays = { TH, FH, shoreCell, TPM, TRD, TRS, TFM, SDF, SREED, VCOL, RW, WV, TCUT, rockCell, blocked, occupied };
   for (const [k, a] of Object.entries(arrays)) D[k] = hex(hashBytes(a));
   for (const c of [1, 1.5, 2]) { const m = new Uint8Array(GN * GN); for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) m[j * GN + i] = mountFree(i, j, c) ? 1 : 0; D[`mountFree${c}`] = hex(hashBytes(m)); }
-  D.fordStones = hex(hashStr(JSON.stringify(FORD.stones || [])));
+  D.fordStones = hex(hashStr(JSON.stringify(FORDS.map(F => F.stones || []))));
   { const c = mapImage.canvas, g = c.getContext('2d'); D.mapImage = hex(hashBytes(g.getImageData(0, 0, c.width, c.height).data)); }
   const ents = entities.all().map(e => [e.id, e.x, e.z, e.y, e.rot]); D.entities = hex(hashStr(JSON.stringify(ents))); D.entityCount = entities.count;
   return { D, ents };
@@ -73,12 +74,28 @@ function sceneHashes(scene) {
   return out;
 }
 
+// per 32-unit chunk (8 × 8 in the 256 world): which parts of the world a change touched (heights, colours, masks, walk grid)
+function chunkHashes() {
+  const out = {}, CS = 32, n = Math.ceil(HALF * 2 / CS);
+  const vert = { TH, VCOL, TPM, TFM }, cell = { blocked, occupied };
+  for (let cz = 0; cz < n; cz++) for (let cx = 0; cx < n; cx++) { const k = `${cx},${cz}`, parts = [];
+    for (const [name, A] of Object.entries(vert)) { const st = A.length / (TV * TV), v = [];
+      for (let j = cz * CS; j <= Math.min(TV - 1, (cz + 1) * CS); j++) for (let i = cx * CS; i <= Math.min(TV - 1, (cx + 1) * CS); i++) for (let s = 0; s < st; s++) v.push(A[(j * TV + i) * st + s]);
+      parts.push(name + ':' + hex(hashNums(v))); }
+    for (const [name, A] of Object.entries(cell)) { const v = [];
+      for (let j = cz * CS; j < Math.min(GN, (cz + 1) * CS); j++) for (let i = cx * CS; i < Math.min(GN, (cx + 1) * CS); i++) v.push(A[j * GN + i]);
+      parts.push(name + ':' + hex(hashNums(v))); }
+    out[k] = parts.join(' '); }
+  return out;
+}
+
 function views() {   // fixed camera targets: the world's features close up, then the whole world from 4 sides at the minimum zoom
-  const ma = 2.5, moat = { x: LX + Math.cos(ma) * (lhotaR(ma) + 4.7), z: LZ + Math.sin(ma) * (lhotaR(ma) + 4.7) };   // the middle of the moat
-  const reeds = reedPos(6, 1);
+  const site = id => LAYERS.site(id) || { x: 0, z: 0 }, R = site('radim'), L = site('lhota'), T = site('rocktown');
+  const moat = { x: L.x - 39.682, z: L.z + 29.643 };   // the middle of Lhota's moat at step 3 (ring angle 2.5): the same spot for the comparison
+  const reeds = reedPos(6, 1), B = BRIDGES[0] || { cx: 0, cz: 0 }, F = FORDS[0] || { cx: 0, cz: 0 };
   const v = [
-    ['radim', VX, VZ, 1], ['ford', FORD.cx, FORD.cz, 1.6], ['bridge', BRIDGE.cx, BRIDGE.cz, 1.6], ['lhota', LX, LZ, .8],
-    ['moat', moat.x, moat.z, 1.6], ['reeds', reeds.x, reeds.z, 1.6], ['rocktown', TOWN.x, TOWN.z, 1], ['lake', LAKE.x, LAKE.z, .8]];
+    ['radim', R.x, R.z, 1], ['ford', F.cx, F.cz, 1.6], ['bridge', B.cx, B.cz, 1.6], ['lhota', L.x, L.z, .8],
+    ['moat', moat.x, moat.z, 1.6], ['reeds', reeds.x, reeds.z, 1.6], ['rocktown', T.x, T.z, 1], ['lake', LAKE.x, LAKE.z, .8]];
   const q = HALF * .45;
   for (const [n, x, z] of [['nw', -q, -q], ['ne', q, -q], ['sw', -q, q], ['se', q, q]]) v.push(['overview-' + n, x, z, CONFIG.view.zoomMin]);
   return v.map(([name, x, z, zoom]) => ({ name, x, z, zoom }));
@@ -125,7 +142,7 @@ const loadPixels = src => new Promise((res, rej) => { const im = new Image(); im
 
 export async function runRegression(ctx, { label, against, sun, groundY, mapImage }) {
   const t0 = performance.now(), mathRandomCalls = randomCalls;
-  const result = { label, date: new Date().toISOString(), userAgent: navigator.userAgent, ...(({ D, ents }) => ({ data: D, entities: ents }))(dataHashes({ mapImage, entities: ctx.entities })), scene: sceneHashes(ctx.scene), views: {} };
+  const result = { label, date: new Date().toISOString(), userAgent: navigator.userAgent, ...(({ D, ents }) => ({ data: D, entities: ents }))(dataHashes({ mapImage, entities: ctx.entities })), scene: sceneHashes(ctx.scene), chunks: chunkHashes(), views: {} };
   const shots = await shoot(ctx, sun, groundY, views());
   for (const s of shots) result.views[s.name] = s.hash;
   result.programs = programHashes(ctx.renderer);
@@ -148,6 +165,9 @@ export async function runRegression(ctx, { label, against, sun, groundY, mapImag
       catch (e) { diff = -1; }
       report.views.push({ view: s.name, same: false, withinNoise: diff >= 0 && maxD <= 1, pixelsDiffering: diff, maxChannelDiff: maxD });   // ±1 of a colour channel: GPU noise (seen between two runs of the same code)
     }
+    if (base.chunks) { report.chunks = []; for (const k of Object.keys(result.chunks)) if (base.chunks[k] !== result.chunks[k]) {
+      const was = Object.fromEntries((base.chunks[k] || '').split(' ').map(s => s.split(':'))), now = Object.fromEntries(result.chunks[k].split(' ').map(s => s.split(':')));
+      report.chunks.push({ chunk: k, world: k.split(',').map(v => +v * 32 - HALF), changed: Object.keys(now).filter(n => was[n] !== now[n]) }); } }
     report.identical = !report.data.length && !report.scene.length && !report.programs.length && report.views.every(v => v.same);
     report.ok = !report.data.length && !report.scene.length && !report.programs.length && report.views.every(v => v.same || v.withinNoise);
     await put(`regress_${label}_vs_${against}.json`, { text: JSON.stringify(report, null, 1) });

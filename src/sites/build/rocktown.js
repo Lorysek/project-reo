@@ -1,15 +1,14 @@
-// Sandstone rock town: oval-lobed towers, clusters and massive blocks.
+// A sandstone rock town (the `rocktown` prefab, src/sites/rocktown.js): oval-lobed towers, clusters and massive blocks.
 import * as THREE from 'three';
-import { mulberry32, pickR, rand, rr } from '../utils/random.js';
-import { clamp, lerp, smooth } from '../utils/math.js';
-import { hash2, vnoise } from '../utils/noise.js';
-import { _col } from '../utils/geometry.js';
-import { C, LAY } from './constants.js';
-import { matVC } from './materials.js';
-import { TOWN, inRockTown } from './layout.js';
-import { heightAt, pathMaskAt, waterLevelAt } from './worldData.js';
-import { GN, blocked, cellCenter, forCircle, markBlocked, markOccupied, occupied } from '../nav/grid.js';
-import { SBLOCKS, minGround } from './rocks.js';
+import { mulberry32, pickR, rand, rr } from '../../utils/random.js';
+import { clamp, lerp, smooth } from '../../utils/math.js';
+import { hash2, vnoise } from '../../utils/noise.js';
+import { _col } from '../../utils/geometry.js';
+import { C, LAY } from '../../world/constants.js';
+import { matVC } from '../../world/materials.js';
+import { heightAt, pathMaskAt, waterLevelAt } from '../../world/worldData.js';
+import { GN, blocked, cellCenter, forCircle, markBlocked, markOccupied, occupied } from '../../nav/grid.js';
+import { SBLOCKS, minGround } from '../../world/rocks.js';
 
 export const TOWN_PLANTS = [];   // little pines & bushes growing on tower tops and ledges (planted with the vegetation)
 export const TOWN_LOBES = [];    // every tower's base ovals (the map draws their footprints); filled by buildRockTown
@@ -90,7 +89,8 @@ export function forEllipse(L, s, pad, fn) {   // grid cells inside lobe L's base
   forCircle(L.x, L.z, A, k => { const dx = cellCenter(k % GN) - L.x, dz = cellCenter(Math.floor(k / GN)) - L.z, lx = dx * c + dz * sn, lz = -dx * sn + dz * c; if (Math.hypot(lx / A, lz / B) <= 1) fn(k); });
 }
 export function shuffleR(arr) { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
-export function buildRockTown(scene) {   // single towers, small clusters split by narrow dark chasms, massive merged-oval blocks; strongly varied heights
+export function buildRockTown(scene, TOWN) {   // single towers, small clusters split by narrow dark chasms, massive merged-oval blocks; TOWN: the plan
+  const inRockTown = TOWN.inside;
   const T = LAY.rockTown, dryAt = (x, z) => pathMaskAt(x, z) < .05 && heightAt(x, z) > waterLevelAt(x, z) + .8 && inRockTown(x, z, 1);
   const nT = T.towers, nTaper = Math.round(nT * T.shapes.taper), nMass = Math.round(nT * T.shapes.massive);
   const shapes = shuffleR([...Array(nTaper).fill('taper'), ...Array(nMass).fill('massive'), ...Array(nT - nTaper - nMass).fill('column')]);

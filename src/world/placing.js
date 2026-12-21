@@ -3,31 +3,25 @@
 // and the instance records turned into chunked instanced meshes.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
-import { smooth } from '../utils/math.js';
-import { C, VIL, VX, VZ } from './constants.js';
+import { C } from './constants.js';
 import { LAYERS, WATER, Wd, uplandAt } from './landform.js';
 import { computeForest as forestPass, createPlacement } from '../worldgen/placement.js';
 import { GN, canPlace, cellOf, markBlocked, markOccupied, occupied } from '../nav/grid.js';
 import { onBridge } from '../nav/ground.js';
-import { inRockTown, ringInfo } from './layout.js';
-import { LR, lhotaS } from './lhotaLayout.js';
+import { SITES } from './sites.js';
 import { bankEdge } from './shoreline.js';
 import { RFK } from './rockFaces.js';
 
-// The forest density: the forest layer, cleared along the water and the roads, on steep slopes, round Radim and on Lhota's hill
-export function computeForest() {
-  forestPass(Wd, LAYERS, { lakes: WATER.lakes,
-    forest: (x, z) => smooth(VIL.r + 3, VIL.r + 14, Math.hypot(x - VX, z - VZ)) * smooth(LR.lip + 2, LR.lip + 14, lhotaS(x, z)) });   // Lhota's hilltop and the open ground round its moat
-}
+// The forest density: the forest layer, cleared along the water and the roads, on steep slopes and round the sites (their clearings)
+export function computeForest() { forestPass(Wd, LAYERS, { lakes: WATER.lakes, forest: SITES.forest }); }
 let PL = null;
 export function placement() {
   return PL ??= createPlacement(Wd, {
     seed: CONFIG.seed, L: LAYERS, D: CONFIG.worldgen, up: uplandAt, water: WATER, rock: RFK, bankEdge, flowerColors: C.flowers.length,
     nav: { canPlace, markOccupied, markBlocked, isOccupied: (x, z) => !!occupied[cellOf(z) * GN + cellOf(x)] },
     hooks: {
-      exclude: (x, z) => inRockTown(x, z, 8) || ringInfo(x, z).s <= 6 || lhotaS(x, z) <= LR.lip + 3,   // no grey rocks in the rock town or on the sites
-      treeOut: (x, z) => Math.hypot(x - VX, z - VZ) <= VIL.r + 3 || lhotaS(x, z) <= LR.lip + 3,
-      bushOut: (x, z) => lhotaS(x, z) <= LR.lip + 2,
+      exclude: SITES.exclude,   // no grey rocks in the rock town or on the sites
+      treeOut: SITES.treeOut, bushOut: SITES.bushOut,
       onBridge,
     } });
 }

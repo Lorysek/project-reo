@@ -233,22 +233,25 @@ entry, and decimals use a point. Keys starting with `_` are comments.
   described in `src/quests/quests.js`.
 - **dialogues.json**: dialogue trees (entry rules, nodes, choices with actions `acceptQuest` / `turnInQuest` /
   `close`). The format is described in `src/quests/dialogues.js`.
-- **spawners.json**: enemy spawn points. Each has `id`, `type` (the enemy kind), `count`, `near` (units from the
-  village centre), `search` (the point is picked within this many units of `near`), `spread` (members' spacing),
+- **spawners.json**: enemy spawn points. Each has `id`, `type` (the enemy kind), `count`, `site` (the id of a site in the
+  layer set, `vectors.json` sites) and `at` (units from that site's centre), `search` (the point is picked within this many
+  units of `at`), `spread` (members' spacing),
   `wander` (patrol radius) and optionally `habitat`: where in the search square the point goes. `edge` (default: the
   forest edge), `meadow` (open flat lowland), `forest`, `deepForest` (forest all round), `upland` (on the ridge), `ravine`
   (a dark, damp hollow in deep forest, far from any path: the Chřestinoh's),
   `rocks` (in the sandstone rock town).
-- **settlements.json**: villages and towns (type `village` / `town`, centre, radius, respawn point, `firePit`). `firePit`
-  [x, z] (relative to the village centre, like `center`) is the settlement's one fire pit for cooking: put it in an open
-  central spot the camera sees whole (no house, palisade, tree or NPC in front of it; debug mode F3 warns when it is hidden).
-  Without it the game warns and puts the pit at the centre.
-  Two entries: **Radim** (`village`, the hero's start) and **Lhota** (`town`, the fortified town on the hill south of the
-  river: centre [−5, 108.2], radius 46, respawn point by the market, fire pit on the market square). `radius` is a circle
-  round the centre: the place name shows inside it, and dangerous spawners keep `spawning.safeDistance` beyond it. Keep it
-  just larger than the walkable inside (for Lhota's oval ring the long axis), so the name shows at the gates. The town's
-  buildings, walls and moat are not data: they are generated from `CONFIG.layout.lhota` (`src/config.js`).
-- **npcs.json**: friendly NPCs (role `merchant` / `elder`, `shop`, `dialogue`, position, facing, look; `look.pouch`
+- **settlements.json**: every village and town site of the layer set (`vectors.json` sites with prefab `village` / `town`)
+  is a settlement; an entry here adds to one, by its `site` id: `name` (default: the site's name), `radius` (default: the
+  ring's radius + 7, from the plan), `respawnPoint` and `firePit` ([x, z], units from the site's centre; default: the
+  centre). `firePit` is the settlement's one fire pit for cooking: put it in an open central spot the camera sees whole
+  (no house, palisade, tree or NPC in front of it; debug mode F3 warns when it is hidden). The prefab keeps its buildings
+  clear of the fire pit, the respawn point and the NPCs. Two entries: **Radim** (a large village with a court, the hero's
+  start) and **Lhota** (a large town with a dug moat; respawn point and fire pit on the market square). `radius` is a
+  circle round the centre: the place name shows inside it, and dangerous spawners keep `spawning.safeDistance` beyond it.
+  The buildings, walls and moat are not data: the prefabs generate them (`src/sites/`, `CONFIG.sites` in `src/config.js`)
+  from the site's params and seed.
+- **npcs.json**: friendly NPCs (role `merchant` / `elder`, `shop`, `dialogue`, `site` and `at` (units from that site's
+  centre), `face` (the point it faces, also from the site's centre), look; `look.pouch`
   colours a merchant's coin pouch). `buys`: what a merchant buys from the hero, `"all"` or a list of item types (e.g.
   `["food", "trophy"]`); without it the NPC buys nothing. Both merchants buy everything. `"flag": "testMerchant"` shows the NPC only while that config.json key is `true`.
 
@@ -271,7 +274,7 @@ and mail_shirt → iron_mail.
 2. To make it appear, add a spawn point to `spawners.json`:
 
    ```json
-   { "id": "wolf-den", "type": "wolf", "count": 3, "near": [-40, 30], "habitat": "deepForest", "search": 8, "spread": 2.2, "wander": 6 }
+   { "id": "wolf-den", "type": "wolf", "count": 3, "site": "radim", "at": [-40, 30], "habitat": "deepForest", "search": 8, "spread": 2.2, "wander": 6 }
    ```
 
 To give the kind more gear variants, add more rows with the same kind.

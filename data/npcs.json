@@ -5,7 +5,8 @@
     "role": "merchant",
     "shop": "borek",
     "buys": "all",
-    "pos": [
+    "site": "radim",
+    "at": [
       0.5,
       2.7
     ],
@@ -32,7 +33,8 @@
     "shop": "test",
     "buys": "all",
     "flag": "testMerchant",
-    "pos": [
+    "site": "radim",
+    "at": [
       2.5,
       -0.3
     ],
@@ -59,7 +61,8 @@
     "role": "elder",
     "dialogue": "elder",
     "staff": true,
-    "pos": [
+    "site": "radim",
+    "at": [
       4,
       -4
     ],

@@ -1,5 +1,5 @@
 // Riding animal (type 'mount'): Osel, Valach, Válečný oř (data/mounts.csv). A world entity built after the world (no rand),
-// one per table row, id 'mount-' + its row id; it starts tied at its slot of the hitching post in Radim (world/hitching.js).
+// one per table row, id 'mount-' + its row id; it starts tied at its slot of the hitching post (sites/build/hitching.js; a village with params.hitching: Radim).
 // Not hittable: it is never a combat target and cannot be hurt (enemies attack the rider). The model is one skinned mesh
 // (mount/model.js) played by mount/animator.js.
 // Saved record: { x, y, z, rot, tied: slot index | null, walkTo: slot index | null }; which animal is ridden is
@@ -16,7 +16,7 @@ import { angDiff, lerp } from '../utils/math.js';
 import { buildMountModel } from '../mount/model.js';
 import { createMountAnimator } from '../mount/animator.js';
 import { MUZZLE } from '../mount/clips.js';
-import { HITCH } from '../world/hitching.js';
+import { HITCH } from '../sites/build/hitching.js';
 
 const ropeMat = () => new THREE.MeshLambertMaterial({ color: CONFIG.hitching.rope, flatShading: true });
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _m = new THREE.Vector3(), _y = new THREE.Vector3(0, 1, 0);

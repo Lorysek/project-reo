@@ -1,22 +1,21 @@
-// The hitching post (úvazník) in Radim, inside the palisade near gate A: a wooden rail on posts, a pile of hay at one end and a
-// wooden water trough at the other (CONFIG.hitching: polar place in the village, rail length / height, posts, slots, hay and
-// trough offsets along the rail). The riding animals stand in the slots on the village side, their heads at the rail, tied by
+// The hitching post (úvazník) of a village with params.hitching, inside the palisade near gate A (the plan places it:
+// CONFIG.sites.village.hitching): a wooden rail on posts, a pile of hay at one end and a wooden water trough at the other
+// (CONFIG.hitching: rail length / height, posts, slots, hay and trough offsets along the rail). The riding animals stand in the slots on the village side, their heads at the rail, tied by
 // a rope (entities/Mount.js). Built once after the walk grid is finalized (no rand: the hay's tufts come from a hash), so the
 // world's generation is unchanged; the rail, the hay and the trough block their cells.
 // HITCH = { x, z, ry, slots: [{ x, z, rot, ring: { x, y, z } }] } (world): ry turns the post's local x (along the rail) into the
 // world; local +z points into the village (where the animals stand); a slot's ring is where its rope is tied on the rail.
 import * as THREE from 'three';
-import { CONFIG } from '../config.js';
-import { polar } from './constants.js';
-import { heightAt } from './worldData.js';
-import { makePartFn } from '../items/models.js';
-import { markBlocked, markRect } from '../nav/grid.js';
+import { CONFIG } from '../../config.js';
+import { heightAt } from '../../world/worldData.js';
+import { makePartFn } from '../../items/models.js';
+import { markBlocked, markRect } from '../../nav/grid.js';
 
 export const HITCH = { x: 0, z: 0, ry: 0, slots: [] };
 const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
-export function buildHitching(scene) {
-  const H = CONFIG.hitching, p = polar(H.a, H.r), th = H.a * Math.PI / 180, ry = Math.atan2(-Math.cos(th), -Math.sin(th)) + (H.facing || 0);
+export function buildHitching(scene, V) {   // V: the village plan (V.hitch: { x, z, th = its angle round the village centre })
+  const H = CONFIG.hitching, p = V.hitch, th = p.th, ry = Math.atan2(-Math.cos(th), -Math.sin(th)) + (H.facing || 0);
   const c = Math.cos(ry), s = Math.sin(ry), toW = (lx, lz) => ({ x: p.x + lx * c + lz * s, z: p.z - lx * s + lz * c });   // local → world (as group.rotation.y = ry)
   Object.assign(HITCH, { x: p.x, z: p.z, ry });
   const { p: part } = makePartFn(), g = new THREE.Group(), y0 = heightAt(p.x, p.z);

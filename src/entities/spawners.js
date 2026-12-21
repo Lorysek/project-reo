@@ -1,7 +1,7 @@
 // Spawn points (CONFIG.spawners, data/spawners.json): each places `count` enemies of one kind (data/enemies.csv) around a
 // point, member i using the i-th row of the kind, and brings dead ones back.
 // The point and its member places are found when the world is built, deterministically without drawing from `rand`: the
-// free cell within `search` of `near` (relative to the village centre) that best fits the spawner's `habitat` (default
+// free cell within `search` of `at` (units from its `site`'s centre) that best fits the spawner's `habitat` (default
 // 'edge': the forest edge; meadow, forest, deepForest, upland, rocks, ravine: see HABITAT below), members on a golden-angle spiral
 // round it. Aggressive and pack animals keep CONFIG.spawning.safeDistance (+ their wander radius) from every settlement's
 // edge: cells closer are never chosen (a warning if the whole search square is too close).
@@ -12,9 +12,8 @@
 // State in gameState.spawners[id] = { slots: [{ enemy: entity id | null, respawnAt: game time | null }] } (plain JSON, saved).
 import * as THREE from 'three';
 import { CONFIG, enemyDef } from '../config.js';
-import { VX, VZ } from '../world/constants.js';
 import { forestAt, groundY, heightAt, pathMaskAt, riverDistAt, slopeAt, waterLevelAt } from '../world/worldData.js';
-import { inRockTown } from '../world/layout.js';
+import { inRockTown, siteXZ } from '../world/sites.js';
 import { uplandAt } from '../world/worldData.js';
 import { getSettlements } from '../world/settlements.js';
 import { cellCenter, cellOf, isFree, nearestFree } from '../nav/grid.js';
@@ -54,7 +53,7 @@ export function createSpawners({ scene, camera, entities }) {
   const points = CONFIG.spawners.map(S => {
     const T = enemyDef(S.type), dangerous = !!T?.animal && T.behavior !== 'defensive';
     const keepOut = dangerous ? getSettlements().map(s => ({ x: s.x, z: s.z, r: s.radius + CONFIG.spawning.safeDistance + (S.wander || 0) })) : [];
-    const { at: c, unsafe } = habitatNear(VX + S.near[0], VZ + S.near[1], S.search, S.habitat, keepOut), slots = [];
+    const p = siteXZ(S.site, S.at), { at: c, unsafe } = habitatNear(p.x, p.z, S.search, S.habitat, keepOut), slots = [];
     if (unsafe) console.warn(`spawners.json: "${S.id}" (${S.type}) has no place within its search square that keeps spawning.safeDistance from a settlement`);
     for (let i = 0; i < S.count; i++) {
       const a = i * 2.39996, r = S.spread * Math.sqrt(i + .5);   // golden-angle spiral

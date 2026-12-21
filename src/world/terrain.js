@@ -1,17 +1,14 @@
 // Terrain mesh: chunked, faceted, coloured by height & slope; diorama skirt.
 import * as THREE from 'three';
-import { smooth } from '../utils/math.js';
-import { NOISE, fbm } from '../utils/noise.js';
+import { NOISE } from '../utils/noise.js';
 import { merge, paint } from '../utils/geometry.js';
-import { C, HALF, VIL, VX, VZ, W } from './constants.js';
+import { C, HALF, W } from './constants.js';
 import { GEN, LAYERS, WATER, Wd } from './landform.js';
 import { computeTerrainColors as colorsPass, vcolAt as vcolAtWd } from '../worldgen/colors.js';
 import { injectCloudShadow } from '../shaders/cloudShadow.js';
 import { CS, NCH } from './chunks.js';
-import { GARDEN, ringProfile, toLocal } from './layout.js';
-import { LH, LR, earthworksAt, lhotaInfo } from './lhotaLayout.js';
 import { waterBodyLevelAt } from './waterLevel.js';
-import { LMARKET } from './lhotaTown.js';
+import { SITES } from './sites.js';
 import { FC, FH, FV, SR, TC, TH, TN, TV, shoreCell, vx } from './heightmap.js';
 import { shoreShader } from '../shaders/shore.js';
 import { rockCell } from './rockFaces.js';
@@ -21,29 +18,12 @@ import { rockCell } from './rockFaces.js';
    ===================================================================== */
 export const terrainChunks = [];
 /* Terrain colour (worldgen/colors.js): smoothly weighted material layers per VERTEX (no per-face noise) by the height, the slope,
-   the forest, the paths and the ground classes of the layer set; the hand-built sites paint their own ground here (Radim's
-   trampled ground and garden, Lhota's town ground and market, the ramparts, ditch and moat). */
+   the forest, the paths and the ground classes of the layer set; the sites paint their own ground here (src/sites/: trampled
+   ground, gardens, fields, a town's market, the ramparts, ditches and moats). */
 export const VCOL = Wd.VCOL;
-function paintSite(c, x, z) {
-  const dv = Math.hypot(x - VX, z - VZ);
-  c.lerp(C.dirt, (1 - smooth(VIL.r * .5, VIL.r * .72, dv)) * smooth(.42, .62, fbm(x * .16, z * .16, 2)) * .55);   // trampled village ground
-  { const [gx, gz] = toLocal(x, z, GARDEN.x, GARDEN.z, GARDEN.rot), e = Math.min(GARDEN.w / 2 - Math.abs(gx), GARDEN.d / 2 - Math.abs(gz)); c.lerp(C.mud, smooth(-.3, .6, e) * .9); }   // tilled garden soil
-  const li = lhotaInfo(x, z);
-  if (li.s < LR.rampart[0]) { c.lerp(C.dirt, (1 - smooth(LR.rampart[0] - 10, LR.rampart[0] - 1, li.s) * .6) * smooth(.4, .62, fbm(x * .15 + 7, z * .15, 2)) * .5);   // trampled town ground
-    const dm = Math.hypot(x - LMARKET.x, z - LMARKET.z) + (fbm(x * .3 + 2, z * .3, 2) - .5) * 3;   // the market square: bare trampled earth
-    c.lerp(C.path, (1 - smooth(LH.town.market.r - 2, LH.town.market.r + 1, dm)) * .8); }
+export function computeTerrainColors() {
+  colorsPass(Wd, LAYERS, GEN, NOISE, C, WATER, { paintSite: (c, x, z) => SITES.paintSite(c, x, z, C, NOISE), earthworks: (c, x, z) => SITES.paintEarthworks(c, x, z, C) });
 }
-function paintEarthworks(c, x, z) {
-  const { ri, li, rew, lew, w } = earthworksAt(x, z); if (w <= 0) return 0;
-  const rp = ringProfile(ri.s);
-  c.lerp(C.grassShade, smooth(.4, 1.0, ri.s) * (1 - smooth(4, 4.8, ri.s)) * .7 * rew);             // grassy ditch sides
-  c.lerp(C.mud, smooth(-.55, -1.0, rp) * rew);                                                      // muddy ditch bottom
-  c.lerp(C.path, (1 - smooth(1.1, 1.7, ri.lat)) * rew * .9);                                       // causeways & gate passages
-  if (lew > 0) { c.lerp(C.grassShade, smooth(LR.rampart[0], LR.rampart[1], li.s) * (1 - smooth(LR.moat.inner[0] - .4, LR.moat.inner[0] + .4, li.s)) * .55 * lew);   // grassy rampart
-    c.lerp(C.path, (1 - smooth(LR.passageHalf + .1, LR.passageHalf + .8, li.lat)) * (1 - smooth(LR.moat.inner[0] - .3, LR.moat.inner[0] + .2, li.s)) * lew); }   // Lhota's gate passages
-  return w;
-}
-export function computeTerrainColors() { colorsPass(Wd, LAYERS, GEN, NOISE, C, WATER, { paintSite, earthworks: paintEarthworks }); }
 export const vcolAt = (x, z, out) => vcolAtWd(Wd, x, z, out);   // bilinear terrain vertex colour (for the finer shore cells)
 export const matTerrain = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 matTerrain.onBeforeCompile = sh => { shoreShader(sh); injectCloudShadow(sh); };

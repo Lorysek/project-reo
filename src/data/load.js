@@ -7,7 +7,7 @@
 // row when the reference is required). Every problem is { file, where, msg, text } with the row and column (letter too).
 // fatal: data/config.json is missing or not valid JSON, so the game cannot start.
 import { parseCsv, parseNumber, columnLetter } from './csv.js';
-import { TABLES, TABLE_ORDER, JSON_FILES, CONFIG_SHAPE, SETTLEMENT_TYPES, NPC_ROLES, DIALOGUE_ACTIONS, QUEST_STATES, ITEM_TYPES, ITEM_SLOTS, SHOP_SORTS, HABITATS } from './schema.js';
+import { TABLES, TABLE_ORDER, JSON_FILES, CONFIG_SHAPE, NPC_ROLES, DIALOGUE_ACTIONS, QUEST_STATES, ITEM_TYPES, ITEM_SLOTS, SHOP_SORTS, HABITATS } from './schema.js';
 
 export const DATA_FILES = [...TABLE_ORDER.map(k => TABLES[k].file), ...JSON_FILES.map(k => `${k}.json`)];
 
@@ -147,7 +147,8 @@ export function readGameData(texts, failed = {}) {
     if (n.flag != null && typeof cfg[n.flag] !== 'boolean') J('npcs.json', `${p}.flag`, `"${n.flag}" is not a true / false key of config.json – the NPC always appears`);
     if (n.dialogue != null && !json.dialogues?.[n.dialogue]) J('npcs.json', `${p}.dialogue`, `unknown dialogue "${n.dialogue}"`);
     if (n.buys != null && n.buys !== 'all' && !(Array.isArray(n.buys) && n.buys.every(t => ITEM_TYPES.includes(t)))) { J('npcs.json', `${p}.buys`, `must be "all" or a list of item types (${ITEM_TYPES.join(', ')}) – the NPC buys nothing`); delete n.buys; }
-    if (!isPair(n.pos)) J('npcs.json', `${p}.pos`, 'must be [x, z]');
+    if (typeof n.site !== 'string' || !n.site) J('npcs.json', `${p}.site`, 'needs the id of the site it stands at (vectors.json sites)');
+    if (!isPair(n.at)) J('npcs.json', `${p}.at`, 'must be [x, z] (units from the site\'s centre)');
     if (!isPair(n.face)) J('npcs.json', `${p}.face`, 'must be [x, z]');
     return true;
   });
@@ -205,19 +206,18 @@ export function readGameData(texts, failed = {}) {
     if (typeof S?.id !== 'string' || !S.id) return J('spawners.json', p, 'needs an "id" – skipped'), false;
     if (!kinds.has(S.type)) return bad('type', `no enemy of kind "${S.type}" in enemies.csv – skipped`), false;
     if (!Number.isInteger(S.count) || S.count < 1) return bad('count', 'must be a whole number ≥ 1 – skipped'), false;
-    if (!isPair(S.near)) return bad('near', 'must be [x, z] – skipped'), false;
+    if (typeof S.site !== 'string' || !S.site) return bad('site', 'needs the id of a site (vectors.json sites) – skipped'), false;
+    if (!isPair(S.at)) return bad('at', 'must be [x, z] (units from the site\'s centre) – skipped'), false;
     for (const key of ['search', 'spread', 'wander']) if (!(S[key] >= 0)) bad(key, 'must be a number ≥ 0');
     if (S.habitat != null && !HABITATS.includes(S.habitat)) { bad('habitat', `"${S.habitat}" is not one of ${HABITATS.join(', ')} – edge used`); delete S.habitat; }
     return true;
   });
   json.settlements = list('settlements', 'settlements.json').filter((S, k) => {
-    const p = `[${k}]${S?.id ? ` (${S.id})` : ''}`, bad = (key, m) => J('settlements.json', `${p}.${key}`, m);
-    if (typeof S?.id !== 'string' || !S.id) return J('settlements.json', p, 'needs an "id" – skipped'), false;
-    if (typeof S.name !== 'string' || !S.name) bad('name', 'needs a name');
-    if (!SETTLEMENT_TYPES.includes(S.type)) bad('type', `"${S.type}" is not one of ${SETTLEMENT_TYPES.join(', ')}`);
-    if (!isPair(S.center) || !isPair(S.respawnPoint)) return bad(isPair(S.center) ? 'respawnPoint' : 'center', 'must be [x, z] – skipped'), false;
-    if (!(S.radius > 0)) bad('radius', 'must be a number > 0');
-    if (!isPair(S.firePit)) { bad('firePit', 'must be [x, z]: every settlement has one fire pit – put at its centre'); S.firePit = [...S.center]; }
+    const p = `[${k}]${S?.site ? ` (${S.site})` : ''}`, bad = (key, m) => J('settlements.json', `${p}.${key}`, m);
+    if (typeof S?.site !== 'string' || !S.site) return J('settlements.json', p, 'needs a "site" (the id of a village or town site in vectors.json) – skipped'), false;
+    if (S.name != null && (typeof S.name !== 'string' || !S.name)) { bad('name', 'must be a text – the site\'s name used'); delete S.name; }
+    if (S.radius != null && !(S.radius > 0)) { bad('radius', 'must be a number > 0 – the plan\'s radius used'); delete S.radius; }
+    for (const key of ['respawnPoint', 'firePit']) if (S[key] != null && !isPair(S[key])) { bad(key, 'must be [x, z] (units from the site\'s centre) – the centre used'); delete S[key]; }
     return true;
   });
 

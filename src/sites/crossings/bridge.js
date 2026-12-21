@@ -1,14 +1,14 @@
-// Wooden bridge over the river.
+// A wooden bridge over a river (every vectors.json crossing of type bridge; world/layout.js BRIDGES).
 import * as THREE from 'three';
-import { rand, rr } from '../utils/random.js';
-import { M4, merge, paint } from '../utils/geometry.js';
-import { C, TER } from './constants.js';
-import { matVC } from './materials.js';
-import { BRIDGE, RH } from './layout.js';
-import { heightAt } from './worldData.js';
-import { deckY } from '../nav/ground.js';
+import { rand, rr } from '../../utils/random.js';
+import { M4, merge, paint } from '../../utils/geometry.js';
+import { C } from '../../world/constants.js';
+import { matVC } from '../../world/materials.js';
+import { heightAt } from '../../world/worldData.js';
+import { deckY as deckAt } from '../../nav/ground.js';
 
-export function buildBridge(scene) {
+export function buildBridge(scene, BRIDGE) {
+  const deckY = lx => deckAt(BRIDGE, lx), RH = BRIDGE.hl - 3.6;   // the river's half-width there
   BRIDGE.hNear = heightAt(BRIDGE.near.x, BRIDGE.near.z) + .12; BRIDGE.hFar = heightAt(BRIDGE.far.x, BRIDGE.far.z) + .12;
   const parts = [], L = BRIDGE.hl;
   for (let s = -L; s <= L; s += .36) parts.push(paint(new THREE.BoxGeometry(.32, .12, BRIDGE.hw * 2 + .3), rand() < .5 ? C.wood : C.woodLight, M4(s, deckY(s) - .06, 0, 0, 0, rr(-.03, .03))));

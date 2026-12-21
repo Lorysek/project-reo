@@ -15,9 +15,10 @@ import * as THREE from 'three';
 import { CONFIG } from '../src/config.js';
 import { mulberry32 } from '../src/utils/random.js';
 import { lerp, smooth } from '../src/utils/math.js';
-import { HALF, VIL, VX, VZ } from '../src/world/constants.js';
+import { HALF } from '../src/world/constants.js';
+import { SITES, siteXZ } from '../src/world/sites.js';
 import { waterLevelAt } from '../src/world/waterLevel.js';
-import { LAKE, RH, RIVER, TOWN, smoothLine } from '../src/world/layout.js';
+import { LAKE, RH, RIVER, smoothLine } from '../src/world/layout.js';
 import { FC, FH, FV, SR, TC, TH, TN, TPM, TV, buildHeightmap, heightAt, pathMaskAt, rasterLine, shoreCell, vx } from '../src/world/heightmap.js';
 import { planPaths } from '../src/world/paths.js';
 import { computeShore, shoreTex } from '../src/world/shoreline.js';
@@ -32,15 +33,14 @@ import { groundY } from '../src/world/worldData.js';
 import { WALK_DIRS, findPath } from '../src/nav/pathfinding.js';
 import { gridAStar } from '../src/nav/astar.js';
 import { buildRocks } from '../src/world/rocks.js';
-import { buildVillage, dummySpawns, updateSmoke, vanes } from '../src/world/village.js';
-import { updateFirePits } from '../src/world/firePits.js';
-import { buildHitching } from '../src/world/hitching.js';
-import { buildBridge } from '../src/world/bridge.js';
-import { banners } from '../src/world/court.js';
-import { buildFord, updateFord } from '../src/world/ford.js';
+import { buildVillage, dummySpawns, updateSmoke, vanes } from '../src/sites/build/village.js';
+import { updateFirePits } from '../src/sites/build/firePits.js';
+import { buildHitchingPost } from '../src/sites/build/index.js';
+import { buildTown } from '../src/sites/build/town.js';
+import { banners } from '../src/sites/build/court.js';
+import { buildCrossings, updateFord } from '../src/sites/crossings/index.js';
+import { inStream } from '../src/utils/random.js';
 import { buildReeds } from '../src/world/reeds.js';
-import { buildLhota } from '../src/world/lhota.js';
-import { LR, LX, LZ, lhotaR } from '../src/world/lhotaLayout.js';
 import { buildVegetation, computeForest } from '../src/world/vegetation.js';
 import { placement } from '../src/world/placing.js';
 import { sortDrawOrder } from '../src/world/drawOrder.js';
@@ -110,7 +110,7 @@ export async function runCase({ mode, dur, onProgress = () => {}, timerLoop = fa
   let towns = [], rivers = 0;
 
   try {
-    await step('terrain', 'Heightmap', () => buildHeightmap());
+    await step('terrain', 'Heightmap', () => { buildHeightmap(); siteRefs(); });
     await step('terrain', 'Extra rivers', () => { rivers = carveRivers(rng); });
     await step('terrain', 'Paths', () => planPaths());
     await step('buildings', 'Town sites', () => { towns = townSites(rng); });
@@ -124,11 +124,11 @@ export async function runCase({ mode, dur, onProgress = () => {}, timerLoop = fa
     await step('vegetation', 'Rocks & rock town', () => tagSystem(scene, 'rocks', () => buildRocks(scene)));
     const src = {};
     await step('buildings', 'Radim, bridge, ford', () => {
-      src.radim = added(() => tagSystem(scene, 'village', () => buildVillage(scene)));
-      tagSystem(scene, 'village', () => buildBridge(scene)); tagSystem(scene, 'water', () => buildFord(scene));
+      src.radim = added(() => tagSystem(scene, 'village', () => inStream(['site', 'radim'], () => buildVillage(scene, SITES.byId.radim))));
+      tagSystem(scene, 'water', () => buildCrossings(scene));
     });
     await step('vegetation', 'Reeds', () => tagSystem(scene, 'vegetation', () => buildReeds(scene)));
-    await step('buildings', 'Lhota', () => { src.lhota = added(() => tagSystem(scene, 'village', () => buildLhota(scene))); });
+    await step('buildings', 'Lhota', () => { src.lhota = added(() => tagSystem(scene, 'village', () => inStream(['site', 'lhota'], () => buildTown(scene, SITES.byId.lhota)))); });
     await step('buildings', 'Town copies', () => cloneTowns(scene, towns, src));
     await step('vegetation', 'Vegetation', () => tagSystem(scene, 'vegetation', () => buildVegetation(scene)));
     await step('nav', 'Walk grid', () => {
@@ -136,14 +136,14 @@ export async function runCase({ mode, dur, onProgress = () => {}, timerLoop = fa
       markBlocked(-HALF + .5, -HALF + .5, .1);   // (an edge cell, blocked anyway) marks the clearance stale after the copy
       mountFree(1, 1, 1);                        // the riding clearance (lazy in the game: the first mount path computes it)
     });
-    await step('buildings', 'Hitching post, draw order', () => { tagSystem(scene, 'village', () => buildHitching(scene)); sortDrawOrder(scene); });
+    await step('buildings', 'Hitching post, draw order', () => { tagSystem(scene, 'village', () => buildHitchingPost(scene)); sortDrawOrder(scene); });
     const world = scene.children.filter(c => !fixed.has(c));   // every static world object (mode B streams these)
 
     /* ---------- entities, as src/main.js, plus a pack that keeps near the hero ---------- */
     let player, spawners, pack = [];
     await step('entities', 'Entities', () => {
       tagSystem(scene, 'clouds', () => buildSkyLife(scene)); player = new Player(scene);
-      const s = nearestFree(cellOf(VX + VIL.heroStart[0]), cellOf(VZ + VIL.heroStart[1])); player.teleport(cellCenter(s[0]), cellCenter(s[1]), Math.PI / 4); player.setSpawn();
+      const p = siteXZ(CONFIG.world.start.site, CONFIG.world.start.at), s = nearestFree(cellOf(p.x), cellOf(p.z)); player.teleport(cellCenter(s[0]), cellCenter(s[1]), Math.PI / 4); player.setSpawn();
       entities.add(player); player.applyAppearance();
       dummySpawns.forEach((d, i) => entities.add(new Dummy('dummy-' + i, d)));
       createNpcs(scene, entities); createMounts(scene, entities);
@@ -205,6 +205,10 @@ const lineLen = L => { let s = 0; for (let i = 1; i < L.length; i++) s += Math.h
 
 // More rivers: today's river scales with the side (its layout is in fractions), the area with its square, so the missing
 // length is carved as rivers from one edge to the other, with a shallow walkable ford every ~140 units.
+// the test world's Radim, Lhota and rock town (vectors.json sites), once they are planned
+let VX, VZ, LX, LZ, TOWN, LREACH;
+function siteRefs() { const R = SITES.byId.radim, L = SITES.byId.lhota, T = SITES.byId.rocktown;
+  VX = R.x; VZ = R.z; LX = L.x; LZ = L.z; LREACH = L.ring.reach + L.K.ring.lip + 2; TOWN = { x: T.x, z: T.z, r: T.r }; }
 function carveRivers(rng) {
   const L1 = lineLen(RIVER) / K, need = (AREA - K) * L1; let have = 0, n = 0;
   const far = [{ x: VX, z: VZ, r: 75 }, { x: LX, z: LZ, r: 95 }, { x: TOWN.x, z: TOWN.z, r: TOWN.r + 25 }, { x: LAKE.x, z: LAKE.z, r: LAKE.r + 25 }];
@@ -229,8 +233,7 @@ function carveRivers(rng) {
 // cut into it) is copied at an integer offset and blended in over BENCH.blend units; the walk grid cells are copied after
 // the grid is finalized; the whole patch is kept free of rocks and trees (occupied).
 function townSites(rng) {
-  const lr = Math.max(...Array.from({ length: 90 }, (_, i) => lhotaR(i / 90 * Math.PI * 2)));
-  const SRC = [{ kind: 'lhota', x: LX, z: LZ, R: lr + LR.lip + 2 }, { kind: 'radim', x: VX, z: VZ, R: 40 }];
+  const SRC = [{ kind: 'lhota', x: LX, z: LZ, R: LREACH }, { kind: 'radim', x: VX, z: VZ, R: 40 }];
   const avoid = [...SRC.map(s => ({ x: s.x, z: s.z, r: s.R + B.blend })), { x: LAKE.x, z: LAKE.z, r: LAKE.r * 1.3 + 10 }, { x: TOWN.x, z: TOWN.z, r: TOWN.r + 25 }];
   const sites = [], n = Math.max(0, Math.round(AREA) - 1);
   for (const src of SRC) for (let c = 0; c < n; c++) { const s = pickSite(rng, src, avoid); if (!s) break; sites.push(s); avoid.push({ x: s.x, z: s.z, r: src.R + B.blend }); }

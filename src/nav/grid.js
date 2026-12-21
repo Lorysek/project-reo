@@ -1,12 +1,12 @@
 // Walkability grid (water, slopes, objects): blocked / occupied cells.
 import { CONFIG } from '../config.js';
 import { HALF, LAY, W } from '../world/constants.js';
-import { FORD, RING, ringInfo, toLocal } from '../world/layout.js';
+import { FORDS, toLocal } from '../world/layout.js';
 import { heightAt } from '../world/heightmap.js';
 import { Wd } from '../world/landform.js';
 import { markStaticWalk } from '../worldgen/walk.js';
 import { inFordZone, onBridge } from './ground.js';
-import { LR, lhotaDeckAt, lhotaInfo } from '../world/lhotaLayout.js';
+import { SITES } from '../world/sites.js';
 import { waterLevelAt } from '../world/waterLevel.js';
 import { PATHS } from '../world/paths.js';
 
@@ -33,16 +33,12 @@ export function markRect(cx, cz, hw, hd, rot, pad = .25) {
 export const MAX_WALK = Math.tan(CONFIG.terrain.maxWalkSlopeDeg * Math.PI / 180);
 export function finalizeGrid() {
   edgeDirty = true;
-  markStaticWalk(Wd, { nx: GN, nz: GN, cell: GC, blocked }, MAX_WALK);   // the border, all water (the ford and Lhota's moat included), slopes > ~35°
+  markStaticWalk(Wd, { nx: GN, nz: GN, cell: GC, blocked }, MAX_WALK);   // the border, all water (the fords and a town's moat included), slopes > ~35°
   for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const k = j * GN + i, x = cellCenter(i), z = cellCenter(j), h = heightAt(x, z);   // the sites' own rules
-    const ri = ringInfo(x, z);
-    if (ri.s > -3.2 && ri.s < 4.4) blocked[k] = 1;                    // rampart slopes, palisade, towers, ditch
-    if (ri.lat < RING.passageHalf + .1 && ri.s > -4 && ri.s < 4.6) blocked[k] = 0;   // …except the two gate passages + causeways
-    if (inFordZone(x, z) && h > waterLevelAt(x, z) - .6) blocked[k] = 0;               // the shallow ford: wade across its full width
-    const li = lhotaInfo(x, z);                                        // Lhota: rampart, palisade and tower walls; the moat is water
-    if (li.s > LR.rampart[0] + .3 && li.s < LR.moat.inner[0] + .3) blocked[k] = li.lat < LR.passageHalf - .1 ? 0 : 1;   // …except the gate passages
-    if (onBridge(x, z) || lhotaDeckAt(x, z) !== null) blocked[k] = 0; }   // bridge decks (the river bridge, Lhota's moat bridges)
-  for (const s of FORD.stones || []) if (s.r > LAY.ford.bigStone && s.top > waterLevelAt(s.x, s.z) - .05) markBlocked(s.x, s.z, s.r * .85);   // big ford stones are walked around
+    const w = SITES.walk(x, z); if (w >= 0) blocked[k] = w;              // ramparts, palisades, tower walls, ditches blocked; gate passages, moat bridges free
+    if (inFordZone(x, z) && h > waterLevelAt(x, z) - .6) blocked[k] = 0;   // a shallow ford: wade across its full width
+    if (onBridge(x, z)) blocked[k] = 0; }                                  // the river bridges' decks
+  for (const F of FORDS) for (const s of F.stones || []) if (s.r > LAY.ford.bigStone && s.top > waterLevelAt(s.x, s.z) - .05) markBlocked(s.x, s.z, s.r * .85);   // big ford stones are walked around
 }
 export function nearestFree(i, j, maxR = 12, free = isFree) { if (free(i, j)) return [i, j];
   for (let r = 1; r <= maxR; r++) { let best = null, bd = 1e9;
@@ -55,7 +51,7 @@ export function nearestFree(i, j, maxR = 12, free = isFree) { if (free(i, j)) re
    the gap across it is at least c wide: the run of free cells through it along x and along z (the width of the passage the
    animal crosses it by) both ≥ c, or the nearest blocked cell's edge at least c / 2 away. So a lone tree or a wall beside
    the way does not stop it, but narrow gaps do (the chasms between the sandstone towers, a squeeze between two trees). The gate passages (and their approaches), the
-   bridge, the ford and the footpaths always count as roomy, so the ways in and out of Radim and the crossings stay open.
+   bridge, the ford and the footpaths always count as roomy, so the ways in and out of the settlements and the crossings stay open.
    Computed lazily: any change to the blocked cells marks it stale. */
 let edgeDirty = true;
 const edge = new Float32Array(GN * GN), roomy = new Uint8Array(GN * GN), runX = new Uint8Array(GN * GN), runZ = new Uint8Array(GN * GN), EDGE_MAX = 2, RUN_MAX = 8;
@@ -77,8 +73,8 @@ function computeClearance() {
       const n = Math.min(RUN_MAX, e - b); for (let q = b; q < e; q++) out[at(a, q)] = n; b = e; } } };
   runs(runX, (j, i) => j * GN + i); runs(runZ, (i, j) => j * GN + i);
   roomy.fill(0);
-  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const x = cellCenter(i), z = cellCenter(j), ri = ringInfo(x, z);
-    if ((ri.lat < RING.passageHalf + .6 && ri.s > -6.5 && ri.s < 7) || onBridge(x, z) || inFordZone(x, z)) roomy[j * GN + i] = 1; }
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const x = cellCenter(i), z = cellCenter(j);
+    if (SITES.roomy(x, z) || onBridge(x, z) || inFordZone(x, z)) roomy[j * GN + i] = 1; }
   const hw = LAY.pathHalfWidth * .8;
   for (const P of PATHS) for (let q = 0; q < P.pts.length - 1; q++) { const A = P.pts[q], B = P.pts[q + 1], n = Math.max(1, Math.ceil(Math.hypot(B.x - A.x, B.z - A.z) / (GC * .5)));
     for (let t = 0; t <= n; t++) forCircle(A.x + (B.x - A.x) * t / n, A.z + (B.z - A.z) * t / n, hw, k => { roomy[k] = 1; }); }

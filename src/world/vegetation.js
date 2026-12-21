@@ -7,7 +7,7 @@ import { M4, _col, jitter, merge, paint } from '../utils/geometry.js';
 import { C } from './constants.js';
 import { ChunkedInstances } from './chunks.js';
 import { greyFace } from './rocks.js';
-import { TOWN_PLANTS } from './sandstone.js';
+import { TOWN_PLANTS } from '../sites/build/rocktown.js';
 import { addRecords, placement } from './placing.js';
 export { computeForest } from './placing.js';
 

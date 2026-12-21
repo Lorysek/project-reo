@@ -30,14 +30,13 @@ export function scaleConfig(CONFIG, side, V) {
   const k = side / BASE, A = k * k, L = CONFIG.layout, r = v => Math.round(v * A);
   CONFIG.world.size = side;
   L.rockTown.towers = r(L.rockTown.towers); L.rockTown.fallenBlocks = r(L.rockTown.fallenBlocks);
-  // the sites stretch with the map: Lhota's settlement marker (relative to Radim's centre) moves with it
-  const site = id => V.sites.find(q => q.id === id), rad = site('radim'), lho = site('lhota'), d = [(lho.x - rad.x) * (k - 1), (lho.z - rad.z) * (k - 1)];
-  for (const S of CONFIG.settlements) if (S.id !== 'radim') for (const key of ['center', 'respawnPoint', 'firePit']) if (Array.isArray(S[key])) S[key] = [S[key][0] + d[0], S[key][1] + d[1]];
+  // the sites stretch with the map (the layer set's positions); settlements and NPCs are relative to their sites already
+  const site = id => V.sites.find(q => q.id === id), rad = site('radim');
   const rng = mulberry32(CONFIG.seed ^ 0xB3E), vx = (rad.x - BASE / 2) * k, vz = (rad.z - BASE / 2) * k, base = CONFIG.spawners.map(S => ({ ...S }));   // layers-test: origin −128
-  for (const S of CONFIG.spawners) S.near = [S.near[0] * k, S.near[1] * k];
+  for (const S of CONFIG.spawners) S.at = [S.at[0] * k, S.at[1] * k];   // their offsets from Radim (site 'radim')
   for (let c = 1; c < Math.round(A); c++) for (const S of base) {
     const x = (rng() * 2 - 1) * (side / 2 - 30), z = (rng() * 2 - 1) * (side / 2 - 30);
-    CONFIG.spawners.push({ ...S, id: `${S.id}~${c}`, near: [x - vx, z - vz] });
+    CONFIG.spawners.push({ ...S, id: `${S.id}~${c}`, site: 'radim', at: [x - vx, z - vz] });
   }
 }
 

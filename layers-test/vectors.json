@@ -213,8 +213,10 @@
         "size": "large",
         "court": true,
         "palisade": true,
-        "gates": 2,
-        "r": 30
+        "gateAt": [30, 210],
+        "courtAt": 300,
+        "dummies": true,
+        "hitching": true
       }
     },
     {
@@ -223,12 +225,13 @@
       "name": "Lhota",
       "x": 142.98,
       "z": 208,
-      "rot": 0,
+      "rot": -10,
       "params": {
         "size": "large",
         "moat": "dug",
-        "gates": 2,
+        "gateAt": [243, 50],
         "court": true,
+        "courtAt": 354,
         "market": true
       }
     },

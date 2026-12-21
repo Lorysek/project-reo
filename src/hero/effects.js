@@ -11,7 +11,7 @@ function burstSystem(n, geo, color) {
   const ps = Array.from({ length: n }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), s: 1 }));
   return { mesh, ps, idx: 0 };
 }
-export const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();   // shared scratch (also world/ford.js)
+export const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();   // shared scratch (also sites/crossings/ford.js)
 function updateBurst(B, dt) {
   for (let i = 0; i < B.ps.length; i++) { const s = B.ps[i];
     if (s.life > 0) { s.life -= dt; s.v.y -= 9 * dt; s.p.addScaledVector(s.v, dt); const gy = groundY(s.p.x, s.p.z) + .03; if (s.p.y < gy) { s.p.y = gy; s.v.set(0, 0, 0); } s.r.x += dt * 6; }

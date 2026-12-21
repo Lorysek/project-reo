@@ -21,7 +21,6 @@ export const BEHAVIORS = ['aggressive', 'defensive', 'pack'];
 export const HABITATS = ['edge', 'meadow', 'forest', 'deepForest', 'upland', 'rocks', 'ravine'];
 export const GENDERS = ['m', 'f', 'n'];
 export const MISC_TYPES = ['misc', 'trophy'];   // items.csv types (trophy: hunting trophies from dangerous animals)
-export const SETTLEMENT_TYPES = ['village', 'town'];
 export const NPC_ROLES = ['merchant', 'elder'];
 export const DIALOGUE_ACTIONS = ['acceptQuest', 'turnInQuest', 'close'];
 export const QUEST_STATES = ['available', 'active', 'readyToTurnIn', 'completed'];

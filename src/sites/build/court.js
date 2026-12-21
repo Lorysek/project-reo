@@ -1,13 +1,12 @@
 // Princely court: long house, courtyard, granary, shed, banners.
 import * as THREE from 'three';
-import { lerp, smooth } from '../utils/math.js';
-import { fbm } from '../utils/noise.js';
-import { M4, _col, merge, paint } from '../utils/geometry.js';
-import { C } from './constants.js';
-import { matVC } from './materials.js';
-import { COURT, YARD1 } from './layout.js';
-import { heightAt } from './worldData.js';
-import { markBlocked, markRect } from '../nav/grid.js';
+import { lerp, smooth } from '../../utils/math.js';
+import { fbm } from '../../utils/noise.js';
+import { M4, _col, merge, paint } from '../../utils/geometry.js';
+import { C } from '../../world/constants.js';
+import { matVC } from '../../world/materials.js';
+import { heightAt } from '../../world/worldData.js';
+import { markBlocked, markRect } from '../../nav/grid.js';
 import { smokeSources } from './village.js';
 
 /* ---------- princely court: log long house with shingle roof, porch, courtyard, granary, shed, bench, banner ---------- */
@@ -19,7 +18,7 @@ export function shingleRows(len, sl, seed) {   // overlapping rows of wooden shi
   function out(base, cx, i) { return _col.copy(base).lerp(light, smooth(.55, .72, fbm(cx * .18 + seed, i * .35, 2)) * .55); }
   return merge(parts);
 }
-export function buildCourt(scene, K = COURT) {   // Radim's court, or another court descriptor of the same shape (Lhota's)
+export function buildCourt(scene, K) {   // K: the court descriptor a village or town plan made (x, z, ry, toW, sizes, granaryP, shedP, yard1)
   const L = K.len, Wd = K.wid, P = K.porch, parts = [], wc = C.courtWood, wallH = 3.3, lh = .47, n = Math.round(wallH / lh), top = .25 + wallH;
   parts.push(paint(new THREE.BoxGeometry(L + .6, .45, Wd + .6), C.greyB, M4(0, .02, 0), .08));                  // low stone sill
   parts.push(paint(new THREE.BoxGeometry(L - .3, wallH, Wd - .3), '#3B2A1C', M4(0, .25 + wallH / 2, 0)));        // dark gaps between the logs
@@ -59,8 +58,8 @@ export function buildCourt(scene, K = COURT) {   // Radim's court, or another co
   buildCourtyard(scene, pz1, K);
   buildGranary(scene, K.granaryP); buildShed(scene, K.shedP);
 }
-export function buildCourtyard(scene, z0, K = COURT) {   // low wattle fence with its own gateway, bench on the porch, tall banner pole
-  const z1 = K.yard1 ?? YARD1, hw = K.yardHalf, g = K.yardGate, parts = [], blocks = [];
+export function buildCourtyard(scene, z0, K) {   // low wattle fence with its own gateway, bench on the porch, tall banner pole
+  const z1 = K.yard1, hw = K.yardHalf, g = K.yardGate, parts = [], blocks = [];
   const fence = (x0, zA, x1, zB) => { const len = Math.hypot(x1 - x0, zB - zA), n = Math.max(1, Math.round(len / 1.1)), ang = Math.atan2(zB - zA, x1 - x0);
     for (let i = 0; i <= n; i++) { const t = i / n; parts.push(paint(new THREE.CylinderGeometry(.05, .06, .95, 4), C.wood, M4(lerp(x0, x1, t), .47, lerp(zA, zB, t)))); }
     for (const y of [.35, .7]) parts.push(paint(new THREE.BoxGeometry(len, .1, .06), C.woodLight, M4((x0 + x1) / 2, y, (zA + zB) / 2, 0, -ang, 0)));

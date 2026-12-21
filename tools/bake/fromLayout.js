@@ -1,6 +1,7 @@
 // Writes the layer set of the 256 test world, layers-test/ (ARCHITECTURE-WORLD.md §3.1, migration step 3), from the hand-placed
 // landforms the game used before step 3 (CONFIG.layout of step 2, frozen below in LEGACY): the guide elevation (plains, the wooded
-// upland with its cliffs, the hill, the river valley), the relief, the forest by type, the ground classes (the rock town's
+// upland with its cliffs, the hill, the river valley; since step 4 also the ground the sites stood on: Radim's knoll and the hill
+// of Lhota, which the game shaped by hand until the prefabs came), the relief, the forest by type, the ground classes (the rock town's
 // sandstone, the grey rock areas), the river, the lake with its reed bed, the bridge and the ford, the roads, and the three sites.
 // Run once; the game then generates the test world from layers-test/ (world/landform.js). Re-running overwrites layers-test/.
 //   node tools/bake/fromLayout.js [--out layers-test]
@@ -12,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../src/worldgen/png.js';
 import { makeNoise } from '../../src/worldgen/noise.js';
 import { nearestOnLine, smoothLine } from '../../src/worldgen/geom.js';
-import { lerp, smooth } from '../../src/utils/math.js';
+import { clamp, lerp, smooth } from '../../src/utils/math.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map(s => { const [k, ...v] = s.trim().split(/\s+/); return [k, v.join(' ') || true]; }));
@@ -29,7 +30,12 @@ const LEGACY = {
   lake: { x: -.64, z: .406, r: .133, reedAngle: 215 },
   river: { halfWidth: 3.2, points: [[1.03, -.234], [.78, -.14], [.547, -.016], [.35, .06], [.156, .11], [-.04, .08], [-.234, .156], [-.43, .28], [-.64, .406]] },
   bridgeHint: [.297, .0625], fordHint: [-.117, .11],
-  village: { x: .156, z: -.22, r: 30 }, lhota: { x: .117, z: .625 },
+  village: { x: .156, z: -.22, r: 30, terrace: 6.4, tilt: .02, blend: 16, grow: 1.23 },   // Radim's knoll: a terrace 6.4 high, tilted toward the river
+  // the hill of Lhota (src/world/lhotaLayout.js of step 3): a plateau `top` high under the ring (an ellipse rx × rz turned by rot,
+  // wobbled, scaled by k), the flat counterscarp `lip` beyond it, then flanks `slope` wide, wider round the gates. Since step 4
+  // both knolls are grown to the prefabs' rings (a large village's ring has a mean radius of 30, today's Radim had 25: grow; a large
+  // town's 46, today's Lhota 39.5: k × 1.144), so the ditches and the moat stay on the flat ground
+  lhota: { x: .117, z: .625, top: 12, rx: 51, rz: 30.5, rot: -10, wobble: .055, k: 1.00138 * 1.144, lip: 14, slope: [17, 27], gentle: { width: 34, spread: 26 }, gates: [243, 50] },
   rockTown: { x: -.47, z: -.74, r: .12 },
   greyAreas: [{ x: .16, z: -.8, r: .09 }, { x: .66, z: -.7, r: .08 }, { x: .8, z: .2, r: .05 }],
   shares: { coniferLow: .3, coniferUp: .75, pineTown: .78, pineElsewhere: .03 },
@@ -57,7 +63,24 @@ const RIVER = smoothLine(LEGACY.river.points.map(p => ({ x: NX(p[0]), z: NX(p[1]
 const LAKE = { x: NX(LEGACY.lake.x), z: NX(LEGACY.lake.z), r: NX(LEGACY.lake.r) }, lakeShoreR = a => LAKE.r * (1 + .15 * Math.sin(3 * a + 1) + .08 * Math.sin(5 * a + 2));
 const TOWN = { x: NX(LEGACY.rockTown.x), z: NX(LEGACY.rockTown.z), r: NX(LEGACY.rockTown.r) };
 function riverAt(x, z) { const q = nearestOnLine(RIVER, x, z); return { d: q.d, s: (q.seg + q.t) / (RIVER.length - 1) }; }
+const lakeEdge = (x, z) => { const a = Math.atan2(z - LAKE.z, x - LAKE.x); return Math.hypot(x - LAKE.x, z - LAKE.z) - lakeShoreR(a); };
+const VIL = { ...LEGACY.village, x: NX(LEGACY.village.x), z: NX(LEGACY.village.z) }, LH = { ...LEGACY.lhota, x: NX(LEGACY.lhota.x), z: NX(LEGACY.lhota.z) };
+const lhR = a => { const t = a - LH.rot * Math.PI / 180, c = Math.cos(t), s = Math.sin(t); return LH.k / Math.hypot(c / LH.rx, s / LH.rz) * (1 + LH.wobble * (.55 * Math.sin(3 * t + .7) + .45 * Math.sin(5 * t + 2.1))); };
+const lhS = (x, z) => { const px = x - LH.x, pz = z - LH.z, a = Math.atan2(pz, px), R = lhR(a), d = (lhR(a + 1e-3) - lhR(a - 1e-3)) / 2e-3; return (Math.hypot(px, pz) - R) / Math.sqrt(1 + (d / R) ** 2); };
+const arc = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+const { vnoise } = makeNoise(LEGACY.seed);
+function flankW(a) { let w = lerp(LH.slope[0], LH.slope[1], vnoise(Math.cos(a) * 1.7 + 11, Math.sin(a) * 1.7 + 3));
+  for (const g of LH.gates) { const ga = g * Math.PI / 180; w = lerp(w, LH.gentle.width, 1 - smooth(0, LH.gentle.spread / lhR(ga), arc(a, ga))); } return w; }
+function sitesGround(g, x, z) {   // the sites' ground: Radim's knoll, Lhota's hill (both keep off the river's banks and the lake)
+  const rd = riverAt(x, z).d, keep = smooth(RH + 1.5, RH + 8, rd) * smooth(2, 12, lakeEdge(x, z));
+  const dv = Math.hypot(x - VIL.x, z - VIL.z); const vr = VIL.r * VIL.grow; if (dv < vr + VIL.blend) g = lerp(g, VIL.terrace - (z - VIL.z) * VIL.tilt, (1 - smooth(vr, vr + VIL.blend, dv)) * keep);
+  if (Math.hypot(x - LH.x, z - LH.z) < 140) { const s = lhS(x, z), a = Math.atan2(z - LH.z, x - LH.x), u = smooth(LH.lip, LH.lip + flankW(a), s); g = lerp(g, LH.top, clamp(1 - u, 0, 1) * keep); }
+  return g;
+}
 function guide(x, z) {   // the broad shape, without the detail noise (the generator adds it by relief)
+  return sitesGround(landGuide(x, z), x, z);
+}
+function landGuide(x, z) {
   const up = uplandAt(x, z);
   let g = lerp(T.plainBase, T.ridgeBase + T.ridgeAmp * .5, up);
   for (const Hl of LEGACY.hills) { const d = Math.hypot(x - NX(Hl.x), z - NX(Hl.z)) / NX(Hl.r); if (d < 1) g += Hl.h * (.5 + .5 * Math.cos(Math.PI * Math.max(0, d - Hl.flat) / (1 - Hl.flat))); }
@@ -107,8 +130,8 @@ const vectors = {
   crossings: [{ id: 'bridge', at: toLayer(NX(LEGACY.bridgeHint[0]), NX(LEGACY.bridgeHint[1])), type: 'bridge' }, { id: 'ford', at: toLayer(NX(LEGACY.fordHint[0]), NX(LEGACY.fordHint[1])), type: 'ford' }],
   mainRoads: [], navRules: [],
   sites: [
-    { id: 'radim', prefab: 'village', name: 'Radim', ...xz(LEGACY.village), rot: 0, params: { size: 'large', court: true, palisade: true, gates: 2, r: LEGACY.village.r } },
-    { id: 'lhota', prefab: 'town', name: 'Lhota', ...xz(LEGACY.lhota), rot: 0, params: { size: 'large', moat: 'dug', gates: 2, court: true, market: true } },
+    { id: 'radim', prefab: 'village', name: 'Radim', ...xz(LEGACY.village), rot: 0, params: { size: 'large', court: true, palisade: true, gateAt: [30, 210], courtAt: 300, dummies: true, hitching: true } },
+    { id: 'lhota', prefab: 'town', name: 'Lhota', ...xz(LEGACY.lhota), rot: -10, params: { size: 'large', moat: 'dug', gateAt: [243, 50], court: true, courtAt: 354, market: true } },
     { id: 'rocktown', prefab: 'rocktown', name: 'Skalní město', ...xz(LEGACY.rockTown), rot: 0, params: { r: +NX(LEGACY.rockTown.r).toFixed(2) } },
   ],
   spawnZones: [], spawners: [],
