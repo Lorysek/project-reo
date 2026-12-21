@@ -1,0 +1,119 @@
+// The editor's checks of the vectors against each other and the guide height (ARCHITECTURE-WORLD.md §3.5).
+// Each issue: { level: 'error' | 'warning' | 'info', text, at: [x, z], arrow?: [[x, z], [x, z]], ref?: { kind, id } }.
+import { WORLD, siteRadius, RIVER_DEFAULTS, round1 } from './format.js';
+import { pointInPolygon, nearestSegment, segIntersect } from './geom.js';
+import { fieldHeightAt } from './preview.js';
+
+const RISE = 1.0;          // a river may not climb more than this above its lowest point so far (guide height, units)
+const EDGE = 8;            // a river ending this close to the map edge leaves the map
+
+export function runChecks(v, field) {
+  const out = [];
+  const add = (level, text, at, extra = {}) => out.push({ level, text, at, ...extra });
+  const name = f => f.name || f.id || '(unnamed)';
+
+  // ids
+  const seen = new Map();
+  for (const [list, kind] of [['rivers', 'river'], ['lakes', 'lake'], ['ridges', 'ridge'], ['roads', 'road'], ['sites', 'site'], ['spawnZones', 'spawnZone'], ['spawners', 'spawner']]) {
+    for (const f of v[list] || []) {
+      const at = f.points?.[0] || f.polygon?.[0] || f.via?.[0] || (f.x != null ? [f.x, f.z] : null);
+      if (!f.id) { add('error', `${kind} without an id`, at, { ref: { kind, obj: f } }); continue; }
+      if (seen.has(f.id)) add('error', `Duplicate id "${f.id}"`, at, { ref: { kind, obj: f } });
+      seen.set(f.id, f);
+    }
+  }
+  for (const l of v.lakes || []) for (const s of l.islands || []) {
+    if (seen.has(s.id)) add('error', `Duplicate id "${s.id}"`, s.polygon?.[0]);
+    seen.set(s.id, s);
+  }
+  const sites = new Map((v.sites || []).map(s => [s.id, s]));
+
+  // rivers: fall along the flow, end somewhere sensible
+  for (const r of v.rivers || []) {
+    const p = r.points || [];
+    if (p.length < 2) { add('error', `River ${name(r)} has fewer than 2 points`, p[0], { ref: { kind: 'river', obj: r } }); continue; }
+    if (field) {
+      let low = Infinity, rising = null;
+      for (let s = 0; s + 1 < p.length; s++) {
+        const len = Math.hypot(p[s + 1][0] - p[s][0], p[s + 1][1] - p[s][1]), n = Math.max(1, Math.ceil(len / 8));
+        for (let k = 0; k < n; k++) {
+          const t = k / n, x = p[s][0] + (p[s + 1][0] - p[s][0]) * t, z = p[s][1] + (p[s + 1][1] - p[s][1]) * t;
+          const h = fieldHeightAt(field, x, z);
+          if (h < low) { low = h; if (rising) flush(); continue; }
+          if (h - low > RISE && !rising) rising = { from: [x, z], h0: low, to: [x, z], top: h };
+          else if (rising) { rising.to = [x, z]; rising.top = Math.max(rising.top, h); }
+        }
+      }
+      if (rising) flush();
+      function flush() {
+        add('warning', `River ${name(r)} climbs ${round1(rising.top - rising.h0)} units (guide height) against its flow`,
+          rising.from, { arrow: [rising.from, rising.to], ref: { kind: 'river', obj: r } });
+        rising = null;
+      }
+    }
+    const [ex, ez] = p[p.length - 1];
+    const atEdge = ex < EDGE || ez < EDGE || ex > WORLD[0] - EDGE || ez > WORLD[1] - EDGE;
+    const inLake = (v.lakes || []).some(l => l.polygon?.length > 2 && (pointInPolygon(ex, ez, l.polygon) || nearestSegment(ex, ez, l.polygon, true).d < 6));
+    const inRiver = (v.rivers || []).some(o => o !== r && o.points?.length > 1 &&
+      nearestSegment(ex, ez, o.points).d < Math.max(4, (o.points[0][2] ?? RIVER_DEFAULTS[o.class || 'stream'].width)));
+    if (!atEdge && !inLake && !inRiver)
+      add('warning', `River ${name(r)} ends nowhere: its last point must be in a lake, on another river or at the map edge`, [ex, ez], { ref: { kind: 'river', obj: r } });
+    if (r.gorge && !(r.gorge.from >= 0 && r.gorge.to < p.length && r.gorge.from < r.gorge.to))
+      add('error', `River ${name(r)}: the gorge range ${r.gorge.from}–${r.gorge.to} is not inside its ${p.length} points`, p[0], { ref: { kind: 'river', obj: r } });
+  }
+
+  // lakes and islands
+  for (const l of v.lakes || []) {
+    if ((l.polygon || []).length < 3) { add('error', `Lake ${name(l)} has fewer than 3 points`, l.polygon?.[0], { ref: { kind: 'lake', obj: l } }); continue; }
+    for (const s of l.islands || []) {
+      const outside = (s.polygon || []).find(([x, z]) => !pointInPolygon(x, z, l.polygon));
+      if (outside) add('error', `Island ${name(s)} reaches outside its lake ${name(l)}`, outside, { ref: { kind: 'island', obj: s, lake: l } });
+    }
+  }
+
+  // sites: inside the world, named, not overlapping
+  const sl = v.sites || [];
+  for (const s of sl) {
+    if (!(s.x >= 0 && s.z >= 0 && s.x <= WORLD[0] && s.z <= WORLD[1])) add('error', `Site ${name(s)} is outside the world`, [s.x, s.z], { ref: { kind: 'site', obj: s } });
+    if (!s.name && s.prefab !== 'rocktown') add('warning', `Site ${s.id} has no name`, [s.x, s.z], { ref: { kind: 'site', obj: s } });
+  }
+  for (let i = 0; i < sl.length; i++) for (let j = i + 1; j < sl.length; j++) {
+    const a = sl[i], b = sl[j], d = Math.hypot(a.x - b.x, a.z - b.z), need = siteRadius(a) + siteRadius(b);
+    if (d < need) add('warning', `Sites ${name(a)} and ${name(b)} overlap (${Math.round(d)} apart, need ${need})`, [(a.x + b.x) / 2, (a.z + b.z) / 2], { ref: { kind: 'site', obj: a } });
+  }
+
+  // roads: both ends at a site or on another road
+  const roads = v.roads || [];
+  for (const r of roads) {
+    const p = r.via || [];
+    if (p.length < 2) { add('error', `Road ${name(r)} has fewer than 2 points`, p[0], { ref: { kind: 'road', obj: r } }); continue; }
+    for (const e of [p[0], p[p.length - 1]]) {
+      const atSite = sl.some(s => Math.hypot(s.x - e[0], s.z - e[1]) <= siteRadius(s) + 6);
+      const onRoad = roads.some(o => o !== r && o.via?.length > 1 && nearestSegment(e[0], e[1], o.via).d < 4);
+      if (!atSite && !onRoad) add('warning', `Road ${name(r)} ends away from any site or road`, e, { ref: { kind: 'road', obj: r } });
+    }
+  }
+  // crossings the baker will place where a drawn road meets a river (generated village links are not known yet)
+  for (const r of roads) for (const river of v.rivers || []) {
+    const a = r.via || [], b = river.points || [];
+    for (let i = 0; i + 1 < a.length; i++) for (let j = 0; j + 1 < b.length; j++) {
+      const at = segIntersect(a[i], a[i + 1], b[j], b[j + 1]);
+      if (!at) continue;
+      const width = b[j][2] ?? RIVER_DEFAULTS[river.class || 'stream'].width;
+      const override = (v.crossings || []).find(c => c.at && Math.hypot(c.at[0] - at[0], c.at[1] - at[1]) < 16);
+      const auto = river.class === 'major' && width >= 6 ? 'bridge' : 'ford';
+      add('info', `Crossing: road ${name(r)} × river ${name(river)} → ${override ? `${override.type} (override)` : `${auto} (automatic)`}`, at.map(round1));
+    }
+  }
+
+  // references by id
+  for (const m of v.mainRoads || []) for (const s of m.via || []) if (typeof s === 'string' && !sites.has(s))
+    add('error', `Main road ${m.id || ''} goes via "${s}", which is not a site id`, null);
+  for (const n of v.navRules || []) for (const k of ['a', 'b']) if (typeof n[k] === 'string' && !sites.has(n[k]))
+    add('error', `Nav rule ${n.type} refers to "${n[k]}", which is not a site id`, null);
+  for (const s of v.spawners || []) if (s.site && !sites.has(s.site))
+    add('error', `Spawner ${s.id} belongs to the site "${s.site}", which does not exist`, null, { ref: { kind: 'spawner', obj: s } });
+
+  const order = { error: 0, warning: 1, info: 2 };
+  return out.sort((a, b) => order[a.level] - order[b.level]);
+}

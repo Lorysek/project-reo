@@ -29,7 +29,7 @@ The state of the game as currently implemented (`index.html` + the ES modules in
 | Target | 60 fps on a mid-range laptop. **Not verified:** the preview browser used during development throttles rendering. The HUD shows live fps, draw calls and triangles. |
 | Debug | **F3** toggles debug mode (§19.5). `window.{renderer, scene, camera, hero, dummies, findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf}` and `window.game = { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, creation, portrait, portraitModel, profiler, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer }` are exposed for console checks (`hero` is the Player entity, `dummies` the Dummy entities). In debug mode **G** adds one of every item (10 of each stackable) to the pack, **H** toggles half resolution, **K** runs the shield clearance check and **R** reveals the whole map. **P** (any time) writes "FLASH SEEN" into the render event log (§19.6). |
 
-Running it: double-click `spustit.bat` (the game) or `tabulky.bat` (the data tables): they start the local dev server `node tools/devserver.js` on http://localhost:3000 (§28.5) and open the browser. Any static server that sends `.js` as `text/javascript` also runs the game (`npx serve`, a static host), but only the dev server can save the edited data tables; internet access is needed for the CDN. Opening `index.html` straight from disk (`file://`) does **not** work, because browsers block ES-module imports from `file://`. During development a small PowerShell static server with JS MIME types was used (`.claude/launch.json`, port 8765). GitHub Pages serves the same files unchanged.
+Running it: double-click `spustit.bat` (the game), `tabulky.bat` (the data tables) or `editor.bat` (the map editor, §37): they start the local dev server `node tools/devserver.js` on http://localhost:3000 (§28.5) and open the browser. Any static server that sends `.js` as `text/javascript` also runs the game (`npx serve`, a static host), but only the dev server can save the edited data tables; internet access is needed for the CDN. Opening `index.html` straight from disk (`file://`) does **not** work, because browsers block ES-module imports from `file://`. During development a small PowerShell static server with JS MIME types was used (`.claude/launch.json`, port 8765). GitHub Pages serves the same files unchanged.
 
 ### 2.1 Code structure (ES modules in `src/`)
 
@@ -1144,7 +1144,8 @@ Every column named `note` is ignored (designer comments); unknown columns give a
 - `GET /api/ping` → `{ ok: true, server: 'devserver' }`.
 - `PUT /api/data/<file>` (body `{ text, mtime?, force? }`): only a bare file name with `.csv` / `.json` that **already exists directly in `/data`** (whitelist; no paths, no `..`); JSON must parse. When `mtime` differs from the file on disk and `force` is not set: 409 `{ ok: false, error: 'changed', mtime }`. Otherwise the current file is copied to **`data/backup/<file>.<local time>`** (e.g. `foods.csv.2026-12-12_22-27-28-299`; the last **10** per file are kept), the new text is written to a temp file in `/data` and **renamed over the original** (atomic replace); CSV always gets the UTF-8 BOM. Answer `{ ok: true, file, mtime, size, backup }`, or `{ ok: false, error: <the real error message>, code }` (e.g. `EPERM` while Excel holds the file); a failed write leaves no temp file. `data/backup/` is ignored by git.
 - `GET /api/results[?prefix=balance_]` → `{ ok: true, files }` (the benchmark's saved runs, `tools/results/worldbench_*.json`, or with `prefix=balance_` the balance test's `balance_*.json` (§36), newest first); `PUT /api/results/<file>` (body `{ text }`) writes `tools/results/<file>`: only names `worldbench_*.json` / `worldbench_*.csv` and the regression check's `regress_*.json` / `regress_*.png` (§19.8; a PNG as `{ base64 }`) (JSON must parse); the folder is created when missing (§35).
-- **`spustit.bat`** (opens the game) and **`tabulky.bat`** (opens `tables.html`): if something already listens on port 3000 they only open the browser; otherwise they check that Node.js is installed, start `node tools\devserver.js 3000` in their window and open the browser as soon as the port listens. Closing that window stops the server.
+- `GET /api/layers` → `{ ok: true, files: [{ file, size, mtime }] }` (the map layers that exist); `PUT /api/layers/<file>` saves a map layer (§37): only the 5 layer PNGs, `vectors.json` and `project.json` (whitelist); body `{ base64, mtime?, force? }` for a PNG (checked for the PNG signature) or `{ text, mtime?, force? }` for JSON (must parse); the same 409 conflict check, backup (**`layers/backup/`**, the last 10 per file) and atomic replace as `/api/data`; `layers/` is created when missing.
+- **`spustit.bat`** (opens the game), **`tabulky.bat`** (opens `tables.html`) and **`editor.bat`** (opens the map editor, §37): if something already listens on port 3000 they only open the browser; otherwise they check that Node.js is installed, start `node tools\devserver.js 3000` in their window and open the browser as soon as the port listens. Closing that window stops the server.
 
 ## 29. Combat simulation (`tools/simulate.js`)
 
@@ -1603,3 +1604,67 @@ A Monte Carlo test of every weapon and armour against every enemy, on the game's
   (parchment style of tables.html, code in `balance-view.js`): the run list from the dev server (`GET /api/results?prefix=balance_`)
   or a file from disk; a heatmap of loadouts × enemies (green / orange / red, the win rate in the cell, details on hover; filters:
   armour, weapon tier, weapon, shield, tactic, food, skill, enemy group; Data / Proposal / Δ), and tabs with the analyses as tables and charts.
+
+## 37. Map layers and the map editor (`layers/`, `tools/mapeditor.html`, `tools/mapeditor/`, ARCHITECTURE-WORLD.md §3)
+
+Migration step 2 of the large world. The game does not read these files yet (the baker, step 5, will); the 256 test world is unchanged
+(the regression check §19.8, 2026-12-21: every data, scene and shader hash identical to step 1, the 12 views within the ±1 GPU noise).
+
+### 37.1 The layer files (`layers/`, format in `layers/README.md`)
+- **World coordinates of the large world**: origin at the top-left corner of the novel's map (`reference/mapa.jpg`, local only, not
+  committed), x east, z south, **2048 × 1472 units** = 32 × 23 screens of 64 units. The map image covers exactly the whole world.
+- **Raster layers**, 1024 × 736 px (1 px = 2 × 2 units), 8-bit PNG: `elevation.png` (grey, 0 = 3 units … 255 = 40), `relief.png`
+  (grey, smooth … rugged), `forest.png` (RGBA = deciduous, spruce, Scots pine, birch), `ground.png` (grey palette index 0–9: meadow,
+  field, heath, marsh, sandstone, grey rock, sand shore, red rock, volcanic rock, snow zone), `clear.png` (grey, keep clear). A missing
+  file means all zero; the editor creates it on the first save.
+- **`vectors.json`**: rivers (points `[x, z, width, depth]` in the flow direction, `class` major / stream, optional `gorge`), lakes
+  (polygon, `level`, islands with `height`, reeds), ridges (points `[x, z, height, width]`, `profile` ridge / plateau, `cliffs`), roads
+  (`via`, class road / path / track), `autoRoads`, crossing overrides, `mainRoads` by site ids, `navRules` (barrier polygons with
+  `minHeight` / `toWater` / `gates`, `mustConnect`, `separate`), peaks, sites (`prefab` village / town / rocktown, `name`, `x, z`, `rot`,
+  `params`), spawn zones, spawners, labels. Ids are stable strings. Written compactly (short objects and every point on one line) so
+  git diffs stay readable; unknown keys are kept.
+- **`project.json`**: world size, `pxPerUnit`, the background path, `region` (the first region, x 704–1600, z 512–960), `snowLine`,
+  `maxHeight`, `bakeDefaults`.
+- The PNGs are committed (authored data, not game graphics). `layers/backup/` (the dev server's backups) is ignored by git.
+
+### 37.2 The editor (`editor.bat` → http://localhost:3000/tools/mapeditor.html)
+- **Code** (`tools/mapeditor/`, ES modules, no three.js): `format.js` (the format: sizes, layers, ground classes, vector kinds,
+  defaults, ids; no DOM, so the baker can import it), `png.js` (our own 8-bit grey / RGBA PNG encoder and decoder with the zlib passed
+  in: `CompressionStream` in the browser, `zlib` in Node; a canvas would premultiply `forest.png`'s alpha and lose R / G / B where A is
+  0), `raster.js` (layer data, colour ramps, brush, fill, stroke undo diffs), `model.js` (feature access, new features, compact JSON),
+  `geom.js`, `view.js` (camera and Canvas 2D drawing), `preview.js` (height field + hillshade), `checks.js`, `props.js` (the Selection
+  panel), `io.js` (load / save), `main.js` (state, tools, input, panels). `window.mapEditor` is a debug handle.
+- **View**: pan (right / middle drag, Space + drag, the Pan tool, or drag on empty ground with Select), zoom at the cursor (wheel,
+  0.12–32 px per unit), the 64-unit screen grid with screen numbers (darker every 4 screens = a 256-unit bake region), the first
+  region's frame, a scale bar in units and miles (393 miles / 2048 units). `0` = whole map, `1` = first region. The view, layer looks,
+  brush and draw options are kept in `localStorage` (`mapeditor.ui`).
+- **Layers panel**: the background (`project.background`, opacity; a file picker when it is missing), each raster layer (active =
+  painted, visibility, opacity, colour ramp: hypsometric / bands every 16 / grey / heat for elevation), the hillshade preview, and the
+  visibility of each vector kind, names, grid and region frame.
+- **Raster tools** on the active layer: **brush** (size 2–200 units, hardness, strength; add / subtract / set / smooth; Shift = the
+  opposite mode; one stroke covers a pixel at most once, so holding still does not pile up paint; on `ground` the brush paints the
+  chosen class with a dithered soft edge, Erase = meadow, Smooth = majority filter), **fill** (4-connected flood fill with a tolerance),
+  **pick** (eyedropper into the brush). Forest: one type (channel) or all. Undo / redo: 100 steps shared with the vectors; a raster
+  step stores the changed rectangle before and after.
+- **Vector tools** (Draw): river, ridge, road (line: click points or hold and trace; Enter / double-click / right-click finishes;
+  Backspace removes the last point; road points snap to a site centre), lake, island (must start inside its lake), spawn zone,
+  barrier (polygons), site, peak, label, crossing, spawner (one click places it and focuses the name field: the trace helper for the
+  ~90 settlements). **Select**: click a point, vertex, line or area; drag vertices and points; Ctrl+click on a line inserts a vertex;
+  Delete removes the vertex, or the feature when no vertex is selected; the selected river / ridge vertex has a **width handle**
+  (dragged relatively; it keeps ≥ 16 px from the vertex). A renamed feature whose id was a placeholder or came from its old name gets
+  the id of the new name (Brod nad Šumnou → `brod-nad-sumnou`).
+- **Selection panel**: a form per kind (river: name, class, gorge range, reverse flow, continue at the mouth / source, width and depth
+  of all points or the selected one; ridge: profile, cliffs, height / width; site: prefab and its params from ARCHITECTURE-WORLD.md
+  §9.2 plus the params as JSON; spawner: type, count, an optional owning site; …). The right column also edits `autoRoads`,
+  `mainRoads` and the non-polygon `navRules` as JSON.
+- **Preview**: a guide height field like the baker's pass 1 (elevation mapped to 3–40, a Gaussian of σ 12 units, fBm by relief,
+  ridges and plateaus along their polylines, peaks as rounded cones, lakes flat with islands), shown as a hillshade lit from the
+  north-west; recomputed 0.5 s after a change. The status bar shows every layer's value and the preview height under the cursor.
+- **Checks** (after every change; click one to jump to it): duplicate / missing ids; a river that **climbs** more than 1 unit of guide
+  height against its flow (arrow on the map); a river whose last point is not in a lake, on another river or at the map edge; a bad
+  gorge range; islands outside their lake; sites outside the world, unnamed or overlapping (footprint radius by prefab and size); roads
+  whose ends reach no site or road; every drawn road × river crossing with the automatic choice (bridge on a major river ≥ 6 wide,
+  otherwise a ford) or its override; references to unknown site ids.
+- **Saving** (Save / Ctrl+S, only the changed files; a warning before leaving with unsaved changes): `PUT /api/layers/<file>`
+  (§28.5). A file changed on disk since it was loaded asks before overwriting. Without the dev server the editor is read-only.
+- **Not yet** (they need the baker): "Bake region", the real baked hillshade and roads, "Play here".

@@ -1,0 +1,188 @@
+// The Selection panel of the map editor: a form for the selected feature (and its selected vertex).
+// Every change goes through ctx.edit(fn), one undo step each.
+import { VECTOR_KINDS, RIVER_DEFAULTS, LABEL_KINDS, SITE_PREFABS, MILES_PER_UNIT, siteRadius, round1 } from './format.js';
+import { featurePoints, pointPos, setPointPos, geomOf, idFollowsName } from './model.js';
+import { polylineLength, polygonArea } from './geom.js';
+
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+function row(label, input) { const r = el('div', { className: 'row' }); r.append(el('span', { className: 'lbl', textContent: label }), input); return r; }
+function text(value, onChange, placeholder = '') { const i = el('input', { type: 'text', value: value ?? '', placeholder }); i.onchange = () => onChange(i.value.trim()); return i; }
+function num(value, onChange, step = 1) {
+  const i = el('input', { type: 'number', value: value ?? '', step });
+  i.onchange = () => onChange(i.value === '' ? undefined : Number(i.value)); return i;
+}
+function sel(options, value, onChange) {
+  const s = el('select');
+  for (const o of options) { const [v, t] = Array.isArray(o) ? o : [o, o]; s.appendChild(el('option', { value: v, textContent: t })); }
+  s.value = value ?? ''; s.onchange = () => onChange(s.value); return s;
+}
+function check(value, onChange) { const c = el('input', { type: 'checkbox', checked: !!value }); c.onchange = () => onChange(c.checked); return c; }
+function jsonBox(value, onChange, rows = 4) {
+  const t = el('textarea', { rows, spellcheck: false, value: JSON.stringify(value ?? {}, null, 1).replace(/\n\s*/g, ' ') });
+  t.onchange = () => { try { const v = JSON.parse(t.value || '{}'); t.classList.remove('bad'); onChange(v); } catch { t.classList.add('bad'); } };
+  return t;
+}
+function btn(label, onClick, title = '') { const b = el('button', { textContent: label, title }); b.onclick = onClick; return b; }
+// a three-state select for optional booleans: (default) / yes / no
+function tri(value, onChange) {
+  return sel([['', '(by seed)'], ['true', 'yes'], ['false', 'no']], value === undefined ? '' : String(value), v => onChange(v === '' ? undefined : v === 'true'));
+}
+
+export function renderProps(box, s, ctx) {
+  box.innerHTML = '';
+  if (!s) {
+    box.append(el('div', { className: 'none', innerHTML: 'Nothing selected. Use <b>Select</b> (V) and click a river, lake, site …, or pick a kind under <b>Draw</b>.' }));
+    return;
+  }
+  const v = ctx.vectors, o = s.obj, kind = s.kind, edit = ctx.edit, g = geomOf(kind);
+  const set = (key, val) => edit(() => { if (val === undefined || val === '') delete o[key]; else o[key] = val; });
+  const head = el('div', { className: 'row' });
+  head.append(el('span', { className: 'kindtag', textContent: VECTOR_KINDS[kind].label }), el('span', { className: 'meta', textContent: o.id ? ` ${o.id}` : '' }));
+  box.append(head);
+  let nameInput = null;
+  const nameRow = (key = 'name', label = 'Name') => {
+    nameInput = text(o[key], val => edit(() => { const old = o[key]; o[key] = val; if (key === 'name') idFollowsName(v, o, old, val); }), label);
+    box.append(row(label, nameInput));
+  };
+  const idRow = () => box.append(row('Id', text(o.id, val => { if (val) set('id', val); })));
+
+  if (kind === 'river') {
+    nameRow(); idRow();
+    box.append(row('Class', sel([['major', 'major (double line)'], ['stream', 'stream']], o.class, val => set('class', val))));
+    const gf = num(o.gorge?.from, val => edit(() => { if (val == null) delete o.gorge; else o.gorge = { from: val, to: o.gorge?.to ?? Math.min(val + 5, o.points.length - 1) }; }));
+    const gt = num(o.gorge?.to, val => edit(() => { if (val == null) delete o.gorge; else o.gorge = { from: o.gorge?.from ?? 0, to: val }; }));
+    gf.placeholder = 'from'; gt.placeholder = 'to'; gf.title = gt.title = 'Point range of an impassable gorge (cliffs, rapids, waterfalls); empty = none';
+    box.append(row('Gorge pts', el('span', { className: 'row' }, gf, gt)));
+    lineInfo(box, o.points, true);
+    box.append(el('div', { className: 'btns' },
+      btn('Reverse flow', () => edit(() => o.points.reverse()), 'Points are listed from the source to the mouth'),
+      btn('Continue at mouth', () => ctx.onContinue(false)), btn('Continue at source', () => ctx.onContinue(true))));
+    const d = RIVER_DEFAULTS[o.class || 'stream'];
+    allPoints(box, 'All points', [['width', 2, d.width, 0.5], ['depth', 3, d.depth, 0.1]], o.points, edit);
+    vertexBox(box, s, ctx, [['Width', 2, 0.5], ['Depth', 3, 0.1]]);
+  } else if (kind === 'ridge') {
+    nameRow(); idRow();
+    box.append(row('Profile', sel(['ridge', 'plateau'], o.profile || 'ridge', val => set('profile', val))));
+    box.append(row('Cliffs', num(o.cliffs, val => set('cliffs', val), 0.1)));
+    lineInfo(box, o.points);
+    box.append(el('div', { className: 'btns' }, btn('Reverse', () => edit(() => o.points.reverse())), btn('Continue at end', () => ctx.onContinue(false)), btn('Continue at start', () => ctx.onContinue(true))));
+    allPoints(box, 'All points', [['height', 2, 30, 1], ['width', 3, 24, 1]], o.points, edit);
+    vertexBox(box, s, ctx, [['Height', 2, 1], ['Width', 3, 1]]);
+  } else if (kind === 'road') {
+    idRow();
+    box.append(row('Class', sel([['road', 'road (4 u)'], ['path', 'path (2.5 u)'], ['track', 'track (1.8 u)']], o.class, val => set('class', val))));
+    lineInfo(box, o.via);
+    box.append(el('div', { className: 'btns' }, btn('Continue at end', () => ctx.onContinue(false)), btn('Continue at start', () => ctx.onContinue(true))));
+    vertexBox(box, s, ctx, []);
+  } else if (kind === 'lake') {
+    nameRow(); idRow();
+    box.append(row('Water level', num(o.level, val => set('level', val), 0.1)));
+    box.append(el('div', { className: 'meta', textContent: `${o.polygon.length} points · ${Math.round(polygonArea(o.polygon))} u² · ${o.islands?.length || 0} islands · ${o.reeds?.length || 0} reed spots` }));
+    vertexBox(box, s, ctx, []);
+  } else if (kind === 'island') {
+    nameRow(); idRow();
+    box.append(row('Height', num(o.height, val => set('height', val), 0.5)));
+    box.append(el('div', { className: 'meta', textContent: `in lake ${s.lake?.name || s.lake?.id} · ${o.polygon.length} points` }));
+    vertexBox(box, s, ctx, []);
+  } else if (kind === 'spawnZone') {
+    idRow();
+    box.append(row('Fauna', jsonBox(o.fauna, val => set('fauna', val), 3)));
+    box.append(el('div', { className: 'help', textContent: 'Groups per 64² chunk by enemy id, e.g. { "wolf": 1, "boar": 1 }.' }));
+    vertexBox(box, s, ctx, []);
+  } else if (kind === 'barrier') {
+    idRow();
+    box.append(row('Min height', num(o.minHeight, val => set('minHeight', val), 1)));
+    box.append(row('To water', check(o.toWater, val => set('toWater', val || undefined))));
+    box.append(row('Gates', text((o.gates || []).join(', '), val => set('gates', val ? val.split(/\s*,\s*/).filter(Boolean) : []), 'taldrim, …')));
+    box.append(el('div', { className: 'help', textContent: 'Closed on foot and mounted where steeper than ~27° or above the min height; gates stay open.' }));
+    vertexBox(box, s, ctx, []);
+  } else if (kind === 'site') {
+    nameRow(); idRow();
+    box.append(row('Prefab', sel(SITE_PREFABS, o.prefab, val => edit(() => { o.prefab = val; }))));
+    position(box, kind, o, v, edit);
+    box.append(row('Rotation °', num(o.rot, val => set('rot', val ?? 0), 5)));
+    const p = o.params || (o.params = {});
+    const setP = (k, val) => edit(() => { if (val === undefined || val === '') delete p[k]; else p[k] = val; });
+    if (o.prefab === 'village') {
+      box.append(row('Size', sel([['', '(by seed)'], 'small', 'medium', 'large'], p.size, val => setP('size', val || undefined))));
+      box.append(row('Palisade', tri(p.palisade, val => setP('palisade', val))));
+      box.append(row('Gates', num(p.gates, val => setP('gates', val))));
+      box.append(row('Court', check(p.court, val => setP('court', val || undefined))));
+      box.append(row('Style', sel(['inland', 'lake'], p.style || 'inland', val => setP('style', val === 'inland' ? undefined : val))));
+    } else if (o.prefab === 'town') {
+      box.append(row('Size', sel(['medium', 'large'], p.size || 'large', val => setP('size', val))));
+      box.append(row('Gates', num(p.gates, val => setP('gates', val))));
+      box.append(row('Moat', sel(['none', 'dug', 'river', 'lake'], p.moat || 'none', val => setP('moat', val))));
+      box.append(row('Court', check(p.court, val => setP('court', val || undefined))));
+      box.append(row('Market', tri(p.market, val => setP('market', val))));
+      box.append(row('Twin', check(p.twin, val => setP('twin', val || undefined))));
+      box.append(row('Style', sel(['inland', 'lake'], p.style || 'inland', val => setP('style', val === 'inland' ? undefined : val))));
+    }
+    box.append(row('Params', jsonBox(p, val => edit(() => { o.params = val; }), 3)));
+    box.append(el('div', { className: 'meta', textContent: `footprint radius ${siteRadius(o)} u (checks)` }));
+  } else if (kind === 'spawner') {
+    idRow();
+    box.append(row('Type', text(o.type, val => set('type', val))));
+    box.append(row('Count', num(o.count, val => set('count', val))));
+    const siteIds = (v.sites || []).map(x => x.id);
+    box.append(row('Site', sel([['', '(none: absolute)'], ...siteIds], o.site || '', val => edit(() => {
+      const [x, z] = pointPos(kind, o, v);
+      if (val) { o.site = val; delete o.x; delete o.z; o.at = [0, 0]; } else { delete o.site; delete o.at; }
+      setPointPos(kind, o, v, x, z);
+    }))));
+    position(box, kind, o, v, edit);
+  } else if (kind === 'label') {
+    nameRow('text', 'Text');
+    box.append(row('Kind', sel(LABEL_KINDS, o.kind, val => set('kind', val))));
+    position(box, kind, o, v, edit);
+  } else if (kind === 'peak') {
+    nameRow();
+    box.append(row('Height', num(o.height, val => set('height', val), 1)));
+    position(box, kind, o, v, edit);
+  } else if (kind === 'crossing') {
+    box.append(row('Type', sel(['ford', 'bridge', 'none'], o.type, val => set('type', val))));
+    position(box, kind, o, v, edit);
+    box.append(el('div', { className: 'help', textContent: 'Overrides the automatic crossing where a road meets a river (within 16 units).' }));
+  }
+
+  box.append(el('div', { className: 'btns' }, btn('Zoom to', ctx.onZoom), btn(g !== 'point' && s.vertex != null ? 'Delete vertex' : 'Delete', ctx.onDelete, 'Delete key')));
+  if (ctx.focusName && nameInput) setTimeout(() => { nameInput.focus(); nameInput.select(); }, 0);
+}
+
+function position(box, kind, o, v, edit) {
+  const [x, z] = pointPos(kind, o, v);
+  const xi = num(round1(x), val => edit(() => setPointPos(kind, o, v, val ?? x, z)), 1), zi = num(round1(z), val => edit(() => setPointPos(kind, o, v, x, val ?? z)), 1);
+  box.append(row('x, z', el('span', { className: 'row' }, xi, zi)));
+}
+function lineInfo(box, pts, flow = false) {
+  const len = polylineLength(pts);
+  box.append(el('div', { className: 'meta', textContent: `${pts.length} points · ${Math.round(len)} u · ${(len * MILES_PER_UNIT).toFixed(1)} mi${flow ? ' · drawn from the source to the mouth' : ''}` }));
+}
+// set one per-point value on every point
+function allPoints(box, label, fields, pts, edit) {
+  const wrap = el('span', { className: 'row' });
+  for (const [name, idx, def, step] of fields) {
+    const i = num('', val => { if (val != null) edit(() => { for (const p of pts) { while (p.length < idx) p.push(def); p[idx] = val; } }); }, step);
+    i.placeholder = name; i.title = `Set the ${name} of every point`;
+    wrap.append(i);
+  }
+  box.append(row(label, wrap));
+}
+function vertexBox(box, s, ctx, fields) {
+  const pts = featurePoints(s.kind, s.obj);
+  const vb = el('div', { className: 'vertex' });
+  if (s.vertex == null || !pts[s.vertex]) {
+    vb.append(el('div', { className: 'meta', textContent: 'Click a vertex to edit it (drag to move, Delete removes it, Ctrl+click on the line adds one).' }));
+    box.append(vb); return;
+  }
+  const p = pts[s.vertex];
+  const nav = el('span', { className: 'row' },
+    btn('◀', () => ctx.onSelectVertex(Math.max(0, s.vertex - 1))), el('span', { textContent: `point ${s.vertex + 1} / ${pts.length}` }),
+    btn('▶', () => ctx.onSelectVertex(Math.min(pts.length - 1, s.vertex + 1))));
+  vb.append(nav);
+  vb.append(row('x, z', el('span', { className: 'row' },
+    num(p[0], val => ctx.edit(() => { if (val != null) p[0] = val; })), num(p[1], val => ctx.edit(() => { if (val != null) p[1] = val; })))));
+  for (const [label, idx, step] of fields) vb.append(row(label, num(p[idx], val => ctx.edit(() => { if (val != null) p[idx] = val; }), step)));
+  if (s.kind === 'river' || s.kind === 'ridge') vb.append(el('div', { className: 'help', textContent: 'Drag the round handle on the map to change the width.' }));
+  box.append(vb);
+}

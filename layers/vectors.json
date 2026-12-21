@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "world": [2048, 1472],
+  "rivers": [],
+  "lakes": [],
+  "ridges": [],
+  "roads": [],
+  "autoRoads": { "linksPerVillage": 2, "maxLength": 260, "class": "path" },
+  "crossings": [],
+  "mainRoads": [],
+  "navRules": [],
+  "peaks": [],
+  "sites": [],
+  "spawnZones": [],
+  "spawners": [],
+  "labels": []
+}

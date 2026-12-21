@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "world": [2048, 1472],
+  "pxPerUnit": 0.5,
+  "background": "/reference/mapa.jpg",
+  "backgroundOpacity": 0.85,
+  "region": [704, 512, 1600, 960],
+  "snowLine": 30,
+  "maxHeight": 40,
+  "bakeDefaults": { "workers": 4 }
+}

@@ -16,6 +16,11 @@
 // - PUT  /api/results/<file>    → saves a benchmark result (tools/worldbench.html). Body: JSON { text }. Only files named
 //     worldbench_*.json / worldbench_*.csv directly in tools/results/ (created when missing); JSON must parse. The regression
 //     check (src/debug/regress.js, index.html?regress=<label>) saves regress_*.json the same way and regress_*.png as { base64 }.
+// - GET  /api/layers            → { ok: true, files: [{ file, size, mtime }] }: the map layers in layers/ (ARCHITECTURE-WORLD.md §3)
+// - PUT  /api/layers/<file>     → saves a map layer (tools/mapeditor.html). Only the whitelisted names (the 5 layer PNGs,
+//     vectors.json, project.json); body { base64, mtime?, force? } for a PNG (must be a PNG), { text, mtime?, force? } for JSON
+//     (must parse). Same conflict check (409), backup (layers/backup/, last 10 per file) and atomic replace as /api/data;
+//     layers/ is created when missing.
 // Security: listens on 127.0.0.1 only, and the API answers only requests whose Host is localhost / 127.0.0.1.
 'use strict';
 const http = require('http');
@@ -26,6 +31,9 @@ const ROOT = path.resolve(__dirname, '..');
 const DATA = path.join(ROOT, 'data');
 const BACKUP = path.join(DATA, 'backup');
 const RESULTS = path.join(ROOT, 'tools', 'results');
+const LAYERS = path.join(ROOT, 'layers');
+const LAYER_BACKUP = path.join(LAYERS, 'backup');
+const LAYER_FILES = new Set(['elevation.png', 'relief.png', 'forest.png', 'ground.png', 'clear.png', 'vectors.json', 'project.json']);
 const KEEP_BACKUPS = 10;
 const MAX_BODY = 8 * 1024 * 1024;
 const HOST = '127.0.0.1';
@@ -87,9 +95,9 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
-function pruneBackups(name) {
-  const old = fs.readdirSync(BACKUP).filter(f => f.startsWith(name + '.')).sort();
-  for (const f of old.slice(0, Math.max(0, old.length - KEEP_BACKUPS))) fs.unlinkSync(path.join(BACKUP, f));
+function pruneBackups(name, dir = BACKUP) {
+  const old = fs.readdirSync(dir).filter(f => f.startsWith(name + '.')).sort();
+  for (const f of old.slice(0, Math.max(0, old.length - KEEP_BACKUPS))) fs.unlinkSync(path.join(dir, f));
 }
 async function saveData(req, res, name) {
   const file = dataFile(name);
@@ -119,6 +127,53 @@ async function saveData(req, res, name) {
   } catch (e) {
     if (tmp) { try { fs.unlinkSync(tmp); } catch { } }
     console.error(`saving data/${name} failed:`, e);
+    fail(res, 500, e.message, e.code);
+  }
+}
+
+/* ---------- map layers (tools/mapeditor.html) ---------- */
+function listLayers(res) {
+  const files = [];
+  for (const f of LAYER_FILES) { try { const st = fs.statSync(path.join(LAYERS, f)); files.push({ file: f, size: st.size, mtime: Math.floor(st.mtimeMs) }); } catch { /* not created yet */ } }
+  sendJson(res, 200, { ok: true, files });
+}
+async function saveLayer(req, res, name) {
+  if (!LAYER_FILES.has(name)) return fail(res, 403, `"${name}" cannot be saved: only ${[...LAYER_FILES].join(', ')}`);
+  let body;
+  try { body = JSON.parse(await readBody(req)); } catch (e) { return fail(res, e.status || 400, e.status ? e.message : `the body is not valid JSON: ${e.message}`); }
+  const png = name.endsWith('.png');
+  let bytes;
+  if (png) {
+    if (typeof body?.base64 !== 'string') return fail(res, 400, 'the body needs "base64" (the PNG file)');
+    bytes = Buffer.from(body.base64, 'base64');
+    if (bytes.length < 8 || bytes.readUInt32BE(0) !== 0x89504E47) return fail(res, 400, `${name} is not a PNG file`);
+  } else {
+    if (typeof body?.text !== 'string') return fail(res, 400, 'the body needs "text" (the whole file as a string)');
+    try { JSON.parse(body.text); } catch (e) { return fail(res, 400, `${name} is not valid JSON: ${e.message}`); }
+    bytes = Buffer.from(body.text, 'utf8');
+  }
+  const file = path.join(LAYERS, name);
+  let tmp = null, backup = null;
+  try {
+    fs.mkdirSync(LAYERS, { recursive: true });
+    const before = fs.existsSync(file) ? fs.statSync(file) : null;
+    if (before && body.mtime != null && !body.force && Math.floor(before.mtimeMs) !== Math.floor(Number(body.mtime)))
+      return sendJson(res, 409, { ok: false, error: 'changed', mtime: Math.floor(before.mtimeMs), message: `layers/${name} was changed on disk since it was loaded` });
+    if (before) {
+      fs.mkdirSync(LAYER_BACKUP, { recursive: true });
+      backup = `${name}.${stamp()}`;
+      fs.copyFileSync(file, path.join(LAYER_BACKUP, backup));
+      pruneBackups(name, LAYER_BACKUP);
+    }
+    tmp = path.join(LAYERS, `.${name}.${process.pid}.${Date.now()}.tmp`);
+    fs.writeFileSync(tmp, bytes);
+    fs.renameSync(tmp, file); tmp = null;   // atomic replace
+    const after = fs.statSync(file);
+    console.log(`saved layers/${name} (${after.size} B${backup ? `, backup ${backup}` : ''})`);
+    sendJson(res, 200, { ok: true, file: name, mtime: Math.floor(after.mtimeMs), size: after.size, backup });
+  } catch (e) {
+    if (tmp) { try { fs.unlinkSync(tmp); } catch { } }
+    console.error(`saving layers/${name} failed:`, e);
     fail(res, 500, e.message, e.code);
   }
 }
@@ -160,6 +215,13 @@ const server = http.createServer((req, res) => {
       let name; try { name = decodeURIComponent(rm[1]); } catch { return fail(res, 400, 'bad file name'); }
       return saveResult(req, res, name).catch(e => fail(res, 500, e.message, e.code));
     }
+    if (p === '/api/layers' && req.method === 'GET') return listLayers(res);
+    const lm = /^\/api\/layers\/([^/]+)$/.exec(p);
+    if (lm) {
+      if (req.method !== 'PUT') { res.setHeader('Allow', 'PUT'); return fail(res, 405, 'use PUT to save a layer'); }
+      let name; try { name = decodeURIComponent(lm[1]); } catch { return fail(res, 400, 'bad file name'); }
+      return saveLayer(req, res, name).catch(e => fail(res, 500, e.message, e.code));
+    }
     const m = /^\/api\/data\/([^/]+)$/.exec(p);
     if (m) {
       if (req.method !== 'PUT') { res.setHeader('Allow', 'PUT'); return fail(res, 405, 'use PUT to save a data file'); }
@@ -180,6 +242,7 @@ server.listen(PORT, HOST, () => {
   console.log(`Serving ${ROOT}`);
   console.log(`  game:        http://localhost:${PORT}/`);
   console.log(`  data tables: http://localhost:${PORT}/tables.html  (saving into data/, backups in data/backup/)`);
+  console.log(`  map editor:  http://localhost:${PORT}/tools/mapeditor.html  (saving into layers/, backups in layers/backup/)`);
   console.log(`  benchmark:   http://localhost:${PORT}/tools/worldbench.html  (results into tools/results/)`);
   console.log('Close this window or press Ctrl+C to stop.');
 });

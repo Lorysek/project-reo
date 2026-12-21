@@ -21,7 +21,7 @@ countryside (9th-10th century).
   (generated, never committed; GitHub Actions bakes it and deploys to GitHub Pages).
   `reference/` (the novel's map) is local only and gitignored.
 - The large streamed world is planned in ARCHITECTURE-WORLD.md (branch `world-streaming`).
-- Run locally with `spustit.bat` / `tabulky.bat` (they start `node tools/devserver.js`
+- Run locally with `spustit.bat` / `tabulky.bat` / `editor.bat` (the map editor; they start `node tools/devserver.js`
   on http://localhost:3000; `npx serve` also runs the game, but cannot save data).
   Opening index.html from disk (file://) does not work with ES modules.
 

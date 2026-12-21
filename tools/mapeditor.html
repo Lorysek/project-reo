@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bohemian Diorama · Map editor</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #EFE4C8; color: #2E3A24; font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
+  body { display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: 270px 1fr 310px; height: 100vh; }
+  header { grid-column: 1 / 4; display: flex; align-items: center; gap: 8px 12px; padding: 7px 14px; background: rgba(239, 228, 200, .97); border-bottom: 1px solid #D9C9A2; flex-wrap: wrap; }
+  h1 { margin: 0 8px 0 0; font: 600 19px Georgia, "Times New Roman", serif; color: #5A3B22; }
+  h2 { margin: 0 0 6px; font: 600 14px Georgia, serif; color: #5A3B22; display: flex; align-items: center; gap: 6px; }
+  h3 { margin: 10px 0 4px; font: 600 12px system-ui; color: #6B4A2F; text-transform: uppercase; letter-spacing: .04em; }
+  button, select, input, textarea { font: inherit; color: #3E2C1E; }
+  button { padding: 4px 10px; border: 1px solid #C9B58C; border-radius: 7px; background: #F7F1E2; cursor: pointer; }
+  button:hover:not(:disabled) { background: #EFE3C4; border-color: #8A6440; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.on { background: #6B4A2F; border-color: #6B4A2F; color: #FAF6EC; }
+  #save { font-weight: 600; padding: 6px 16px; border-color: #4E6B2A; background: #5E8232; color: #FFF; }
+  #save:hover:not(:disabled) { background: #4E7028; }
+  #save:disabled { background: #D8CDB0; border-color: #C9B58C; color: #7A6A50; opacity: 1; }
+  #status { padding: 3px 10px; border-radius: 8px; background: #E1EDCC; color: #34521A; }
+  #status.bad { background: #F6D6CC; color: #8A2414; } #status.warn { background: #F6E3C0; color: #7A4A12; }
+  #status:empty { display: none; }
+  .spacer { flex: 1; }
+  aside { overflow-y: auto; padding: 10px 12px 30px; background: rgba(250, 246, 236, .97); }
+  #left { border-right: 1px solid #D9C9A2; } #right { border-left: 1px solid #D9C9A2; }
+  section { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #E8DCC0; }
+  section:last-child { border-bottom: 0; }
+  #stage { position: relative; overflow: hidden; background: #D9CCA8; }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #stage.pan #map { cursor: grab; } #stage.panning #map { cursor: grabbing; }
+  #stage.brush #map, #stage.draw #map, #stage.fill #map, #stage.pick #map { cursor: crosshair; }
+  footer { grid-column: 1 / 4; display: flex; gap: 18px; padding: 4px 14px; border-top: 1px solid #D9C9A2; background: #EFE4C8; font: 12px ui-monospace, Consolas, monospace; color: #4A3520; white-space: nowrap; overflow: hidden; }
+  .tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  .tools button { padding: 5px 2px; font-size: 12px; }
+  .kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 6px; }
+  .kinds button { padding: 4px 2px; font-size: 12px; }
+  .row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+  .row > label:first-child, .row > .lbl { flex: 0 0 82px; color: #6B4A2F; }
+  .row input[type=range] { flex: 1; min-width: 0; }
+  .row input[type=number] { width: 72px; }
+  .row input[type=text], .row select, .row textarea { flex: 1; min-width: 0; }
+  input[type=text], input[type=number], select, textarea { padding: 3px 6px; border: 1px solid #C9B58C; border-radius: 6px; background: #FFFCF3; }
+  textarea { font: 12px/1.4 ui-monospace, Consolas, monospace; resize: vertical; }
+  textarea.bad { background: #FBE1DA; }
+  .val { width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: #4A3520; }
+  .modes { display: flex; gap: 3px; flex-wrap: wrap; } .modes button { padding: 3px 7px; font-size: 12px; }
+  .palette { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; }
+  .palette button { display: flex; align-items: center; gap: 5px; padding: 3px 5px; font-size: 12px; text-align: left; }
+  .palette i { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .25); flex: 0 0 auto; }
+  .layer { padding: 5px 6px; margin: 3px 0; border: 1px solid transparent; border-radius: 7px; }
+  .layer.active { border-color: #8A6440; background: #F3EAD3; }
+  .layer .top { display: flex; align-items: center; gap: 6px; }
+  .layer .top .name { flex: 1; cursor: pointer; font-weight: 600; color: #4A3220; }
+  .layer .top .mod { color: #C07A12; font-weight: 700; }
+  .layer .sub { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+  .layer .sub input[type=range] { flex: 1; min-width: 0; }
+  .layer .sub select { font-size: 11px; padding: 1px 3px; }
+  .help { color: #7A6A50; font-size: 12px; margin: 4px 0; }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+  .checks label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  #issues { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; font-size: 12px; }
+  #issues li { padding: 3px 6px; border-radius: 5px; cursor: pointer; }
+  #issues li:hover { background: #F3EAD3; }
+  #issues li.error { color: #9A2E1E; } #issues li.warning { color: #8A6418; } #issues li.info { color: #2A5A8A; }
+  #issues li::before { margin-right: 4px; font-weight: 700; }
+  #issues li.error::before { content: "✖"; } #issues li.warning::before { content: "!"; } #issues li.info::before { content: "i"; }
+  #props .none { color: #7A6A50; }
+  #props .kindtag { display: inline-block; padding: 1px 7px; border-radius: 8px; background: #6B4A2F; color: #FAF6EC; font-size: 11px; }
+  #props .btns { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+  #props .meta { font-size: 12px; color: #6B4A2F; }
+  #props .vertex { margin-top: 8px; padding: 6px 8px; border-radius: 7px; background: #F3EAD3; }
+  dialog { max-width: 620px; padding: 16px 20px; border: 1px solid #C9B58C; border-radius: 12px; color: #3E2C1E; background: #FAF6EC; }
+  dialog::backdrop { background: rgba(40, 30, 20, .35); }
+  dialog table { border-collapse: collapse; font-size: 12px; }
+  dialog td { padding: 2px 10px 2px 0; vertical-align: top; }
+  dialog td:first-child { white-space: nowrap; font-family: ui-monospace, Consolas, monospace; color: #5A3B22; }
+  kbd { padding: 0 4px; border: 1px solid #C9B58C; border-radius: 4px; background: #FFF; font: 11px ui-monospace, Consolas, monospace; }
+  #msg { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); padding: 6px 14px; border-radius: 8px; background: rgba(62, 44, 30, .9); color: #FAF6EC; pointer-events: none; opacity: 0; transition: opacity .25s; }
+  #msg.show { opacity: 1; }
+  #filepick { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Map editor</h1>
+  <button id="save" disabled title="Ctrl+S">Saved</button>
+  <button id="undo" title="Ctrl+Z">↶ Undo</button>
+  <button id="redo" title="Ctrl+Y">↷ Redo</button>
+  <button id="fit" title="0: the whole world">Whole map</button>
+  <button id="toRegion" title="The first region">First region</button>
+  <span id="status"></span>
+  <span class="spacer"></span>
+  <button id="helpBtn" title="?">Help</button>
+</header>
+
+<aside id="left">
+  <section>
+    <h2>Tools</h2>
+    <div class="tools" id="tools">
+      <button data-tool="select" title="V: select, move vertices and points; Ctrl+click on a line adds a vertex">Select</button>
+      <button data-tool="pan" title="H (or hold Space, or drag with the right / middle button)">Pan</button>
+      <button data-tool="brush" title="B: paint the active raster layer">Brush</button>
+      <button data-tool="fill" title="G: flood fill on the active raster layer">Fill</button>
+      <button data-tool="pick" title="I: pick the value under the cursor into the brush">Pick</button>
+    </div>
+    <h3>Draw</h3>
+    <div class="kinds" id="kinds"></div>
+    <div id="toolOpts"></div>
+  </section>
+  <section>
+    <h2>Layers</h2>
+    <div id="layers"></div>
+  </section>
+</aside>
+
+<main id="stage"><canvas id="map"></canvas><div id="msg"></div></main>
+
+<aside id="right">
+  <section>
+    <h2>Selection</h2>
+    <div id="props"></div>
+  </section>
+  <section>
+    <h2>Checks <button id="runChecks" title="Run the checks again">↻</button></h2>
+    <ul id="issues"></ul>
+  </section>
+  <section>
+    <h2>Roads and nav rules (JSON)</h2>
+    <div class="help">The generated village links (<code>autoRoads</code>), the main roads by site ids (<code>mainRoads</code>) and the nav checks (<code>mustConnect</code>, <code>separate</code>). Barriers are drawn as polygons.</div>
+    <textarea id="extraJson" rows="10" spellcheck="false"></textarea>
+    <div class="help" id="extraErr"></div>
+  </section>
+</aside>
+
+<footer><span id="cursor">–</span><span id="values"></span><span class="spacer"></span><span id="zoom"></span></footer>
+
+<input type="file" id="filepick" accept="image/*">
+<dialog id="help">
+  <h2>Map editor</h2>
+  <p>Layers are saved into <code>layers/</code> through the dev server (<code>editor.bat</code> or <code>spustit.bat</code>). The background is <code>reference/mapa.jpg</code>; it covers exactly the whole world (2048 × 1472 units, one grid square = one 64-unit screen).</p>
+  <table>
+    <tr><td>wheel</td><td>zoom at the cursor</td></tr>
+    <tr><td>right / middle drag, Space + drag</td><td>pan (with Select: drag on empty ground)</td></tr>
+    <tr><td><kbd>V</kbd> <kbd>H</kbd> <kbd>B</kbd> <kbd>G</kbd> <kbd>I</kbd></td><td>select, pan, brush, fill, pick</td></tr>
+    <tr><td><kbd>R</kbd> <kbd>K</kbd> <kbd>C</kbd> <kbd>L</kbd> <kbd>O</kbd> <kbd>S</kbd></td><td>draw a river, ridge, road (cesta), lake, island, site</td></tr>
+    <tr><td>click / drag</td><td>while drawing a line or polygon: add a point / trace freehand</td></tr>
+    <tr><td><kbd>Enter</kbd>, double-click, right-click</td><td>finish the line or polygon</td></tr>
+    <tr><td><kbd>Backspace</kbd></td><td>remove the last drawn point</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>cancel drawing / clear the selection</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td>delete the selected vertex, or the whole feature when no vertex is selected</td></tr>
+    <tr><td>Ctrl + click on a line</td><td>insert a vertex (Select tool)</td></tr>
+    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>brush size</td></tr>
+    <tr><td>Shift + brush</td><td>the opposite mode (add ↔ subtract)</td></tr>
+    <tr><td><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Y</kbd> <kbd>Ctrl+S</kbd></td><td>undo, redo, save</td></tr>
+    <tr><td><kbd>0</kbd> / <kbd>1</kbd></td><td>the whole map / the first region</td></tr>
+  </table>
+  <p><button onclick="this.closest('dialog').close()">Close</button></p>
+</dialog>
+
+<script type="module" src="mapeditor/main.js"></script>
+<script>
+  if (location.protocol === 'file:') document.getElementById('status').textContent =
+    'Open this page through the dev server: start editor.bat (or node tools/devserver.js) and open http://localhost:3000/tools/mapeditor.html';
+</script>
+</body>
+</html>
