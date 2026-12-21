@@ -117,6 +117,7 @@ const CODE = {
       // when the houses, the court or the well do not fit: the ring grows by step (a share of its radius) up to max[size]; only there
       // are houses left out, the lowest priority first (DESIGN.md §8.0)
       // medium: up to a large ring for a court with 3 gates by water; slope: × max on sloped ground (the pads need room between them)
+      // and by a lake (the ring keeps off the shore's fade, terrace.shore)
       grow: { step: .04, max: { small: 1.3, medium: 1.6, large: 1.35 }, slope: 1.25 },
       priority: { long: 7, log: 6, wattle: 5, workshop: 4, barn: 3, pit: 2, granary: 1 },
       houseMix: { house: .74, longhouse: .1, workshop: .07, granary: .05, barn: .04 },   // params.houseMix overrides these weights
@@ -128,7 +129,7 @@ const CODE = {
       houseGap: 1.4, waterGap: 4, gateLane: 3,   // between buildings; from the water; the lanes from the gates to the centre
       // the ground (sites/terrace.js): up to flatSlope (≈ 6.5°) one terrace tilted at most maxTilt; steeper, the natural slope smoothed
       // over smoothR and eased to at most maxGrade (≈ 10°: a lane straight up stays under 12°), a level pad per building
-      terrace: { blend: 16, maxTilt: .02, flatSlope: .114, maxGrade: .18, smoothR: 6 },
+      terrace: { blend: 16, maxTilt: .02, flatSlope: .114, maxGrade: .18, smoothR: 6, shore: { river: 7, lake: 8 } },   // shore: where the terrace has faded into the natural bank, from the water (a lakeside ring, an open village by any water, keeps off that band)
       ring: { aspect: [1, 1.15], wobble: .05, crest: 1.0, ditchDepth: 1.25, towerHalf: 1.7, passageHalf: .9, causewayHalf: 1.25,
               innerReach: -3.9, outerReach: 5.4, postSpacing: .42, puddles: 6, steps: 4, stepRun: .4, minGateGap: 70, footing: 2.2,   // footing: the gate tower's, sunk into the rampart (its ditch side)
               bankGap: 4, shoreGap: 1.5 },   // the palisade's distance from a river's water (no ditch there) and from a lake's (no wall there)
@@ -152,7 +153,7 @@ const CODE = {
       houseShare: { log: .45, wattle: .3, pit: .25 }, longShare: .17, smoke: .1,
       types: { log: { w: [4.8, 5.2], d: [3.8, 4.2] }, wattle: { w: [4.4, 4.6], d: [3.6, 3.6] }, pit: { w: [3.6, 4], d: [3.6, 4] }, long: { w: [7, 7.5], d: [4.2, 4.4] } },
       street: 3.2, houseGap: 1.6, waterGap: 4,
-      terrace: { maxTilt: .01, flatSlope: .114, maxGrade: .18, smoothR: 6 },   // as the village's; a wet moat only on the terrace
+      terrace: { maxTilt: .01, flatSlope: .114, maxGrade: .18, smoothR: 6, shore: { river: 8, lake: 12 } },   // as the village's; a wet moat only on the terrace
       flank: { slope: [17, 27], gentle: { width: 34, spread: 26 } },   // the terrace's edge down to the natural ground: wider round the gates
       dome: { h: .8, flat: 11, R: 18 },                                 // a gentle rise under the princely court
       ring: { crest: 1.8, rampart: [-6, -1.2],                          // rampart: rises from s = -6 to its crest (−1.2 … 1.0), 1.8 above the town

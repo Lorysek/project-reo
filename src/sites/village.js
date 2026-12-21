@@ -54,7 +54,8 @@ export function planVillage(S, K) {
   const size = P.court && size0 === 'small' ? 'medium' : size0;   // a court needs at least a medium village
   let gMax = KG.max[size];
   let g = 1, drop = [], L = layoutVillage(S, K, size, g, drop); const why0 = L.fit.why;
-  if (L.terrace.natural) gMax *= KG.slope;   // on a slope the pads need room between them: the ring may grow further
+  // on a slope the pads need room between them, by a lake the ring keeps off the shore's bank: the ring may grow further
+  if (L.terrace.natural || Array.from({ length: 36 }, (_, i) => L.ring.side(i / 36 * TAU).lake).some(v => v > .5)) gMax *= KG.slope;
   while (!L.fit.ok && g < gMax - 1e-6) { g = Math.min(gMax, +(g + KG.step).toFixed(4)); L = layoutVillage(S, K, size, g, drop); }
   while (L.fit.housesLeft > 0) {   // at the largest ring: leave out the lowest-priority houses until the rest fit
     const order = L.want.map((H, i) => ({ i, p: K.priority[H.type] ?? 0, area: H.w * H.d })).filter(o => !drop.includes(o.i)).sort((p, q) => p.p - q.p || p.area - q.area);
@@ -75,7 +76,11 @@ function layoutVillage(S, K, size, g, drop) {
   const gA = gateAngles(S, Math.max(1, nGates), S.rot + gs.rr(0, TAU), gs, KR.minGateGap * Math.PI / 180);
   // the ring (or, for an open village, the circle the houses keep inside)
   const rg = streamOf(S, 'ring'), R = (palisade ? Math.max(14, Z.ring || 22) * rg.rr(.96, 1.04) : Z.reach * rg.rr(.92, 1.08)) * g;
-  const lim = ringLimits(probe, cx, cz, R * 1.4, k => !palisade ? K.waterGap + 1 : k === 1 ? KR.bankGap : k === 2 ? KR.shoreGap : KR.outerReach + 2);
+  // the ring keeps off the shore's fade into the natural bank (KS) by a lake, and an open village also by a river (its road ends,
+  // just outside the ring, then lie on the level clearing); the palisade on a river runs on the bank (bankGap)
+  const KS = K.terrace.shore;
+  const lim = ringLimits(probe, cx, cz, R * 1.4, k => k === 3 ? (palisade ? KR.outerReach + 2 : K.waterGap + 1) : !palisade ? Math.max(K.waterGap + 1, (k === 1 ? KS.river : KS.lake) + 4)
+    : k === 1 ? KR.bankGap : Math.max(KR.shoreGap, KS.lake + 1));
   const roomFor = P.court && P.courtAt == null ? widestGap(palisade ? gA.slice(0, nGates) : S.roads.map(r => r.a), S.rot + Math.PI) : null;
   const fit = fitRing(S, R, palisade ? KR.aspect : [1, 1.1], KR.wobble, lim, rg, roomFor);
   const ring = makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind, gates: palisade ? gA : [], gateReach: 14 });
@@ -87,7 +92,9 @@ function layoutVillage(S, K, size, g, drop) {
   // on a slope, two pads at different heights stay apart by their banks (edge to edge: the pads' margins + the bank's run)
   const lvAt = r => r.lv ?? terrace.level(r.x, r.z), sep = (r, t, gap) => terrace.natural ? Math.max(gap, padGap(lvAt(r), lvAt(t), S.padK.bankSlope, S.padK.gapBase)) : gap;
   // where things may stand: inside the ring (all corners), off the gate lanes, the reserved points, the water and the banks
-  const lanes = (palisade ? gates.map(G => [G.P, C]) : S.roads.map(r => [{ x: cx + Math.cos(r.a) * R, z: cz + Math.sin(r.a) * R }, C]));
+  // an open village's road end: just outside its ring (pulled in from the water, ring.js), where the clearing is still level
+  const roadEnd = a => ring.frame(a).at(2);
+  const lanes = (palisade ? gates.map(G => [G.P, C]) : S.roads.map(r => [ring.point(r.a), C]));
   const reserve = S.reserve || [], taken = [];
   // on a slope a building keeps room for its pad's bank from the rampart (or an open village's edge): about the bank's run
   const bankRoom = r => terrace.natural ? 1.5 * (terrace.grade * (r.w + r.d) / 4 + .2) / Math.max(.2, S.padK.bankSlope - .3) : 0;
@@ -232,10 +239,11 @@ function layoutVillage(S, K, size, g, drop) {
     houses, court, well, gardens, logStacks, hitch, dummies, fields, jetties, puddles: palisade ? KR.puddles : 0,
     settlement: { radius: (palisade ? meanR : R) + 7 },
     sideAt: a => ({ wall: wallW(a), ditch: ditchW(a) }),
-    // terrain: the terrace (blended out to the natural ground) + the earthworks; never into a river's channel or a lake
+    // terrain: the terrace (blended out to the natural ground) + the earthworks; never into a river's channel or a lake (the
+    // terrace fades into the natural bank over KS.river / KS.lake from the water)
     stamp(h, x, z, rd, ld, rhw) {
       const dx = x - cx, dz = z - cz; if (dx * dx + dz * dz > far * far) return h;
-      const s = sOf(x, z), w = smooth(flatOut, flatOut + blend, s), keep = smooth(rhw + 1.5, rhw + 7, rd) * smooth(1, 8, ld);
+      const s = sOf(x, z), w = smooth(flatOut, flatOut + blend, s), keep = smooth(rhw + 1.5, rhw + KS.river, rd) * smooth(1, KS.lake, ld);
       if (keep <= 0) return h;
       return lerp(h, lerp(terrace.level(x, z), h, w) + ringOffset(x, z), keep);
     },
@@ -244,7 +252,7 @@ function layoutVillage(S, K, size, g, drop) {
            // on a slope also the well (the gate towers stand on their footings, KR.footing)
            ...(terrace.natural && well ? [{ x: well.x, z: well.z, hw: 1.3, hd: 1.3, rot: 0 }] : [])],
     // on a slope: the lanes (from each gate, an open village's road ends) eased where they cross the pads' banks
-    ramps: terrace.natural ? (palisade ? gates.map(G => ({ a: G.inner, b: C })) : S.roads.map(r => ({ a: polarAt(r.a, R + 2), b: C }))) : [],
+    ramps: terrace.natural ? (palisade ? gates.map(G => ({ a: G.inner, b: C })) : S.roads.map(r => ({ a: roadEnd(r.a), b: C }))) : [],
     // ground colours: trampled ground in the middle, tilled garden soil, the fields' strips; the earthworks' own colours
     paint(c, x, z, Cl, noise) {
       if (!nearSite(x, z, KF.to + 6)) return;
@@ -280,7 +288,7 @@ function layoutVillage(S, K, size, g, drop) {
       if (name === 'court' && court) return [{ p: court.toW(0, court.yard1 + 1.2) }];
       const m = /^gate-([a-h])$/.exec(name); if (!m) return null;
       const i = m[1].charCodeAt(0) - 97;
-      if (!palisade) { const a = gA[i] ?? gA[0], p = polarAt(a, R + 2); return [{ p }]; }
+      if (!palisade) return [{ p: roadEnd(gA[i] ?? gA[0]) }];
       const G = gates[i]; if (!G) return null;
       return inside ? [{ p: G.inner, cross: true }, { p: G.outer }] : [{ p: G.outer, cross: true }, { p: G.inner }];
     },

@@ -53,10 +53,16 @@ export function makeRing({ cx, cz, shape, limit = null, kind = null, gates = [],
 
 // The ring's limits from the terrain probe: per angle the radius where water or the world's edge begins, minus the margin the
 // ring needs on that side (margin(kind) → units: a full ditch needs more room than a palisade on a river bank).
+// A lake's shore can run at any angle to the rays: there the margin is kept to every shore point the rays found (the nearest one,
+// not only the one straight out), so a wide margin (a bank's run, DESIGN.md §8.0) holds all along an oblique shore.
 export function ringLimits(probe, cx, cz, maxR, margin) {
-  const limit = new Float32Array(N).fill(Infinity), kind = new Uint8Array(N);
+  const limit = new Float32Array(N).fill(Infinity), kind = new Uint8Array(N), shore = [];
   for (let i = 0; i < N; i++) { const a = i / N * TAU, hit = probe.ray(cx, cz, a, maxR + 20);
-    if (hit) { limit[i] = Math.max(4, hit.d - margin(hit.kind)); kind[i] = hit.kind; } }
+    if (hit) { limit[i] = Math.max(4, hit.d - margin(hit.kind)); kind[i] = hit.kind; if (hit.kind === 2) shore.push({ a, d: hit.d, m: margin(2) }); } }
+  if (shore.length) for (let i = 0; i < N; i++) { const a = i / N * TAU;
+    for (const q of shore) { const c = Math.cos(a - q.a), sn = Math.abs(Math.sin(a - q.a)) * q.d; if (c <= 0 || sn >= q.m) continue;
+      const r = q.d * c - Math.sqrt(q.m * q.m - sn * sn);   // the largest radius along a that keeps q.m from that shore point
+      if (r < limit[i]) { limit[i] = Math.max(4, r); kind[i] = 2; } } }
   return { limit, kind };
 }
 

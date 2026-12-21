@@ -21,7 +21,8 @@ const STALL_TRIES = [...[0, .3, -.3, .6, -.6].map(d => [d, 1]), ...Array.from({ 
 export function planTown(S, K) {
   const P = S.params || {}, KG = K.grow, size = SIZES.includes(P.size) ? P.size : streamOf(S, 'size').rand() < .6 ? 'medium' : 'large';
   let gMax = KG.max[size], g = 1, L = layoutTown(S, K, size, g, { specs: null, counts: null, drop: [] }), plan = { specs: L.specs, counts: L.counts, drop: [] }, why0 = L.fit.why;
-  if (L.terrace.natural) gMax *= KG.slope;   // on a slope the pads need room between them: the ring may grow further
+  // on a slope the pads need room between them, by a lake the ring keeps off the shore's bank: the ring may grow further
+  if (L.terrace.natural || Array.from({ length: 36 }, (_, i) => L.ring.side(i / 36 * TAU).lake).some(v => v > .5)) gMax *= KG.slope;
   while (!L.fit.ok && g < gMax - 1e-6) { g = Math.min(gMax, +(g + KG.step).toFixed(4)); L = layoutTown(S, K, size, g, plan); }
   while (L.fit.left > 0) {   // at the largest ring: leave out the lowest-priority buildings until the rest fit
     const all = [...plan.specs.houses.map((T, i) => ({ key: 'houses' + i, p: K.priority[T.type] ?? 0, area: T.w * T.d })),
@@ -41,7 +42,9 @@ function layoutTown(S, K, size, g, plan) {
   const gs = streamOf(S, 'gates'), nGates = clamp(Math.round(P.gateAt?.length || (P.gates ?? gs.int(2, 3))), 2, 4);
   const gA = gateAngles(S, nGates, S.rot + gs.rr(0, TAU), gs, K.minGateGap * Math.PI / 180);
   const rg = streamOf(S, 'ring'), R = (P.r ?? Z.ring) * rg.rr(.97, 1.03) * g;
-  const lim = ringLimits(probe, cx, cz, R * 1.9, k => k === 1 ? KR.bankGap : k === 2 ? KR.shoreGap : KR.lip + 6);
+  // by a lake the ring keeps off the shore's fade into the natural bank (KS.lake); on a river the wall runs on the bank (bankGap)
+  const KS = K.terrace.shore;
+  const lim = ringLimits(probe, cx, cz, R * 1.9, k => k === 1 ? KR.bankGap : k === 2 ? Math.max(KR.shoreGap, KS.lake + 1) : KR.lip + 6);
   const fit = fitRing(S, R, [K.aspect[0], (K.aspect[0] + K.aspect[1]) / 2, K.aspect[1]], K.wobble, lim, rg, P.court && P.courtAt == null ? widestGap(gA, S.rot) : null);
   const ring = makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind, gates: gA, gateReach: 14 });
   const wallW = a => 1 - ring.side(a).lake, ditchW = a => 1 - Math.max(ring.side(a).water, ring.side(a).lake);
@@ -197,9 +200,10 @@ function layoutTown(S, K, size, g, plan) {
     market, stalls, well, houses, workshops, gardens, pits, woodpiles, court, cart, bridges, siltAt, plateauAt, fields: fieldsNone,
     settlement: { radius: meanR + 7 },
     sideAt: a => ({ wall: wallW(a), ditch: ditchW(a) }),
+    // never into a river's channel or a lake: the plateau fades into the natural bank over KS.river / KS.lake from the water
     stamp(h, x, z, rd, ld, rhw) {
       const I = info(x, z); if (I.s > 900) return h;
-      const u = smooth(KR.lip, KR.lip + flankWidth(I.a), I.s), keep = (1 - u) * smooth(rhw + 1.5, rhw + 8, rd) * smooth(2, 12, ld);
+      const u = smooth(KR.lip, KR.lip + flankWidth(I.a), I.s), keep = (1 - u) * smooth(rhw + 1.5, rhw + KS.river, rd) * smooth(2, KS.lake, ld);
       if (keep <= 0) return h;
       return lerp(h, plateauAt(x, z) + (I.s < KR.lip ? earthworks(I.s, I.lat, I.a) : 0), keep);
     },

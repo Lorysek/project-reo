@@ -319,7 +319,8 @@ and a new village is a new site entry.
   and in whatever order it is planned.
 - **Ring** (`sites/ring.js`): an ellipse with the size's **mean radius** (`√(area / π)`), fitted to the ground (8 rotations × the
   prefab's aspects: the least clipped and the flattest wins, the seed breaks ties), clipped by the water and the world's edge
-  (`ringLimits`); `s(x, z)` is the signed distance from the wall line, `side(a)` says which arcs face a river or a lake.
+  (`ringLimits`); `s(x, z)` is the signed distance from the wall line, `side(a)` says which arcs face a river or a lake. By a
+  lake the margin is kept to every shore point the rays found, not only the one straight out, so it holds along an oblique shore.
 - **Gates:** the first faces the road that reaches the site (a gate that several roads name faces their mean direction; roads name
   gates by the `<site>/gate-a` … tokens, §6), the others spread round the ring at least `minGateGap` apart. `params.gateAt`
   [deg, …] pins them (art direction, world angles `atan2(z, x)`).
@@ -352,8 +353,14 @@ and a new village is a new site entry.
   - **The palisade** follows the ground: every post stands on the local height (`heightAt − .25`). The gate towers stand on
     footings `ring.footing` deep (village 2.2, town 2.4), because the ditch side drops up to 2 there.
   - **Water:** next to a **river** the wall runs on the bank without a ditch and no house stands within `bankGap` (4) of the water;
-    on a **lake shore** the wall stays open on the water side and jetties go out. Every settlement stamps its clearing and its
-    fields.
+    on a **lake shore** the wall stays open on the water side and jetties go out. The site's ground fades into the natural bank
+    within `terrace.shore` of the water (village: river 7, lake 8; town: 8, 12). **The footprint keeps off that band:**
+    - by a lake, the ring keeps `shore.lake` + 1 from the water (not only `shoreGap`), so no house, gate or lane inside it stands
+      on the bank;
+    - an open village keeps `shore` + 4 from any water, so its road ends, just outside the ring (`ring.frame(a).at(2)`, no longer
+      the nominal radius + 2), lie on the level clearing, not down on the bank.
+
+    By a lake the ring grows up to `grow.slope` × further for that room. Every settlement stamps its clearing and its fields.
 - **Hooks** (`sites/index.js` `combine`): the plans of all sites as one object, `SITES` (`world/sites.js`), which the later passes
   ask: terrain stamps and pads (elevation, `worldgen/elevation.js` `applyStamps`, `flattenPads`), road anchors and the cells roads
   avoid (§6), ground colours and earthworks (§5, §7.3), site water (a town's moat, through `Wd.hooks.siteWater`), forest clearings and
@@ -376,7 +383,7 @@ and a new village is a new site entry.
   - **A small village with a court becomes medium** (a note says so): a court needs at least a medium ring.
   - **The ring grows** when the planned buildings or the court do not fit: the whole layout is planned again with the mean radius
     × 1.04, 1.08 … up to `grow.max` per size (village small 1.3, medium 1.6, large 1.35; town medium 1.45, large 1.3; on a slope
-    × `grow.slope`, village 1.25, town 1.15). Each
+    or by a lake × `grow.slope`, village 1.25, town 1.15). Each
     try is a fresh layout from the site's own streams, so the result is still deterministic.
   - **Only at the largest ring are buildings left out**, the lowest priority first (village: granary, pit house, barn, workshop,
     wattle, log, long house; town: pit, wattle, workshop, log, long house), and a **problem** names them.
@@ -453,8 +460,9 @@ Growth, raised sizes and the other problems are listed, not failures.
   large, 2 gates, no moat, court, 14° slope).
 - `--json <file>`: every plan's result.
 
-**Result** (2026-12-21, with the natural slope and the ground check): `--sweep 10`, 2 220 plans in 191 s: no court missing, no
-building left out, no error. The ground check per test ground (the steepest lane, the steepest slope inside, buildings not level):
+**Result** (2026-12-21, the natural slope, the ground check and the water sites kept off their banks): `--sweep 10`, 2 220
+plans in 177 s: no court missing, no building left out, no error. The ground check per test ground (the steepest lane, the
+steepest slope inside, buildings not level):
 
 | ground | plans | lanes ≤ | inside ≤ | not level | flagged | ground mode |
 |---|---|---|---|---|---|---|
@@ -462,28 +470,31 @@ building left out, no error. The ground check per test ground (the steepest lane
 | slope (6°) | 360 | 11.6° | 26° | 0 | 0 | terrace |
 | steep (14°) | 360 | 13.0° | 41° | 0 | 2 | natural slope, all 360 |
 | hill top | 360 | 10.2° | 22° | 0 | 0 | terrace |
-| river bank | 360 | 54.7° | 33° | 0 | 50 | terrace |
-| lake shore | 360 | 44.4° | 49° | 0 | 106 | terrace |
+| river bank | 360 | 10.3° | 33° | 0 | 0 | terrace |
+| lake shore | 360 | 10.7° | 34° | 0 | 0 | terrace |
 
 - On the 14° slope 2 plans are flagged, both towns: a gate street at 13.0° where it passes between a market stall and the well
   (seed 5, medium, 4 gates), and one 41° spot at a court's corner (seed 4, large, court, 4 gates).
-- The flags on the water grounds are **older than this change**:
-  - an open village's road end lies on the bank below the clearing, so the road climbs up to 55° outside the ring (110 plans);
-  - inside a lakeside ring's footprint the shore drops to the water at up to 49° (60 plans).
-  The code of the last commit, checked the same way, flagged 419 of these 720 water plans: the same 110 road ends, 90 shores, and
-  courts whose hall was not level (by up to 0.37), because the yard, granary and shed pads overwrote its front strip.
+- **The water sites** were flagged before (with the slope change: 156 of the 720 river and lake plans; the code before it: 419):
+  - an open village's road end lay on the bank below the clearing, so the road climbed up to 55° (110 plans);
+  - inside a lakeside ring the shore dropped to the water at up to 49° (60 plans).
+
+  Both are gone: the footprints and road ends now keep off the shore's fade into the natural bank (§8.0 Water). The terrain
+  stamps are unchanged; only the rings by a lake and the open villages' rings by any water are drawn back. That costs room: by a
+  lake the ring may grow `grow.slope` × further, and no building is left out. The jetties are the same (138 on the 60 lakeside
+  test villages, all reaching the water).
 - `--slopes 10` (720 plans): the same 2 flags. `--real 10` (60 plans): no failure. Králův Dvůr (14°): lanes ≤ 11.3°, nothing
   steeper than 36° inside. Brod nad Šumnou grows ×1.04–1.28 (15–20 houses); every town has its 4 stalls.
 
-Ring growth, plans grown / all, mean and largest factor of those grown (on the 14° slope the rings grow more: the pads need room):
+Ring growth, plans grown / all, mean and largest factor of those grown (on the 14° slope and by a lake the rings grow more):
 
 | | grown | mean | max |
 |---|---|---|---|
-| village small (with a court: planned medium, 240 / 240) | 25 / 240 · with a court 232 / 240 | 1.14 · 1.35 | 1.48 · 1.84 |
-| village medium | 182 / 240 · with a court 232 / 240 | 1.18 · 1.35 | 1.52 · 1.84 |
-| village large | 74 / 240 · with a court 224 / 240 | 1.12 · 1.17 | 1.36 · 1.64 |
-| town medium | 17 / 180 · with a court 180 / 180 | 1.07 · 1.13 | 1.16 · 1.44 |
-| town large | 2 / 180 · with a court 21 / 180 | 1.04 · 1.05 | 1.04 · 1.12 |
+| village small (with a court: planned medium, 240 / 240) | 37 / 240 · with a court 232 / 240 | 1.11 · 1.36 | 1.48 · 1.84 |
+| village medium | 183 / 240 · with a court 232 / 240 | 1.19 · 1.36 | 1.52 · 1.84 |
+| village large | 88 / 240 · with a court 224 / 240 | 1.12 · 1.18 | 1.36 · 1.64 |
+| town medium | 17 / 180 · with a court 180 / 180 | 1.07 · 1.15 | 1.16 · 1.60 |
+| town large | 2 / 180 · with a court 27 / 180 | 1.04 · 1.06 | 1.04 · 1.20 |
 
 The only other problem is the dry ditch on sloping ground (120 towns on the 14° slope).
 
@@ -965,6 +976,8 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
   Lhota 31 947, its moat 1 596, the bridge 1 187, the four quarters 4 365–16 610. The ford, reeds, rock-town and lake views are
   identical. `tools/results/cmp_slopes_<view>.png` (before | after), `diff_slopes_<view>.png`; the debug page before | after of
   a large village on the 14° slope, seed 10: `tools/results/slopes_before_v10_large_steep.jpg`, `slopes_after_v10_large_steep.jpg`.
+- **Water sites kept off their banks** (2026-12-21, `?regress=water&against=slopes`, the code of the last commit): **identical**,
+  bit for bit (every hash, every chunk, the 12 views): Radim's and Lhota's rings are not limited by a lake, and neither is open.
 - **Comparing with older code:** run the old commit from a git worktree with the check copied in (the same 3 lines in `main.js`) on
   another port, and copy its `regress_<label>*` files into `tools/results/`.
 
