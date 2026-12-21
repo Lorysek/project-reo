@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "world": [
+    256,
+    256
+  ],
+  "origin": [
+    -128,
+    -128
+  ],
+  "pxPerUnit": 0.5,
+  "maxHeight": 18.5,
+  "elevationBase": 0,
+  "elevationBlur": 0,
+  "snowLine": 30,
+  "note": "The 256 test world, written by tools/bake/fromLayout.js from the landforms of the game before migration step 3."
+}

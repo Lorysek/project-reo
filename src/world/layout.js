@@ -1,53 +1,35 @@
-// Layout geometry: river, lake & reed bed, ridge, crossings, rock town, village, court, fortification ring.
-import * as THREE from 'three';
-import { angDiff, clamp, lerp, smooth } from '../utils/math.js';
-import { vnoise } from '../utils/noise.js';
-import { HALF, LAY, NX, VIL, VX, VZ, W, polar } from './constants.js';
+// Layout geometry of the hand-built sites and the water they stand by: the river, the lake & its reed bed, the crossings (from the
+// layer set, world/landform.js), the rock town, Radim (village, court, fortification ring).
+import { lerp, smooth } from '../utils/math.js';
+import { LAY, VIL, VX, VZ, polar } from './constants.js';
+import { CROSSINGS, SITES, WATER, uplandAt } from './landform.js';
+import { nearestOnLine, smoothLine, toLocal } from '../worldgen/geom.js';
 
 /* =====================================================================
-   RIVER, LAKE, RIDGE, CROSSINGS (layout geometry)
+   RIVER, LAKE, CROSSINGS (from the layer set: worldgen/water.js)
    ===================================================================== */
-export function smoothLine(pts, step) {
-  const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], 0, p[1])), false, 'centripetal');
-  return c.getSpacedPoints(Math.max(2, Math.ceil(c.getLength() / step))).map(v => ({ x: v.x, z: v.z }));
+export { nearestOnLine, smoothLine, toLocal, uplandAt };   // uplandAt: 0 lowland … 1 upland (the guide height)
+const RIV = WATER.rivers[0];
+export const RIVER = RIV ? RIV.line : [], RH = RIV ? RIV.line[0].w / 2 : 3;   // the main river's centre line and half-width
+const LK = WATER.lakes[0];
+export const lakeEdgeDist = LK ? LK.edgeDist : () => 999;                      // + outside the lake, − inside
+export const LAKE = LK ? { x: LK.poly.cx, z: LK.poly.cz, r: LK.poly.length / (2 * Math.PI), level: LK.level } : { x: 0, z: 0, r: 0, level: 0 };   // centre, mean radius
+// the lake's reed bed (its shelf and the reeds stand on it): info(x, z) → { m, along, din, W }, pos(along, din) → { x, z }
+const BED = LK?.reeds[0];
+export const REED = LAY.lake.reeds;
+export const reedInfo = BED ? BED.info : () => ({ m: 0, along: 99, din: 0, W: 0 });
+export const reedPos = BED ? BED.pos : () => ({ x: 0, z: 0 });
+function makeCrossing(c) {   // straight line across the river, `near` end facing the village
+  let ax = c.ax, az = c.az; const hl = c.hl;
+  if (Math.hypot(c.cx + ax * hl - VX, c.cz + az * hl - VZ) > Math.hypot(c.cx - ax * hl - VX, c.cz - az * hl - VZ)) { ax = -ax; az = -az; }
+  return { cx: c.cx, cz: c.cz, ax, az, hl, tx: c.tx, tz: c.tz, level: c.level, depth: c.depth, near: { x: c.cx + ax * hl, z: c.cz + az * hl }, far: { x: c.cx - ax * hl, z: c.cz - az * hl } };   // (tx,tz) = downstream
 }
-export function nearestOnLine(line, x, z) {
-  let best = 1e18, bx = 0, bz = 0, tx = 1, tz = 0;
-  for (let i = 0; i < line.length - 1; i++) { const a = line[i], b = line[i + 1], sx = b.x - a.x, sz = b.z - a.z, l2 = sx * sx + sz * sz || 1e-9;
-    const t = clamp(((x - a.x) * sx + (z - a.z) * sz) / l2, 0, 1), px = a.x + sx * t, pz = a.z + sz * t, d = (x - px) ** 2 + (z - pz) ** 2;
-    if (d < best) { best = d; bx = px; bz = pz; const l = Math.sqrt(l2); tx = sx / l; tz = sz / l; } }
-  return { x: bx, z: bz, tx, tz, d: Math.sqrt(best) };
-}
-export const RIVER = smoothLine(LAY.river.points.map(p => [NX(p[0]), NX(p[1])]), 1.0), RH = LAY.river.halfWidth;
-export const LAKE = { x: NX(LAY.lake.x), z: NX(LAY.lake.z), r: NX(LAY.lake.r) };
-export const lakeShoreR = a => LAKE.r * (1 + .15 * Math.sin(3 * a + 1) + .08 * Math.sin(5 * a + 2));
-export const lakeEdgeDist = (x, z) => { const dx = x - LAKE.x, dz = z - LAKE.z; return Math.hypot(dx, dz) - lakeShoreR(Math.atan2(dz, dx)); };
-export const REED = LAY.lake.reeds, REED_A = REED.angle * Math.PI / 180;
-export function reedInfo(x, z) {   // reed-bed frame: m = mask along the shore, along = arc distance, din = distance into the lake, W = shelf reach (irregular)
-  const a = Math.atan2(z - LAKE.z, x - LAKE.x), along = angDiff(REED_A, a) * lakeShoreR(REED_A), half = REED.length / 2;
-  const W = lerp(REED.reach[0], REED.reach[1], vnoise(along * .3 + 5, 3.1)) * (1 - .35 * smooth(half - 3, half + .5, Math.abs(along)));
-  return { m: 1 - smooth(half - 2.5, half + .5, Math.abs(along)), along, din: -lakeEdgeDist(x, z), W };
-}
-export const reedPos = (along, din) => { const a = REED_A + along / lakeShoreR(REED_A), r = lakeShoreR(a) - din; return { x: LAKE.x + Math.cos(a) * r, z: LAKE.z + Math.sin(a) * r }; };
-export function ridgeAt(x) {   // ridge boundary line and how wide (gentle) or narrow (cliff) its slope is
-  const R = LAY.ridge, u = x / HALF;
-  const zr = NX(R.z + R.wave * Math.sin(u * R.waveFreq + 1));
-  const gentle = smooth(-.35, .35, Math.sin(u * R.gentleFreq + R.gentlePhase));
-  return { zr, w: lerp(R.cliffWidth, R.slopeWidth, gentle) };
-}
-export const uplandAt = (x, z) => { const r = ridgeAt(x); return smooth(0, r.w, r.zr - z); };   // 0 lowland … 1 on top of the ridge
-export function makeCrossing(hint, extra) {   // straight line across the river, `near` end facing the village
-  const n = nearestOnLine(RIVER, NX(hint[0]), NX(hint[1])); let ax = -n.tz, az = n.tx; const hl = RH + extra;
-  if (Math.hypot(n.x + ax * hl - VX, n.z + az * hl - VZ) > Math.hypot(n.x - ax * hl - VX, n.z - az * hl - VZ)) { ax = -ax; az = -az; }
-  return { cx: n.x, cz: n.z, ax, az, hl, tx: n.tx, tz: n.tz, near: { x: n.x + ax * hl, z: n.z + az * hl }, far: { x: n.x - ax * hl, z: n.z - az * hl } };   // (tx,tz) = downstream
-}
-export const BRIDGE = makeCrossing(LAY.bridgeHint, 3.6); BRIDGE.hw = 1.25;
-export const FORD = makeCrossing(LAY.fordHint, LAY.ford.widen + 3.5);
-export const TOWN = { x: NX(LAY.rockTown.x), z: NX(LAY.rockTown.z), r: NX(LAY.rockTown.r) };
+export const BRIDGE = makeCrossing(CROSSINGS.bridge); BRIDGE.hw = 1.25;
+export const FORD = makeCrossing(CROSSINGS.ford);
+export const TOWN = { x: SITES.rocktown.x, z: SITES.rocktown.z, r: SITES.rocktown.params.r ?? 15 };   // the rock town (vectors.json site "rocktown")
 export const inRockTown = (x, z, pad = 0) => Math.hypot(x - TOWN.x, z - TOWN.z) < TOWN.r + pad;
 export const HOUSES = VIL.houses.map(H => { const p = polar(H.a, H.r); return { ...H, ...p, ry: Math.atan2(VX - p.x, VZ - p.z) }; });
 export const GARDEN = (() => { const p = polar(VIL.garden.a, VIL.garden.r); return { ...p, w: VIL.garden.w, d: VIL.garden.d, rot: -VIL.garden.a * Math.PI / 180 }; })();
-export const toLocal = (x, z, cx, cz, rot) => { const dx = x - cx, dz = z - cz, c = Math.cos(rot), s = Math.sin(rot); return [dx * c - dz * s, dx * s + dz * c]; };
 export const PADS = [...HOUSES.map(h => ({ x: h.x, z: h.z, hw: h.w / 2 + .6, hd: h.d / 2 + .6, rot: h.ry })), { x: GARDEN.x, z: GARDEN.z, hw: GARDEN.w / 2 + .4, hd: GARDEN.d / 2 + .4, rot: GARDEN.rot }];
 // princely court: local x along the long side, local +z toward the village centre (front, porch, courtyard)
 export const COURT = (() => { const K = VIL.court, p = polar(K.a, K.r), ry = Math.atan2(VX - p.x, VZ - p.z), c = Math.cos(ry), s = Math.sin(ry);

@@ -1,12 +1,12 @@
 // Loading layers/ (static GET through the dev server) and saving through PUT /api/layers/<file> (tools/devserver.js).
 import { RASTERS, LAYER_W, LAYER_H } from './format.js';
 import { encodePng, decodePng, toChannels, browserDeflate, browserInflate } from './png.js';
+import { devServerStatus } from '../../src/utils/devserverCheck.js';
 
 const DIR = new URL('../layers/', location.href);
 
-export async function ping() {
-  try { const r = await fetch('/api/ping', { cache: 'no-store' }); return r.ok && (await r.json()).ok === true; } catch { return false; }
-}
+// the dev server: { server: false } or { server: true, current, version, expected } (an outdated server must be restarted)
+export const ping = () => devServerStatus('/');
 
 // Fills the raster layers in place; returns { project, vectors, mtimes, found, missing, problems }. A missing file is not an
 // error: the layer starts empty and the first save creates it.

@@ -5,17 +5,21 @@ import { DATA, dataError } from './data/gameData.js';
    CONFIG — every tunable constant of the code lives here; the game balance (items, enemies, loot, merchants, quests,
    dialogues, spawn points, settlements, NPCs and the general rules: health, combat formulas, skills, carrying, timers)
    lives in /data and is merged in at the end of this file (see data/README.md).
-   Map positions and radii in `layout` are FRACTIONS of half the world size,
-   so changing world.size scales the whole map. Object sizes are world units.
+   The landforms (elevation, relief, forest, ground classes, rivers, lakes, crossings, roads and where the sites stand) are
+   not here: they are the layer set world.layers (layers-test/ for the 256 test world; ARCHITECTURE-WORLD.md §3), generated
+   by src/worldgen/ with the parameters of `terrain` and the densities of `worldgen`. Object sizes are world units.
    ===================================================================== */
 const CODE = {
   seed: 9031,
-  world: { size: 256, chunkSize: 32, terrainCell: 1.0, gridCell: 1, pathGridCell: 2, waterLevel: 2, skirtBottom: -5 },
+  world: { size: 256, chunkSize: 32, terrainCell: 1.0, gridCell: 1, pathGridCell: 2, waterLevel: 2, skirtBottom: -5,
+           layers: 'layers-test/' },   // the layer set the world is generated from (relative to index.html)
   terrain: {
-    noiseScale: .011, octaves: 5, plainBase: 4.6, plainAmp: 5,          // meadow plains ≈ 3–7
-    ridgeBase: 12, ridgeAmp: 6.5,                                       // upland top ≈ 12–18
-    valleyStart: 4.0, valleyEnd: 2.6, valleyWidth: 34,                  // valley floor falls toward the lake
-    riverBed: .6, fordBed: 1.6, lakeShore: 2.6, lakeBed: .2, basinWidth: 30,
+    // the generator (worldgen/elevation.js): guide height from elevation.png + detail noise whose amplitude follows relief.png
+    // (0 → reliefAmp[0], 128 → [1], 255 → [2]), the river valleys, channels and fords, the lake basins and beds
+    noiseScale: .011, octaves: 5, reliefAmp: [1, 5, 13], fineAmp: .35,
+    upland: [11, 14.5],                                                 // guide height → 0 lowland … 1 upland (conifers, high-top rocks, spawn habitats)
+    valleyWidth: 34, riverDrop: 2, fordDepth: .4,                       // a river's water lies at most riverDrop under its valley floor; a ford is fordDepth deep
+    lakeShoreRise: .6, lakeDepth: 1.8, basinWidth: 30,                  // the lake basin rises lakeShoreRise above the water; the bed lakeDepth under it
     terraceBlend: 16, maxHeight: 18.5,
     maxWalkSlopeDeg: 35, steepFaceDeg: 35, wetBand: 1.6, dryHeight: 8, rockyHeight: 14.5,
     // shorelines: zones by DISTANCE to the water edge (signed distance field → DataTexture → per-pixel in the terrain shader)
@@ -24,7 +28,7 @@ const CODE = {
              refine: 4, band: 2.2, flatten: [1.0, 1.8], calm: 2.5,    // finer terrain (4×4 per cell) within `band` of the shore; waves calm near it
              // brown bank ↔ green border: warped offset (medium ±0.6 / fine ±0.15), blend half-width 0.1–0.75, patches & olive tone in the transition
              edge: { warp: 2.2, warpScale: .11, medScale: .16, medAmp: .6, fineScale: 1.3, fineAmp: .15, widthScale: .07, halfWidth: [.1, .75],
-                     patchScale: 1.6, patchThr: [.68, .74], patchReach: .5, olive: .85, tufts: 260, pebbles: 320 } },
+                     patchScale: 1.6, patchThr: [.68, .74], patchReach: .5, olive: .85 } },
   },
   view: { height: 36, zoom: 1, zoomMin: 0.5, zoomMax: 2.4, distance: 130, followSharpness: 6, heightSharpness: 3.5 },
   maxPixelRatio: 2,
@@ -45,6 +49,7 @@ const CODE = {
     moatWater: '#6FA89A', stallCloth: ['#B8954A', '#9C5A44', '#6E7F8C', '#7D7F4E', '#CDBF9C'], ember: '#E2622A', emberHot: '#FFB04A',   // Lhota
     iron: '#4A4E54', clay: '#A8714A', apple: ['#B8402A', '#8FB040', '#D9A43A'],
     forestFloor: '#5C7F35', damp: '#5E8F35', mudWet: '#4F3E2E', bank: '#6E5640', bankOlive: '#6F6A3E', dirt: '#8A7558',   // terrain layers + shore zones
+    heath: '#A9A35C', marsh: '#6F8F4A', field: '#8E6B45', snow: '#F0F3F5', rockRed: '#9A5A44', rockVolcanic: '#4A4648',   // ground classes (ground.png, worldgen/colors.js)
     shelfBed: '#7D6B52', pebble: '#A29B8C',                                                             // muddy, pebbly bottom of the reed shallows
     reed: '#6F8F3A', reedDry: '#B5A65A', cattail: '#5A3E2A', lily: '#4F7D36', lilyFlower: '#F2EEE4',   // reed bed
     thatchTop: '#A88A4A', thatchUnder: '#7E6534', smoke: '#D8D4CC',                                     // thatch roofs
@@ -75,17 +80,11 @@ const CODE = {
     steel: { main: 'matSteel', dark: 'matSteelDark', parts: 'metal', shine: .85, metalness: .95, roughness: .4 },
   },
   layout: {
-    ridge: { z: -.46, wave: .07, waveFreq: 3.2, gentleFreq: 2.6, gentlePhase: 1, cliffWidth: 5, slopeWidth: 24 },
-    hills: [
-      { x: .72, z: .55, r: .16, h: 6.5, flat: .08 },   // the two small hills south of the river became Lhota's hill (lhota below)
-    ],
-    lake: { x: -.64, z: .406, r: .133,
-            // shallow reed bed on the meadow side: `angle` = direction from the lake centre (deg), sizes in world units
-            reeds: { angle: 215, length: 13, reach: [3, 5], depth: [.15, .55], clumps: 1600, cattails: 55, lilyPads: 28,
+    // a lake's reed bed (vectors.json lakes[].reeds marks where): a shallow shelf along the shore, sizes in world units
+    lake: { reeds: { length: 13, reach: [3, 5], depth: [.15, .55], clumps: 1600, cattails: 55, lilyPads: 28,
                      height: [1, 2.5], dryShare: .3, sway: .09 } },
-    river: { halfWidth: 3.2, points: [[1.03, -.234], [.78, -.14], [.547, -.016], [.35, .06], [.156, .11], [-.04, .08], [-.234, .156], [-.43, .28], [-.64, .406]] },
-    bridgeHint: [.297, .0625], fordHint: [-.117, .11],
-    village: { x: .156, z: -.22, r: 30, terrace: 6.4, tilt: .02,
+    // Radim (vectors.json site "radim" places it)
+    village: { r: 30, terrace: 6.4, tilt: .02,
       houses: [   // a = angle around the village centre (deg), r = distance (world units); the 30°/210° gate axis stays clear,
                   // the northern half belongs to the princely court
         { type: 'log', a: 60, r: 11, w: 5, d: 4, smoke: true }, { type: 'wattle', a: 105, r: 10.5, w: 4.6, d: 3.6 },
@@ -103,9 +102,9 @@ const CODE = {
       garden: { a: 160, r: 16.8, w: 6, d: 4 },
       dummies: [[36, -4], [38.5, -7.5], [35.5, -11]],
       heroStart: [3, 2] },
-    // Lhota: a fortified town on ONE broad, flat-topped hill south of the river (world units unless noted). The centre is a
-    // layout fraction; its marker, fire pit and respawn point are in data/settlements.json (id "lhota").
-    lhota: { x: .117, z: .625,
+    // Lhota: a fortified town on ONE broad, flat-topped hill south of the river (world units). vectors.json site "lhota" places
+    // it; its marker, fire pit and respawn point are in data/settlements.json (id "lhota").
+    lhota: {
       top: 12, slope: [17, 27], slopeNoise: 2.5,          // plateau height; width of the hill's flanks (varies round the hill), bumps
       gentle: { width: 34, spread: 26 },                  // the flank is wider and gentler round each gate (the path approaches)
       dome: { at: [30, -3], h: .8, flat: 11, R: 18 },             // a gentle rise toward the princely court (its highest point)
@@ -138,39 +137,36 @@ const CODE = {
                  granary: [6.5, -5.8], stable: [-11.8, 3.9],    // court-local: x along the long house, z toward its front
                  fence: { cz: 1.2, rx: 15.5, rz: 10.5, gateHalf: 1.6, posts: { spacing: .5, height: .8, girth: .9 } } },   // inner palisade, lower than the town's
         cart: { gate: 1, at: 3.5, side: 4.2 } } },                       // the cart: outside gate B, beside the road
-    // routes between points of interest; 'VILLAGE', 'GATE_A' / 'GATE_B' (the two gate towers), 'BRIDGE', 'FORD' or [x, z];
-    // Lhota: 'LHOTA_A' / 'LHOTA_B' (over the moat bridge and through the gate), 'LHOTA_MARKET', 'LHOTA_COURT' (the court's gate)
-    routes: [
-      ['VILLAGE', 'GATE_A', 'BRIDGE', [.72, .55]],
-      ['VILLAGE', 'GATE_B', [-.47, -.72]],
-      ['VILLAGE', 'GATE_B', [-.55, .28]],
-      ['VILLAGE', 'GATE_B', 'FORD', 'LHOTA_A', 'LHOTA_MARKET'],   // the main road: from the ford up to Lhota's river-side gate
-      ['VILLAGE', 'GATE_A', [.98, -.31]],
-      ['VILLAGE', 'GATE_A', [.16, -.78]],
-      ['LHOTA_MARKET', 'LHOTA_B', [.72, .55]],                    // through the far gate into the countryside
-      ['LHOTA_MARKET', 'LHOTA_COURT'],
-    ],
+    // the roads themselves are vectors.json roads; their anchors: 'radim', 'radim/gate-a' | 'gate-b', 'lhota/gate-a' | 'gate-b',
+    // 'lhota/market', 'lhota/court', 'crossing:<id>' (world/paths.js)
     pathHalfWidth: 1.1, pathMaxGrade: .24, pathGradeCost: 16, pathReuse: .55,
     // the ONLY sandstone: a rock town inside one upland forest (pillar sizes in world units)
     // towers have OVAL (noisy elliptical) footprints; shapes: taper (needles/cones), column, massive (merged ovals)
-    rockTown: { x: -.47, z: -.74, r: .12, towers: 18, shapes: { taper: .4, column: .4, massive: .2 },
+    rockTown: { towers: 18,   // vectors.json site "rocktown" places it (params.r: its radius)
+                shapes: { taper: .4, column: .4, massive: .2 },
                 radius: [.95, 1.55], aspect: [1.3, 2.2], outline: .055, taperTop: [.4, .7], capChance: .2, lobes: [2, 4],
                 heightBins: [[3, 5, .22], [6, 10, .45], [10.5, 13.5, .16], [14, 18, .17]],   // [min, max, share]: stumps, many medium, some tall, a few dominant
                 neighborDiff: 2.6, neighborRadius: 7, clusterChance: .55, layerThick: [1.0, 1.6],
                 chasm: [.25, .5], groupGap: 1.9, lean: .05, leanChance: .3, fallenBlocks: 14, topPlants: .45, ledgePlants: .3 },
-    // grey rock everywhere else
-    greyRocks: {
-      areas: [{ x: .16, z: -.8, r: .09, outcrops: 7, boulders: 10 }, { x: .66, z: -.7, r: .08, outcrops: 6, boulders: 8 }, { x: .8, z: .2, r: .05, outcrops: 2, boulders: 7 }],
-      cliffOutcrops: 16, ridgeTopOutcrops: 14, meadowGroups: 10, riverRocks: 26, loose: 50 },
     ford: { widen: 2.4, stones: [14, 20], zone: 3.5, submerged: 3, pebbles: 200, wadeSpeed: .6, bigStone: .45, bankWiden: 2.5 },   // zone = half-width along the flow
     // large grey rock faces: finer displaced patches on steep slopes, assembled from irregular Voronoi blocks and slabs
-    rockFaces: { slope: [.5, .75], subdiv: 3, jitter: .35, outcrops: 45, scree: 420, ledgePlants: 260,
+    rockFaces: { slope: [.5, .75], subdiv: 3, jitter: .35,
                  cells: [3.4, 1.2], warp: 2.4, protrude: [-.45, .6], tilt: .32, groove: .26, slabs: .5, ridged: .3,   // block sizes, domain warp, block offsets
                  ledges: .035, ledgeLen: [2.5, 7], ledgeStep: [1.0, 2.2],                                               // per rock cell: rare, short, tilted ledges
                  bulges: .02, bulgeR: [1.3, 2.8], bulgeAmp: [.5, 1.1], gullies: .012, cracks: .05 },
   },
   clouds: { clearance: 18, minY: 30, lookAhead: 12, rise: .6, opacity: .7, wind: [1, .35], speed: [.8, 1.5], top: '#E8EEF4', under: '#C9D3DD', shadow: .13, shadowRadius: 1.1 },
-  counts: { trees: 3800, coniferShareLow: .3, coniferShareUpland: .75, pineShareTown: .78, pineShareElsewhere: .03, townTreeBoost: 1.0, bushes: 1100, grass: 11000, flowers: 3000, looseBoulders: 70, birds: 10, clouds: 12 },
+  counts: { birds: 10, clouds: 12 },
+  // placement densities (worldgen/placement.js): per unit of qualifying weight (≈ per square unit where it fits fully), per
+  // rock cell, per river point or per shore sample; every pass draws per 64-unit chunk from its own derived stream
+  worldgen: {
+    areaOutcrops: .014, areaBoulders: .018,            // on grey-rock ground (ground.png class 5)
+    cliffOutcrops: .008, topOutcrops: .0011,           // at cliffs (slope ≥ .8); on high tops (upland ≥ .95), each with 2 boulders
+    meadowGroups: .00046, riverRocks: .08, looseBoulders: .00086,   // groups of 3–5 boulders in open meadows; per river point; anywhere dry
+    faceOutcrops: .0112, faceScree: .104, facePlants: .0645,        // per rock-face cell
+    trees: .196, bushes: .148, grass: .30, flowers: .133,            // trees by the forest layer (deciduous, conifer, pine, birch)
+    coniferLow: .3, coniferUp: .75,                    // conifer share where the forest layer is empty: lowland → upland
+    bankTufts: .038, bankPebbles: .046 },              // per shore sample 0.5–3 units from the water
   hero: { turnSpeed: 12, repathInterval: 0.2, clearance: 0.32,
           uphillSlow: .9, downhillFast: .55, minSpeedFactor: .6, maxSpeedFactor: 1.25 },
   // the hero's look (colour keys); health, regeneration, starting equipment, money and pack: data/config.json `player`

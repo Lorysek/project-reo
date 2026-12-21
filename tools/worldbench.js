@@ -21,25 +21,19 @@ const savePlan = p => localStorage.setItem(KEY, JSON.stringify(p));
 /* =====================================================================
    SCALING CONFIG for one world size (before any world module is imported)
    ===================================================================== */
-// Layout positions are fractions of the world size (CONFIG.layout), so the map stretches; the counts below are scaled so
-// the density per area stays today's: trees, bushes, grass, flowers, rocks, sandstone towers, rock-face details, shore
-// tufts and pebbles by the area; cliff and river rocks by the side (they follow lines). Spawn points: their offsets from
-// Radim stretch with the map, and round(area) − 1 copies of each are spread over the world (the case module adds the
-// rivers and the copies of Radim and Lhota).
-export function scaleConfig(CONFIG, side) {
+// The layer set stretches with the world (world/landform.js reads it at CONFIG.world.size: rasters, rivers, lakes, roads, sites);
+// the placement densities (CONFIG.worldgen) are per area already, so trees, bushes, grass, flowers, rocks, rock-face details and
+// shore tufts follow the area by themselves. Scaled here: the sandstone towers by the area. Spawn points: their offsets from
+// Radim stretch with the map, and round(area) − 1 copies of each are spread over the world (the case module adds the rivers and
+// the copies of Radim and Lhota). V: the layer set's vectors.json (the sites' positions at the 1× size).
+export function scaleConfig(CONFIG, side, V) {
   const k = side / BASE, A = k * k, L = CONFIG.layout, r = v => Math.round(v * A);
   CONFIG.world.size = side;
-  const N = CONFIG.counts; for (const key of ['trees', 'bushes', 'grass', 'flowers', 'looseBoulders']) N[key] = r(N[key]);
-  const G = L.greyRocks; for (const a of G.areas) { a.outcrops = r(a.outcrops); a.boulders = r(a.boulders); }
-  G.cliffOutcrops = Math.round(G.cliffOutcrops * k); G.riverRocks = Math.round(G.riverRocks * k);
-  G.ridgeTopOutcrops = r(G.ridgeTopOutcrops); G.meadowGroups = r(G.meadowGroups); G.loose = r(G.loose);
   L.rockTown.towers = r(L.rockTown.towers); L.rockTown.fallenBlocks = r(L.rockTown.fallenBlocks);
-  for (const key of ['outcrops', 'scree', 'ledgePlants']) L.rockFaces[key] = r(L.rockFaces[key]);
-  const E = CONFIG.terrain.shore.edge; E.tufts = r(E.tufts); E.pebbles = r(E.pebbles);
-  // Lhota's centre is a layout fraction: its settlement marker (relative to Radim's centre) moves with it
-  const d = [(L.lhota.x - L.village.x) * (side - BASE) / 2, (L.lhota.z - L.village.z) * (side - BASE) / 2];
+  // the sites stretch with the map: Lhota's settlement marker (relative to Radim's centre) moves with it
+  const site = id => V.sites.find(q => q.id === id), rad = site('radim'), lho = site('lhota'), d = [(lho.x - rad.x) * (k - 1), (lho.z - rad.z) * (k - 1)];
   for (const S of CONFIG.settlements) if (S.id !== 'radim') for (const key of ['center', 'respawnPoint', 'firePit']) if (Array.isArray(S[key])) S[key] = [S[key][0] + d[0], S[key][1] + d[1]];
-  const rng = mulberry32(CONFIG.seed ^ 0xB3E), vx = L.village.x * side / 2, vz = L.village.z * side / 2, base = CONFIG.spawners.map(S => ({ ...S }));
+  const rng = mulberry32(CONFIG.seed ^ 0xB3E), vx = (rad.x - BASE / 2) * k, vz = (rad.z - BASE / 2) * k, base = CONFIG.spawners.map(S => ({ ...S }));   // layers-test: origin −128
   for (const S of CONFIG.spawners) S.near = [S.near[0] * k, S.near[1] * k];
   for (let c = 1; c < Math.round(A); c++) for (const S of base) {
     const x = (rng() * 2 - 1) * (side / 2 - 30), z = (rng() * 2 - 1) * (side / 2 - 30);
@@ -76,7 +70,8 @@ async function runner() {
   }
   try {
     const { CONFIG } = await import('../src/config.js');
-    scaleConfig(CONFIG, size.side);
+    const V = await (await fetch('../' + CONFIG.world.layers + 'vectors.json', { cache: 'no-cache' })).json();
+    scaleConfig(CONFIG, size.side, V);
     const { runCase } = await import('./worldbench-case.js');
     r = await runCase({ mode: c.mode, dur: plan.dur, onProgress, timerLoop: !!plan.timerLoop, heapBase });
   } catch (e) { r = { reason: `error: ${e?.message || e}`, error: e?.stack || String(e) }; }

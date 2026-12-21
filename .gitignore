@@ -2,7 +2,7 @@ data/backup/
 
 # world streaming: the novel map (local only) and the baked world (built by GitHub Actions)
 reference/
-world/
+/world/
 _site/
 
 # map editor backups of the layer files (tools/devserver.js)

@@ -17,7 +17,9 @@ countryside (9th-10th century).
   and edits the CSV files (saved into /data by the local dev server `tools/devserver.js`).
 - Everything the game draws is generated in code: no image files, no textures from disk,
   no external models. Exceptions that are data, not game graphics: the painted map layers
-  in `layers/` (PNG, committed; input of the world baker) and the baked world in `world/`
+  in `layers/` (PNG, committed; input of the world baker), the test world's layer set in
+  `layers-test/` (written by `tools/bake/fromLayout.js`; the game generates the 256 test
+  world from it in the browser) and the baked world in `world/`
   (generated, never committed; GitHub Actions bakes it and deploys to GitHub Pages).
   `reference/` (the novel's map) is local only and gitignored.
 - The large streamed world is planned in ARCHITECTURE-WORLD.md (branch `world-streaming`).
@@ -41,8 +43,10 @@ countryside (9th-10th century).
   `seedOf(seed, 'trees', cx, cz)`, `seedOf(seed, 'site', siteId)`), so results do not
   depend on the order of generation, the number of workers, or which region is rebaked.
   Never use `Math.random()` for world content, and never draw random numbers in module
-  top-level code. Until the migration replaces it, today's 256 test world still draws from
-  the single `rand` stream in `src/utils/random.js` in the boot order of `src/main.js`.
+  top-level code. World generation lives in `src/worldgen/`: pure modules (no three.js, no
+  CONFIG, no DOM) with streams from `src/worldgen/rng.js`; placement draws per 64-unit chunk.
+  Game builders that still draw from `rand` (`src/utils/random.js`) run inside their own
+  stream, `inStream(['site', id], fn)`.
 - Modules export clear functions and import what they use; no globals.
   Builders that add meshes take `scene` as their first argument; runtime
   handles go through the small `ctx = { renderer, scene, camera, entities }` object.

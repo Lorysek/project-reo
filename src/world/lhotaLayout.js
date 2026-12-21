@@ -5,10 +5,11 @@
 // princely court), the rampart, the water-filled moat and a flat counterscarp, then natural flanks down to the countryside.
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { fbm, vnoise } from '../utils/noise.js';
-import { LAY, NX } from './constants.js';
-import { RH, ringRadius, toLocal } from './layout.js';
+import { LAY } from './constants.js';
+import { SITES } from './landform.js';
+import { RH, ringInfo, ringRadius, toLocal } from './layout.js';
 
-export const LH = LAY.lhota, LR = LH.ring, LM = LR.moat, LX = NX(LH.x), LZ = NX(LH.z);
+export const LH = LAY.lhota, LR = LH.ring, LM = LR.moat, LX = SITES.lhota.x, LZ = SITES.lhota.z;   // vectors.json site "lhota"
 const ROT = LR.rot * Math.PI / 180, TAU = Math.PI * 2;
 const shape = a => { const t = a - ROT, c = Math.cos(t), s = Math.sin(t);
   return (1 / Math.hypot(c / LR.rx, s / LR.rz)) * (1 + LR.wobble * (.55 * Math.sin(3 * t + .7) + .45 * Math.sin(5 * t + 2.1))); };
@@ -95,3 +96,11 @@ export function lhotaDeckAt(x, z) {   // deck height on a moat bridge, or null
 export const lpolar = (a, r) => ({ x: LX + Math.cos(a * Math.PI / 180) * r, z: LZ + Math.sin(a * Math.PI / 180) * r });
 export const facing = (p, q) => Math.atan2(q.x - p.x, q.z - p.z);
 export { toLocal };
+// Radim's and Lhota's earthworks (ramparts, ditch, moat): weights 0…1 where they shape the ground (no bare rock, no rock faces,
+// their own colours). ri / li: the ring infos of Radim and Lhota.
+export function earthworksAt(x, z) {
+  const ri = ringInfo(x, z), li = lhotaInfo(x, z);
+  const lew = li.s > 900 ? 0 : smooth(LR.rampart[0] - 1.5, LR.rampart[0] - .5, li.s) * (1 - smooth(LR.lip, LR.lip + 1.5, li.s));
+  const rew = smooth(-4.4, -3.4, ri.s) * (1 - smooth(4.6, 5.6, ri.s));
+  return { ri, li, rew, lew, w: Math.max(rew, lew) };
+}

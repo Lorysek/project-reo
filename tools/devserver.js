@@ -1,9 +1,16 @@
 // Local development server for the game and the data tables editor (DESIGN.md §28.4, data/README.md).
 // Built-in Node modules only, no npm packages. Started by spustit.bat / tabulky.bat, or by hand:
 //   node tools/devserver.js            (port 3000; another port: node tools/devserver.js 3001, or PORT=3001)
+//   node tools/devserver.js --version  prints this file's version (below) and exits
+//   node tools/devserver.js --check [port]   asks the server on that port (default 3000) and exits with
+//       0: this dev server, up to date · 1: this dev server, but an OLDER version (started before this file changed: restart it)
+//       2: another program answers there (not this dev server) · 3: nothing listens there. The .bat files use it.
+// - The version is a short SHA-1 of this file's content when the server started. A server keeps running the code it started
+//   with, so after this file changes (a new API) it must be restarted; the .bat files, the map editor and the data tables
+//   compare /api/ping's version with the file on disk and say so (src/utils/devserverCheck.js).
 // - Serves the project folder as static files (like `npx serve`), with the right MIME types and no caching.
 //   Each response carries X-File-Mtime: the file's modification time in ms (the editor's "changed meanwhile" check).
-// - GET  /api/ping              → { ok: true, server: 'devserver' } (the editor enables editing only when this answers)
+// - GET  /api/ping              → { ok: true, server: 'devserver', version } (the editors enable editing only when this answers)
 // - PUT  /api/data/<file>       → saves a data file. Body: JSON { text, mtime?, force? }.
 //     Only files that already exist directly in /data with the .csv or .json extension (no paths, no "..").
 //     When `mtime` is given and the file on disk has another modification time, nothing is written and the answer is
@@ -26,6 +33,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..');
 const DATA = path.join(ROOT, 'data');
@@ -37,7 +45,29 @@ const LAYER_FILES = new Set(['elevation.png', 'relief.png', 'forest.png', 'groun
 const KEEP_BACKUPS = 10;
 const MAX_BODY = 8 * 1024 * 1024;
 const HOST = '127.0.0.1';
-const PORT = Number(process.argv[2] || process.env.PORT || 3000);
+const VERSION = crypto.createHash('sha1').update(fs.readFileSync(__filename)).digest('hex').slice(0, 12);   // this file's content
+const ARGS = process.argv.slice(2);
+const PORT = Number(ARGS.find(a => /^\d+$/.test(a)) || process.env.PORT || 3000);
+
+/* ---------- --version, --check [port] (no server is started) ---------- */
+if (ARGS.includes('--version')) { console.log(VERSION); process.exit(0); }
+if (ARGS.includes('--check')) {
+  const req = http.get({ host: HOST, port: PORT, path: '/api/ping', headers: { Host: `localhost:${PORT}` }, timeout: 2000 }, res => {
+    let body = ''; res.setEncoding('utf8'); res.on('data', c => body += c);
+    res.on('end', () => {
+      let j = null; try { j = JSON.parse(body); } catch { /* not JSON: another server */ }
+      if (!j || j.server !== 'devserver') { console.log(`Port ${PORT}: another program answers there (not this game's dev server), so saving will not work.`); process.exit(2); }
+      if (j.version === VERSION) process.exit(0);
+      console.log(`The dev server on port ${PORT} is an OLDER version (${j.version || 'without a version'}; tools/devserver.js is now ${VERSION}).`);
+      console.log('It keeps running the code it was started with, so saving may fail (e.g. "unknown API").');
+      console.log('Restart it: close its window (or press Ctrl+C in it), then run this file again.');
+      process.exit(1);
+    });
+  });
+  req.on('timeout', () => req.destroy(new Error('timeout')));
+  req.on('error', e => { if (e.code === 'ECONNREFUSED') process.exit(3); console.log(`Port ${PORT}: no answer from the server there (${e.message}).`); process.exit(2); });
+  return;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -207,7 +237,7 @@ const server = http.createServer((req, res) => {
   const p = url.pathname;
   if (p.startsWith('/api/')) {
     if (!localHost(req)) return fail(res, 403, 'the API answers only localhost');
-    if (p === '/api/ping' && req.method === 'GET') return sendJson(res, 200, { ok: true, server: 'devserver', data: '/data' });
+    if (p === '/api/ping' && req.method === 'GET') return sendJson(res, 200, { ok: true, server: 'devserver', version: VERSION, data: '/data' });
     if (p === '/api/results' && req.method === 'GET') return listResults(res, url.searchParams.get('prefix'));
     const rm = /^\/api\/results\/([^/]+)$/.exec(p);
     if (rm) {
@@ -239,7 +269,7 @@ server.on('error', e => {
   process.exit(1);
 });
 server.listen(PORT, HOST, () => {
-  console.log(`Serving ${ROOT}`);
+  console.log(`Serving ${ROOT} (dev server version ${VERSION})`);
   console.log(`  game:        http://localhost:${PORT}/`);
   console.log(`  data tables: http://localhost:${PORT}/tables.html  (saving into data/, backups in data/backup/)`);
   console.log(`  map editor:  http://localhost:${PORT}/tools/mapeditor.html  (saving into layers/, backups in layers/backup/)`);

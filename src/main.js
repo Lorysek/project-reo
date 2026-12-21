@@ -2,6 +2,7 @@
 import './debug/regressSeed.js';   // first: seeds Math.random for the regression check (?regress only)
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
+import { inStream } from './utils/random.js';
 import { VIL, VX, VZ } from './world/constants.js';
 import { FORD, GATES, TOWN, ringInfo } from './world/layout.js';
 import { buildHeightmap } from './world/heightmap.js';
@@ -78,8 +79,11 @@ import { setupLighting, updateShadowCamera } from './world/lighting.js';
 import { setupInput } from './input/input.js';
 import { setupHotkeys } from './input/keys.js';
 
-// The generation calls below run in a FIXED ORDER: every step draws from the single seeded `rand` stream,
-// so reordering them changes the world. Shared runtime objects travel in `ctx` / are passed explicitly.
+// The world is generated from the layer set (CONFIG.world.layers, world/landform.js) by the passes of src/worldgen/ in a fixed
+// order (each pass reads what the earlier ones made: elevation → roads → forest → shores → colours → rock faces → placement →
+// walk grid). Random numbers come from DERIVED streams: the placement passes draw per chunk (worldgen/placement.js), and every
+// hand-built site or builder below runs in its own stream, inStream(['site', 'radim'], …), so what one makes does not depend on
+// which ran before it. Shared runtime objects travel in `ctx` / are passed explicitly.
 const tick = () => new Promise(r => setTimeout(r, 0));   // yield to the browser so the loading text can paint
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -103,13 +107,14 @@ await step('Smoothing the shores…'); computeShore();
 await step('Painting the terrain…'); computeTerrainColors(); computeRockFaces();
   tagSystem(scene, 'terrain', () => buildTerrain(scene)); tagSystem(scene, 'rocks', () => buildRockFaces(scene)); tagSystem(scene, 'water', () => buildWater(scene));
   bakeShoreTextures(renderer); bakeRockTexture(renderer);   // shader noise → textures, once (GPU, no rand)
-await step('Raising the rocks…'); tagSystem(scene, 'rocks', () => buildRocks(scene)); tagSystem(scene, 'village', () => buildVillage(scene));
-const bridgeMesh = tagSystem(scene, 'village', () => buildBridge(scene)), fordMesh = tagSystem(scene, 'water', () => buildFord(scene)); tagSystem(scene, 'vegetation', () => buildReeds(scene));
-tagSystem(scene, 'village', () => buildLhota(scene));   // the town of Lhota on the hill south of the river (before the forests: its footprints keep them out)
-await step('Planting the forests…'); tagSystem(scene, 'vegetation', () => buildVegetation(scene)); finalizeGrid();
+await step('Raising the rocks…'); tagSystem(scene, 'rocks', () => buildRocks(scene)); tagSystem(scene, 'village', () => inStream(['site', 'radim'], () => buildVillage(scene)));
+const bridgeMesh = tagSystem(scene, 'village', () => inStream(['site', 'bridge'], () => buildBridge(scene))), fordMesh = tagSystem(scene, 'water', () => inStream(['site', 'ford'], () => buildFord(scene)));
+tagSystem(scene, 'vegetation', () => inStream(['site', 'reeds'], () => buildReeds(scene)));
+tagSystem(scene, 'village', () => inStream(['site', 'lhota'], () => buildLhota(scene)));   // the town of Lhota on the hill south of the river (before the forests: its footprints keep them out)
+await step('Planting the forests…'); tagSystem(scene, 'vegetation', () => inStream(['vegetation'], () => buildVegetation(scene))); finalizeGrid();
 tagSystem(scene, 'village', () => buildHitching(scene));   // the hitching post in Radim (no rand; blocks its cells)
 sortDrawOrder(scene);   // static meshes front to back along the fixed view direction: less overdraw, same image
-tagSystem(scene, 'clouds', () => buildSkyLife(scene)); const player = new Player(scene); tagSystem(scene, 'combat', () => scene.add(strawMesh, splinterMesh, marker));   // the Player builds the hero model
+tagSystem(scene, 'clouds', () => inStream(['sky'], () => buildSkyLife(scene))); const player = inStream(['player'], () => new Player(scene)); tagSystem(scene, 'combat', () => scene.add(strawMesh, splinterMesh, marker));   // the Player builds the hero model
 const pickTargets = [...terrainChunks, ...rockChunks, bridgeMesh, fordMesh];
 { const s = nearestFree(cellOf(VX + VIL.heroStart[0]), cellOf(VZ + VIL.heroStart[1])); player.teleport(cellCenter(s[0]), cellCenter(s[1]), Math.PI / 4); player.setSpawn(); }
 entities.add(player); player.applyAppearance();   // the hero's sex and looks (rebuilt again when a save is loaded)

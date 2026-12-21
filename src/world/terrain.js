@@ -1,69 +1,50 @@
 // Terrain mesh: chunked, faceted, coloured by height & slope; diorama skirt.
 import * as THREE from 'three';
-import { clamp, lerp, smooth } from '../utils/math.js';
-import { fbm, vnoise } from '../utils/noise.js';
+import { smooth } from '../utils/math.js';
+import { NOISE, fbm } from '../utils/noise.js';
 import { merge, paint } from '../utils/geometry.js';
-import { C, HALF, TER, VIL, VX, VZ, W } from './constants.js';
+import { C, HALF, VIL, VX, VZ, W } from './constants.js';
+import { GEN, LAYERS, WATER, Wd } from './landform.js';
+import { computeTerrainColors as colorsPass, vcolAt as vcolAtWd } from '../worldgen/colors.js';
 import { injectCloudShadow } from '../shaders/cloudShadow.js';
 import { CS, NCH } from './chunks.js';
-import { FORD, GARDEN, RH, TOWN, ringInfo, ringProfile, toLocal } from './layout.js';
-import { LH, LR, lhotaInfo } from './lhotaLayout.js';
-import { waterBodyLevelAt, waterLevelAt } from './waterLevel.js';
+import { GARDEN, ringProfile, toLocal } from './layout.js';
+import { LH, LR, earthworksAt, lhotaInfo } from './lhotaLayout.js';
+import { waterBodyLevelAt } from './waterLevel.js';
 import { LMARKET } from './lhotaTown.js';
-import { FC, FH, FV, SR, TC, TFM, TH, TN, TPM, TRD, TV, shoreCell, vx } from './heightmap.js';
+import { FC, FH, FV, SR, TC, TH, TN, TV, shoreCell, vx } from './heightmap.js';
 import { shoreShader } from '../shaders/shore.js';
-import { TCUT, rockCell } from './rockFaces.js';
+import { rockCell } from './rockFaces.js';
 
 /* =====================================================================
    TERRAIN MESH — chunked, faceted, coloured by height & slope
    ===================================================================== */
 export const terrainChunks = [];
-/* Terrain colour = smoothly weighted material layers per VERTEX (no per-face noise):
-   grass, meadow, drier upland, forest floor, village dirt, path, earthworks, bare dirt and
-   rock on slopes (sandstone only in the rock town), damp bank, wet mud, river bed.
-   Only low-frequency noise: ±4.5% brightness and slightly wavy borders. */
-export const VCOL = new Float32Array(TV * TV * 3);
-export function computeTerrainColors() {
-  const c = new THREE.Color(), rock = new THREE.Color(), bed = new THREE.Color();
-  for (let j = 0; j < TV; j++) for (let i = 0; i < TV; i++) {
-    const k = j * TV + i, x = vx(i), z = vx(j), h = TH[k];
-    const n1 = fbm(x * .045 + 7, z * .045, 3), wob = vnoise(x * .22 + 3, z * .22 - 5) - .5;
-    const slope = Math.hypot(TH[k + (i < TN ? 1 : 0)] - TH[k - (i > 0 ? 1 : 0)], TH[k + (j < TN ? TV : 0)] - TH[k - (j > 0 ? TV : 0)]) / (2 * TC) + wob * .08;
-    const town = 1 - smooth(TOWN.r + 3, TOWN.r + 9, Math.hypot(x - TOWN.x, z - TOWN.z));
-    const ri = ringInfo(x, z), li = lhotaInfo(x, z), wl = waterLevelAt(x, z);
-    const lew = li.s > 900 ? 0 : smooth(LR.rampart[0] - 1.5, LR.rampart[0] - .5, li.s) * (1 - smooth(LR.lip, LR.lip + 1.5, li.s));   // Lhota's earthworks
-    const rew = smooth(-4.4, -3.4, ri.s) * (1 - smooth(4.6, 5.6, ri.s)), earthworks = Math.max(rew, lew);
-    c.copy(C.grass).lerp(C.meadow, smooth(.52, .68, n1) * (1 - TFM[k]) * .7);                         // grass ↔ meadow highlights
-    c.lerp(C.dry, smooth(TER.dryHeight, TER.dryHeight + 5, h + wob * 2) * .7);                         // drier, yellower upland
-    c.lerp(C.forestFloor, smooth(.15, .55, TFM[k] + wob * .15));                                       // olive forest floor at forest edges
-    const dv = Math.hypot(x - VX, z - VZ);
-    c.lerp(C.dirt, (1 - smooth(VIL.r * .5, VIL.r * .72, dv)) * smooth(.42, .62, fbm(x * .16, z * .16, 2)) * .55);   // trampled village ground
-    { const [gx, gz] = toLocal(x, z, GARDEN.x, GARDEN.z, GARDEN.rot), e = Math.min(GARDEN.w / 2 - Math.abs(gx), GARDEN.d / 2 - Math.abs(gz)); c.lerp(C.mud, smooth(-.3, .6, e) * .9); }   // tilled garden soil
-    if (li.s < LR.rampart[0]) { c.lerp(C.dirt, (1 - smooth(LR.rampart[0] - 10, LR.rampart[0] - 1, li.s) * .6) * smooth(.4, .62, fbm(x * .15 + 7, z * .15, 2)) * .5);   // trampled town ground
-      const dm = Math.hypot(x - LMARKET.x, z - LMARKET.z) + (fbm(x * .3 + 2, z * .3, 2) - .5) * 3;   // the market square: bare trampled earth
-      c.lerp(C.path, (1 - smooth(LH.town.market.r - 2, LH.town.market.r + 1, dm)) * .8); }
-    c.lerp(C.path, smooth(.08, .75, TPM[k] + wob * .12));                                              // paths fade softly into the grass
-    if (earthworks > 0) { const rp = ringProfile(ri.s);
-      c.lerp(C.grassShade, smooth(.4, 1.0, ri.s) * (1 - smooth(4, 4.8, ri.s)) * .7 * rew);             // grassy ditch sides
-      c.lerp(C.mud, smooth(-.55, -1.0, rp) * rew);                                                      // muddy ditch bottom
-      c.lerp(C.path, (1 - smooth(1.1, 1.7, ri.lat)) * rew * .9);                                       // causeways & gate passages
-      if (lew > 0) { c.lerp(C.grassShade, smooth(LR.rampart[0], LR.rampart[1], li.s) * (1 - smooth(LR.moat.inner[0] - .4, LR.moat.inner[0] + .4, li.s)) * .55 * lew);   // grassy rampart
-        c.lerp(C.path, (1 - smooth(LR.passageHalf + .1, LR.passageHalf + .8, li.lat)) * (1 - smooth(LR.moat.inner[0] - .3, LR.moat.inner[0] + .2, li.s)) * lew); } }   // Lhota's gate passages
-    rock.copy(C.greyA).lerp(C.greyC, smooth(.4, .6, n1)).lerp(C.ssB, town);                            // grey rock, sandstone only in the rock town
-    c.lerp(C.dirt, smooth(.42, .62, slope) * (1 - earthworks));                                        // grass → bare dirt/gravel → rock on steep slopes
-    c.lerp(rock, smooth(.62, .86, slope) * (1 - earthworks) * (1 - smooth(.04, .25, TCUT[k])) * smooth(RH + 3, RH + 7, TRD[k]));   // path cuttings & river banks stay earthy
-    c.lerp(rock, smooth(TER.rockyHeight, TER.rockyHeight + 2, h + wob * 2) * smooth(.5, .62, fbm(x * .09, z * .09, 2)));   // rocky patches on ridge tops
-    // the shore zones (wet mud, muddy bank, damp green) are drawn per pixel by shoreShader from the distance field
-    if (h < wl) { const fk = 1 - smooth(4, 10, Math.hypot(x - FORD.cx, z - FORD.cz));                 // gravel bed (light & pebbly at the ford)
-      bed.copy(C.bedLight).lerp(C.bedDark, clamp((wl - h) / 1.4, 0, 1) * (1 - fk * .8)).lerp(C.gravel, fk * .45); c.lerp(bed, smooth(wl - .05, wl - .4, h)); }
-    const b = 1 + (fbm(x * .03 + 90, z * .03, 2) - .5) * .09;
-    VCOL[k * 3] = c.r * b; VCOL[k * 3 + 1] = c.g * b; VCOL[k * 3 + 2] = c.b * b;
-  }
+/* Terrain colour (worldgen/colors.js): smoothly weighted material layers per VERTEX (no per-face noise) by the height, the slope,
+   the forest, the paths and the ground classes of the layer set; the hand-built sites paint their own ground here (Radim's
+   trampled ground and garden, Lhota's town ground and market, the ramparts, ditch and moat). */
+export const VCOL = Wd.VCOL;
+function paintSite(c, x, z) {
+  const dv = Math.hypot(x - VX, z - VZ);
+  c.lerp(C.dirt, (1 - smooth(VIL.r * .5, VIL.r * .72, dv)) * smooth(.42, .62, fbm(x * .16, z * .16, 2)) * .55);   // trampled village ground
+  { const [gx, gz] = toLocal(x, z, GARDEN.x, GARDEN.z, GARDEN.rot), e = Math.min(GARDEN.w / 2 - Math.abs(gx), GARDEN.d / 2 - Math.abs(gz)); c.lerp(C.mud, smooth(-.3, .6, e) * .9); }   // tilled garden soil
+  const li = lhotaInfo(x, z);
+  if (li.s < LR.rampart[0]) { c.lerp(C.dirt, (1 - smooth(LR.rampart[0] - 10, LR.rampart[0] - 1, li.s) * .6) * smooth(.4, .62, fbm(x * .15 + 7, z * .15, 2)) * .5);   // trampled town ground
+    const dm = Math.hypot(x - LMARKET.x, z - LMARKET.z) + (fbm(x * .3 + 2, z * .3, 2) - .5) * 3;   // the market square: bare trampled earth
+    c.lerp(C.path, (1 - smooth(LH.town.market.r - 2, LH.town.market.r + 1, dm)) * .8); }
 }
-export function vcolAt(x, z, out) {   // bilinear terrain vertex colour (for the finer shore cells)
-  const fx = clamp((x + HALF) / TC, 0, TN - 1e-4), fz = clamp((z + HALF) / TC, 0, TN - 1e-4), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, a = j * TV + i;
-  for (let c = 0; c < 3; c++) out[c] = lerp(lerp(VCOL[a * 3 + c], VCOL[(a + 1) * 3 + c], u), lerp(VCOL[(a + TV) * 3 + c], VCOL[(a + TV + 1) * 3 + c], u), v);
+function paintEarthworks(c, x, z) {
+  const { ri, li, rew, lew, w } = earthworksAt(x, z); if (w <= 0) return 0;
+  const rp = ringProfile(ri.s);
+  c.lerp(C.grassShade, smooth(.4, 1.0, ri.s) * (1 - smooth(4, 4.8, ri.s)) * .7 * rew);             // grassy ditch sides
+  c.lerp(C.mud, smooth(-.55, -1.0, rp) * rew);                                                      // muddy ditch bottom
+  c.lerp(C.path, (1 - smooth(1.1, 1.7, ri.lat)) * rew * .9);                                       // causeways & gate passages
+  if (lew > 0) { c.lerp(C.grassShade, smooth(LR.rampart[0], LR.rampart[1], li.s) * (1 - smooth(LR.moat.inner[0] - .4, LR.moat.inner[0] + .4, li.s)) * .55 * lew);   // grassy rampart
+    c.lerp(C.path, (1 - smooth(LR.passageHalf + .1, LR.passageHalf + .8, li.lat)) * (1 - smooth(LR.moat.inner[0] - .3, LR.moat.inner[0] + .2, li.s)) * lew); }   // Lhota's gate passages
+  return w;
 }
+export function computeTerrainColors() { colorsPass(Wd, LAYERS, GEN, NOISE, C, WATER, { paintSite, earthworks: paintEarthworks }); }
+export const vcolAt = (x, z, out) => vcolAtWd(Wd, x, z, out);   // bilinear terrain vertex colour (for the finer shore cells)
 export const matTerrain = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 matTerrain.onBeforeCompile = sh => { shoreShader(sh); injectCloudShadow(sh); };
 export function buildTerrain(scene) {

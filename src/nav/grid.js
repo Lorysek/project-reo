@@ -2,7 +2,9 @@
 import { CONFIG } from '../config.js';
 import { HALF, LAY, W } from '../world/constants.js';
 import { FORD, RING, ringInfo, toLocal } from '../world/layout.js';
-import { heightAt, slopeAt } from '../world/heightmap.js';
+import { heightAt } from '../world/heightmap.js';
+import { Wd } from '../world/landform.js';
+import { markStaticWalk } from '../worldgen/walk.js';
 import { inFordZone, onBridge } from './ground.js';
 import { LR, lhotaDeckAt, lhotaInfo } from '../world/lhotaLayout.js';
 import { waterLevelAt } from '../world/waterLevel.js';
@@ -31,10 +33,8 @@ export function markRect(cx, cz, hw, hd, rot, pad = .25) {
 export const MAX_WALK = Math.tan(CONFIG.terrain.maxWalkSlopeDeg * Math.PI / 180);
 export function finalizeGrid() {
   edgeDirty = true;
-  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const k = j * GN + i, x = cellCenter(i), z = cellCenter(j), h = heightAt(x, z);
-    if (i < 1 || j < 1 || i >= GN - 1 || j >= GN - 1) blocked[k] = 1;
-    if (h < waterLevelAt(x, z) + .1) blocked[k] = 1;                   // all water, the ford and Lhota's moat included
-    if (slopeAt(x, z) > MAX_WALK) blocked[k] = 1;                     // cliffs and slopes steeper than ~35°
+  markStaticWalk(Wd, { nx: GN, nz: GN, cell: GC, blocked }, MAX_WALK);   // the border, all water (the ford and Lhota's moat included), slopes > ~35°
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const k = j * GN + i, x = cellCenter(i), z = cellCenter(j), h = heightAt(x, z);   // the sites' own rules
     const ri = ringInfo(x, z);
     if (ri.s > -3.2 && ri.s < 4.4) blocked[k] = 1;                    // rampart slopes, palisade, towers, ditch
     if (ri.lat < RING.passageHalf + .1 && ri.s > -4 && ri.s < 4.6) blocked[k] = 0;   // …except the two gate passages + causeways

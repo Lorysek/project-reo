@@ -20,7 +20,7 @@ The state of the game as currently implemented (`index.html` + the ES modules in
 | No build, no npm | three.js **r187** (`three@0.187.0`) from jsDelivr via an import map. Addons (from the same CDN folder, `three/addons/`): `BufferGeometryUtils.mergeGeometries`, `SkeletonUtils.clone` (one skeleton per character) and `CCDIKSolver` (foot placement on slopes). |
 | No assets | No image files, models or fonts. All geometry is built in code and colours are vertex colours. The only texture is the **shoreline distance field**, a `DataTexture` computed in code at startup (§5.1). Procedural GLSL adds detail on the rock faces, the shore zones and the reed sway. |
 | Data files | All game balance lives in `/data`: CSV tables (weapons, armour, enemies, foods, other items, loot, merchants) for Excel, JSON for structured data (rules in `config.json`, quests, dialogues, spawn points, settlements, NPCs). They are fetched and checked at startup (§28); `tables.html` shows them as tables and edits the CSV files. |
-| Deterministic | A seeded `mulberry32` RNG (`seed: 9031`) and hash-based value noise, so the world is identical on every reload. Generation order matters: changing the order of the build calls changes the world. |
+| Deterministic | Seeded **derived streams** (`seed: 9031`): every generation pass, chunk and site draws from its own `mulberry32` stream `seedOf(seed, pass, ...keys)` (`worldgen/rng.js`), and the noise is hash-based, so the world is identical on every reload and what a pass makes does not depend on what ran before it, on the order of the chunks or on the order of the builders (§3.1). |
 | Pixel ratio | `min(devicePixelRatio, 2)`. |
 | Render loop | `renderer.setAnimationLoop` with `THREE.Timer`, connected to the document, and a delta clamped to [0, 0.1] s. |
 | Shadows | `PCFShadowMap` with `shadow.radius = 3`. three r187 removed `PCFSoftShadowMap`. Only trees, buildings, rocks and characters cast shadows (§14). |
@@ -40,32 +40,35 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `main.js` | Entry point: renderer and scene, the **boot sequence** (fixed order, see below), the player and dummy entities, inventory, item icons and the character window, the map image, minimap, full map and exploration (§25), the spawn points, loot drops and walking to a clicked bag, the hero's death (enemies forget the hero) and wake-up, the place name and death screen, save system, menu, debug mode, hotkeys, debug handles on `window`, the game loop. |
 | `config.js` | `CONFIG`: every constant of the code (sizes, colours, counts, layout, seed, animation, effects, UI), with `data/config.json` merged over it and the data tables turned into `CONFIG.enemies` / `enemyKinds` / `lootTables` / `merchants` / `mounts` / `spawners` / `settlements` / `npcs`; `enemyDef(kind, member)`. |
 | `data/` | Loading the data files (§28): `csv.js` (Excel-compatible CSV parser and writer), `schema.js` (the columns of every table, the shape of `config.json`), `load.js` (`loadGameData`, `readGameData`: parse, check, references; pure, also used by `tables.html`), `tablesApp.js` (the `tables.html` viewer and editor, §28.4; saves through `tools/devserver.js`, §28.5), `gameData.js` (`DATA`, loaded with top-level await before any module that imports `config.js`; `dataProblems`, `dataError`). |
-| `utils/random.js` | `mulberry32`, the single world stream `rand`, `rr`, `pickR`. |
-| `utils/noise.js`, `utils/math.js` | `hash2`, `vnoise`, `fbm`; `clamp`, `lerp`, `smooth`, `angDiff`. |
+| `utils/random.js` | `rand`, `rr`, `pickR` draw from the **current derived stream**; `inStream(keys, fn)` runs a builder in the stream `seedOf(CONFIG.seed, ...keys)` and restores the previous one; outside every builder the `'runtime'` stream (effects). `mulberry32`, `seedOf` re-exported from `worldgen/rng.js`. |
+| `utils/noise.js`, `utils/math.js` | `hash2`, `vnoise`, `fbm` for `CONFIG.seed` (the code is `worldgen/noise.js`), also as one object `NOISE` for the passes; `clamp`, `lerp`, `smooth`, `angDiff`. |
+| `utils/devserverCheck.js` | `devServerStatus()` (does the local dev server answer, and is it the current version of `tools/devserver.js`?) and `showRestartBanner(how)`; used by the map editor and `tables.html` (§28.5). |
+| `worldgen/` | **Pure world generation** (no three.js, no `CONFIG`, no DOM; the same code runs in the browser and in Node, §3.1): `rng.js` (`mulberry32`, `seedOf`, `streamOf`), `noise.js` (`makeNoise(seed)`), `geom.js` (Catmull-Rom lines with per-point width and depth, nearest points, polygons), `png.js` (the PNG codec, shared with the map editor), `layers.js` (`readLayerSet`: project, vectors and rasters sampled in world coordinates; `fetchReader`), `world.js` (`createWorldData`: the object `Wd` with every world array and its lookups), `water.js` (rivers with levels, lakes, reed beds, crossings), `elevation.js` (`makeGuide`, `computeElevation`, `flattenPads`), `roads.js` (`planRoads`), `shore.js` (`computeShore`, `makeBankEdge`), `colors.js` (`computeTerrainColors`, `vcolAt`), `rockFaces.js` (`createRockFaces`), `placement.js` (`computeForest`, `createPlacement`: rocks, rock-face details, vegetation as instance records), `walk.js` (`markStaticWalk`). |
 | `utils/geometry.js` | `M4`, `paint()` (one colour per face baked into vertex colours), `merge`, `jitter()`. |
-| `world/constants.js` | Palette `C` (THREE.Color per `CONFIG.colors` entry) and world aliases (`W`, `TER`, `HALF`, `LAY`, `VIL`, `NX`, `VX/VZ`, `polar`). There is no water-level constant: the level is asked per point (`world/waterLevel.js`). |
+| `world/constants.js` | Palette `C` (THREE.Color per `CONFIG.colors` entry) and world aliases (`W`, `TER`, `HALF`, `LAY`, `VIL`, `VX/VZ` = Radim's centre from the layer set, `polar`). There is no water-level constant: the level is asked per point (`world/waterLevel.js`). |
 | `world/worldData.js` | **The world-data facade** (§2.2): `heightAt`, `coarseHeightAt`, `smoothHeightAt`, `slopeAt`, `groundY`, `onBridge`, `inFordZone`, `waterLevelAt`, `waterBodyLevelAt`, `waterDepthAt`, `WATER_BASE`, `shoreDistAt`, `forestAt`, `pathMaskAt`, `riverDistAt`, `vcolAt`, `rockFaceAt`, `isBlocked`, the world's extent. |
+| `world/landform.js` | The layer set `CONFIG.world.layers` read once at boot (top-level await), the generator's parameters, `guide` and `uplandAt` (0 lowland … 1 upland), the water bodies (`WATER`), the world-data object `Wd`, the sites (`SITES`) and crossings (`CROSSINGS`) the hand-built parts stand at (§3.1). |
 | `world/waterLevel.js` | The water surface per point (§9): `waterLevelAt(x, z)` (site water such as Lhota's moat, else the lakes' and rivers'), `waterBodyLevelAt(x, z)` (lakes and rivers only: what the water planes draw), `WATER_BASE` (the lake's level, for the shader constants). |
 | `world/materials.js`, `world/chunks.js` | Shared vertex-colour material `matVC`; **chunks** (`ChunkedInstances` (optional own material), `ChunkedMerge`: static geometries merged into one mesh per chunk, `chunkOf`). |
-| `world/layout.js` | River polyline, lake and reed-bed frame (`reedInfo`), ridge, crossings (`BRIDGE`, `FORD`), rock town, houses, court, fortification ring (`ringInfo`, `GATES`). |
-| `world/heightmap.js` | Heightmap, faceted `heightAt`, refined shore cells, path/river/forest masks. |
-| `world/paths.js` | Path planning (slope-aware A*) with cut & fill. |
-| `world/shoreline.js` | Shore distance field (`computeShore`, DataTexture) and the CPU mirror of the bank-edge noise (`bankEdge`). |
-| `world/terrain.js` | Terrain colours and chunked terrain mesh; diorama skirt. |
-| `world/rockFaces.js` | Large rock faces: masks, Voronoi features, displaced meshes, decoration. |
+| `world/layout.js` | The water and the sites from the layer set in the shapes the builders use: the river line (`RIVER`, `RH`), the lake (`LAKE`, `lakeEdgeDist`) and its reed bed (`reedInfo`, `reedPos`), the crossings (`BRIDGE`, `FORD`), the rock town (`TOWN`); Radim's houses, court and fortification ring (`ringInfo`, `GATES`). |
+| `world/heightmap.js` | `buildHeightmap()`: the elevation pass with Radim's terrace and ring and Lhota's hill as stamps, then the levelled pads; the world arrays (`TH`, `FH`, `TPM` …) and lookups (`heightAt`, `coarseHeightAt`, `slopeAt`, the masks) re-exported from `Wd`. |
+| `world/paths.js` | `planPaths()`: the roads of the layer set (`worldgen/roads.js`) with the sites' anchors (gates, Lhota's market and court), the cells roads must avoid and the earthworks they must not cut; `PATHS`, `ROAD_REPORT` (§6). |
+| `world/shoreline.js` | `computeShore()`: the shore pass (`worldgen/shore.js`) and its `DataTexture`; `bankEdge`, the CPU mirror of the bank-edge noise. |
+| `world/terrain.js` | `computeTerrainColors()`: the colour pass (`worldgen/colors.js`) with the sites' own ground (Radim's trampled dirt and garden, Lhota's town ground and market, the earthworks); the chunked terrain mesh; diorama skirt. |
+| `world/rockFaces.js` | Large rock faces: the rock-face pass (`worldgen/rockFaces.js`: masks, Voronoi features, sparse features) and the displaced meshes. |
 | `world/water.js` | Water planes and the wave-time uniform. |
-| `world/rocks.js`, `world/sandstone.js` | Grey boulders, outcrops, fallen blocks (`buildRocks`); the sandstone rock town (oval-lobed towers; `TOWN_LOBES`: every tower's base ovals, for the map). |
+| `world/rocks.js`, `world/sandstone.js` | Grey boulders and outcrops and the rock-face decoration from the placement records, the rock town's fallen blocks (`buildRocks`); the sandstone rock town (oval-lobed towers; `TOWN_LOBES`: every tower's base ovals, for the map). |
 | `world/village.js`, `world/court.js`, `world/bridge.js` | Houses, smoke, palisade and gate towers, props, dummy meshes (`buildVillage`, `dummySpawns`); princely court and banners; the bridge. |
 | `world/lhotaLayout.js`, `world/lhotaTown.js`, `world/lhota.js` | The town of **Lhota** (§34): its hill, ring, earthworks, moat level (`moatLevelAt`), gates and bridge decks (`lhotaDeckAt`), no meshes; its town plan (houses, workshops, market, court, pads and street obstacles), no meshes; `buildLhota(scene)`: every mesh of the town. |
 | `world/firePits.js` | One fire pit per settlement (§32): `buildFirePits(scene)` (stones, logs, spit posts, flames, light, the spit with its meat, sparks and smoke), `firePits` (their places), `updateFirePits(dt, t)` (flames, light and the cooking look), `firePitOcclusion(scene, pit)` (the debug check that the camera sees it). |
 | `world/ford.js`, `world/reeds.js` | Ford (stones, foam rings, wading splashes); lake reed bed. |
-| `world/vegetation.js` | Forest mask (`computeForest`) and all instanced vegetation. |
+| `world/vegetation.js`, `world/placing.js` | Every instanced plant from the placement records (`placement().vegetation()`) plus the rock town's plants; `placing.js`: the forest mask with the sites' clearings (`computeForest`), the one placement object of the boot (`placement()`) with the sites' exclusion rules, records → chunked instances (`addRecords`). |
 | `world/hitching.js` | The hitching post (úvazník) in Radim (§30.6): `buildHitching(scene)`, `HITCH` (its place, facing and the animals' slots with their rope rings). |
 | `world/settlements.js` | Settlement markers from `CONFIG.settlements` (`data/settlements.json`, §24): `getSettlements()`, `nearestSettlement(x, z)`, `settlementAt(x, z)`. |
 | `world/sky.js`, `world/lighting.js` | Birds and clouds (they feed the cloud-shadow uniform); sun + hemisphere light, `SUN_DIR`, shadow-frustum follow. |
 | `shaders/` | Shader injections: `cloudShadow.js` (all lit materials), `shore.js` (terrain shore zones; `bakeShoreTextures`), `rock.js` (rock faces; `bakeRockTexture`), `water.js` (waves, ford/reed shallows); `bake.js` (`bakeTexture`: renders a GLSL pattern once into a texture at startup). The reed sway shader stays next to the reeds in `world/reeds.js`. |
 | `world/drawOrder.js` | `sortDrawOrder(scene)`: stores the triangles of static meshes front to back along the fixed view direction (instanced ones top down), so hidden pixels are rejected before shading. |
-| `nav/grid.js`, `nav/ground.js` | Walk grid (`blocked`/`occupied`, `markRect`, `finalizeGrid`, `nearestFree`, `mountFree`: room for a riding animal, §15); walkable height (`groundY`, bridge deck, ford zone). |
+| `nav/grid.js`, `nav/ground.js` | Walk grid (`blocked`/`occupied`, `markRect`, `finalizeGrid` (starts from the static walk pass `worldgen/walk.js`, then the sites' own cells), `nearestFree`, `mountFree`: room for a riding animal, §15); walkable height (`groundY`, bridge deck, ford zone). |
 | `nav/astar.js`, `nav/pathfinding.js` | Generic grid A* with a min-heap; hero `findPath` with string pulling. |
 | `hero/` | `model.js` (the character model for the hero and enemies: `buildCharacterModel`, worn equipment `setEquipmentModel` (bakes body + equipment into one cached skinned geometry), silhouette, hit flash, `animateCharacter`), `rig.js` (the skeleton: `BONE_NAMES`, bind positions, the per-sex template cloned with `SkeletonUtils.clone`, `bakeFrames` and the skin rules), `clips.js` (`getClips`: every AnimationClip generated in code: gait with analytic leg IK, idle, stance, guard, wind-up, strike, death, additive hit and block), `animator.js` (`createAnimator`: AnimationMixer layers by bone group, cross-fades, stride sync, aim twist, hit-stop, CCD foot IK), `movement.js` (`updateHeroMovement`: walking, wading, slowed while swinging and by the load), `effects.js` (straw bursts, shield splinters, click marker); the **high-detail portrait** (§11.6): `portrait.js` (`createPortraitModel`: body, head, hair, clothing on named bones; the pose as mixer clips with breathing), `portraitGear.js` (the detailed equipment, by item `model`), `portraitGeo.js` (`ringBody` lofted shells, `tube` strands, small shape helpers), `textures.js` (`createHeroTextures`: canvas fabric, leather, wood, metal, mail, hair and trim textures with normal and roughness maps; the contact-shadow gradient). |
 | `animals/` | Wildlife models and animation (§31): `index.js` (`buildAnimalModel`: picks the quadruped or the spider, attaches the animator), `model.js` (`buildQuadModel`: the species' lofted body, head, legs and features on the mount skeleton with the species' proportions), `clips.js` (`getAnimalClips`: idle, graze, walk, run, wind-up, strike and death per species, built on the mount gait kit), `spider.js` (its own 45-bone rig, model, IK tetrapod gait and clips), `centipede.js` (the Chřestinoh: its own 84-bone segmented rig, model, metachronal gait, clips and the plate rattle), `animator.js` (`createAnimalAnimator`: the enemy animator interface on an AnimationMixer, with a per-frame `post` hook). |
@@ -92,60 +95,90 @@ Every module exports plain functions/constants/classes and imports exactly what 
 ### 2.2 The world-data facade (`world/worldData.js`, ARCHITECTURE-WORLD.md §4.1, migration step 1)
 Everything outside world generation reads the world through one module, so the large streamed world (ARCHITECTURE-WORLD.md) can later
 swap what is behind it (the resident chunks, a coarse grid further out) without touching its callers.
-- **Below the facade** (they compute and own the world's arrays and import each other directly): `world/heightmap.js`, `shoreline.js`,
-  `terrain.js`, `rockFaces.js`, `paths.js`, `vegetation.js` (the forest mask), `water.js`, `waterLevel.js`, `layout.js`,
-  `lhotaLayout.js`, `nav/grid.js`, `nav/ground.js`; and the world-size benchmark's case module, which reshapes the heightmap itself.
+- **Below the facade** (they compute and own the world's arrays and import each other directly): the pure passes `src/worldgen/`,
+  `world/landform.js`, `heightmap.js`, `shoreline.js`, `terrain.js`, `rockFaces.js`, `paths.js`, `placing.js` and `vegetation.js`,
+  `water.js`, `waterLevel.js`, `layout.js`, `lhotaLayout.js`, `nav/grid.js`, `nav/ground.js`; and the world-size benchmark's case module, which reshapes the heightmap itself.
 - **Through the facade**: entities and spawn points, the hero (movement, animation, effects), the riding animals and wildlife animators,
   input, the map image, debug mode, and the builders that only ask about the ground (village, court, bridge, ford, reeds, rocks, rock
   town, Lhota's meshes, fire pits, hitching post, sky). They never touch `TH`, `FH`, `VCOL`, `WV` or the walk grid's arrays.
 - **What it answers** (all by world position): the faceted height (`heightAt`; `coarseHeightAt` without the refined shore cells;
   `smoothHeightAt` bilinear over the vertices, for the map's hillshade), `slopeAt`, the feet's height `groundY` (bridge decks
   included) and the bridge and ford zones, the water (`waterLevelAt`, `waterBodyLevelAt`, `waterDepthAt`, `shoreDistAt`), the masks
-  (`forestAt`, `pathMaskAt`, `riverDistAt`, `rockFaceAt`), the terrain colour (`vcolAt`) and the static walk grid (`isBlocked`).
+  (`forestAt`, `pathMaskAt`, `riverDistAt`, `rockFaceAt`), the terrain colour (`vcolAt`), the upland measure (`uplandAt`) and the
+  static walk grid (`isBlocked`).
   The walk grid's *runtime* API (`cellOf`, `isFree`, `nearestFree`, `markBlocked`, `findPath`) stays in `nav/`.
 - **The water level is asked per point** everywhere (the former constant `WL` is gone): every comparison with "the water" uses
   `waterLevelAt` at the place it is about (a ford stone, a reed tuft, a terrain vertex, the hero's feet …), so lakes and rivers at
   different levels need no further code changes. Only the shore shader's bed shading (a constant in GLSL) uses `WATER_BASE`; it gets the
-  local level with the chunk WATER field (step 6).
+  local level with the chunk WATER field (step 6). Since step 3 the levels come from the layer set: each lake's `level`, and each river's
+  level falling toward its mouth (never rising downstream), stored per vertex (`Wd.WLV`).
 - **Proved unchanged** (2026-12-21) with the regression check (§19.8) against the code before the facade: identical world arrays, walk
   grid, mount room, ford stones, map image, entities, number of `rand` and `Math.random` draws, all 1 490 scene objects and every shader;
   the 12 views within the ±1 GPU noise that two runs of the same code also show.
 
-**Boot order (must not change — every step draws from the one seeded `rand` stream):** lighting, camera → `buildHeightmap` → `planPaths`, `computeForest` → `computeShore` → `computeTerrainColors`, `computeRockFaces`, `buildTerrain`, `buildRockFaces`, `buildWater`, then the shore and rock textures are baked on the GPU (`bakeShoreTextures`, `bakeRockTexture`, no `rand`) → `buildRocks`, `buildVillage` → `buildBridge`, `buildFord`, `buildReeds` → `buildVegetation`, `finalizeGrid`, `buildHitching`, `sortDrawOrder` (no `rand`; the hitching post's hay uses a hash) → `buildSkyLife`, `new Player(scene)` (builds the hero model). After that, nothing draws from the world stream during generation: the player and dummy entities, the NPCs, the riding animals (`createMounts`, tied at the hitching post) and the spawn points are created (`createSpawners` finds the camp without `rand`; its bandits are spawned by `spawners.sync()`), the item icons are rendered, the portrait textures and model, the map image is painted (`buildMapImage`, hash noise only), the character window and the creation dialog are built (no `rand`; the portrait's hair clumps use a local seeded generator), the save system starts and a stored save is loaded (§19) — or, with no save, the character creation opens (§11.7). Module top-level code never draws random numbers, so import order does not affect the world. Runtime effects (straw bursts) still draw from `rand` after generation, which cannot change the world; hit, block, location and damage rolls, loot rolls, shield splinters and enemy AI use `Math.random`; enemy respawns use no randomness at all.
+**Boot order.** The passes run in a fixed order because each reads what the earlier ones made: lighting, camera → (`world/landform.js` has read the layer set and built the water bodies at import) → `buildHeightmap` (elevation, the sites' stamps, the pads) → `planPaths` (roads, cut & fill), `computeForest` → `computeShore` → `computeTerrainColors`, `computeRockFaces`, `buildTerrain`, `buildRockFaces`, `buildWater`, the shore and rock textures baked on the GPU → `buildRocks` (grey rocks and rock-face details placed per chunk; the rock town in its own stream) → Radim, the bridge, the ford, the reeds and Lhota, each in its own stream (`inStream(['site', id], …)`) → `buildVegetation` (placed per chunk), `finalizeGrid`, `buildHitching`, `sortDrawOrder` → `buildSkyLife` (`['sky']`), `new Player(scene)` (`['player']`). **Random numbers come from derived streams** (§3.1): placement draws per 64-unit chunk (`seedOf(seed, pass, cx, cz)`), each hand-built site and builder from its own stream, so moving a builder in the order changes nothing it makes; only what one pass *reads* from an earlier one (heights, occupied cells) ties them together. After that the entities, NPCs, riding animals and spawn points are created (no world randomness), the item icons and the portrait are rendered, the map image is painted (hash noise only), the save system starts and a stored save is loaded (§19), or the character creation opens (§11.7). Module top-level code never draws random numbers. Runtime effects (straw bursts) draw from the `'runtime'` stream; hit, block, location and damage rolls, loot rolls, shield splinters and enemy AI use `Math.random`; enemy respawns use no randomness at all.
 
 ---
 
 ## 3. World size and coordinates
 
 - **World:** `256 × 256` world units, centred on the origin (x and z from −128 to 128). At the default zoom it is about 5.5 × 5.5 screens.
-- **Map positions in `layout`** are **fractions of half the world size**, so changing `world.size` rescales the whole map. Object sizes (houses, trees, ring radii) are in world units.
+- **Where things are** comes from the **layer set** `CONFIG.world.layers` = `layers-test/` (§3.1): the elevation, relief, forest and ground
+  rasters (1 px = 2 units) and the vectors (the river, the lake, the roads, the crossings, the sites). `CONFIG.layout` keeps only the sizes
+  and shapes of what the builders make (houses, ring radii, the rock town's towers, the reed bed's length). The layer set stretches to
+  another `world.size` (the world-size benchmark, §35).
 - **Grids:**
   - Terrain mesh: 1.0 units per cell (256 × 256 cells). Cells within 2.2 units of a shoreline are **4 × 4 finer** (0.25 units); steep rock cells are swapped for rock faces. Measured: about 215k terrain triangles in total.
   - Shoreline distance field: 0.5 units per sample (513 × 513).
   - Walk grid: 1.0 units per cell.
   - Path-planning grid: 2.0 units per cell.
   - Chunks: 32 units (8 × 8 chunks).
-- **Height range:** 0–18.5. Water level is fixed at **2.0**.
+- **Height range:** 0–18.5 (`project.json` `maxHeight`). Water: the lake at **2.0**, the river from about 2.04 at the east edge down to
+  the lake's 2.0 (asked per point, `waterLevelAt`, §2.2).
 - **Edges:** the skirt walls go down to y = −5. Where water meets the edge, a turquoise "glass" band shows in the skirt.
+
+### 3.1 The world from layers (migration step 3, ARCHITECTURE-WORLD.md §10.2)
+- **The layer set** `layers-test/` (format and extensions in `layers-test/README.md`) was written once by `node tools/bake/fromLayout.js`
+  from the hand-placed landforms the game had before step 3 (frozen in that script). The game reads it at boot (`world/landform.js`,
+  `fetch`, `worldgen/png.js` with `DecompressionStream`) and generates the world from it in the browser; the Node tools read the same
+  files with `fs` and `zlib`. `tools/pages.js` deploys `layers-test/` with the game. `layers/` (the novel's map) is not read yet.
+- **The passes** (`src/worldgen/`, pure, in this order; each fills its arrays in `Wd`): water bodies (river lines with width, depth and a
+  level that never rises downstream, lakes with reed beds, crossings snapped to the river) → elevation (§4) → roads (§6) → forest mask →
+  shores (§5.1, against the local water level) → terrain colours (§5) → rock faces (§7.3) → placement (§7.2, §10) → the static walk flags
+  (§15). The hand-built sites (Radim, Lhota, the rock town, the bridge, the ford, the reed bed) stay game code until step 4 makes them
+  prefabs; they plug into the passes through hooks: terrain stamps, their own ground colours, earthworks, site water (Lhota's moat),
+  exclusion zones for rocks and plants, forest clearings, road anchors and the cells roads avoid.
+- **Derived seeds:** `seedOf(worldSeed, pass, ...keys)` (FNV-1a + an avalanche) seeds a `mulberry32` stream per pass and key. Placement
+  runs per 64-unit chunk: each pass draws its target count (density × the chunk's qualifying weight, `CONFIG.worldgen`) from
+  `seedOf(seed, pass, cx, cz)`. So a chunk's content does not depend on the order of the chunks, a rebaked region equals the same region
+  of a full bake, and the counts follow the area: there are no fixed counts any more (`CONFIG.counts` keeps only birds and clouds).
+- **Result** (2026-12-21, the regression check §19.8, `?regress=step3&against=step2`): **the same in kind, not tree for tree.** Every
+  world array, the walk grid and the entities' places differ by hash, 1 433 of 1 435 scene objects differ, the shaders are identical,
+  and all 12 views differ (0.36–0.91 M pixels, as expected when every tree moves). Measured on both worlds the same way: mean height
+  7.97 / 7.97, highest point 16.23 / 16.11, water 3.5 % / 3.7 % of the area, above the upland line (height 11) 35.7 % / 35.8 %, steeper
+  than 0.62 8.4 % / 8.2 %, walkable 75.6 % / 75.1 %; 28 / 28 path pieces, 967 / 995 units; trees 3 224 / 3 177 (meshes over 60 tris),
+  bushes and small plants 1 792 / 1 819, grass 11 470 / 11 552, flowers 4 628 / 4 622 (small meshes), pebbles 320 / 323, grey rocks
+  632 / 622; the buildings, the ford's stones and the entities unchanged in number (step 2 / step 3). The same code twice: identical.
+  Generation takes about 0.5 s in Node for the whole pipeline (no meshes).
 
 ---
 
 ## 4. Topography
 
-The heightmap is 5-octave fBm (`noiseScale 0.011`), with **hand-placed landforms** from `CONFIG.layout` applied in this order:
+The heightmap is the **guide height** from `elevation.png` plus 5-octave fBm (`noiseScale 0.011`) whose amplitude follows `relief.png`, then the water and the sites' landforms (`worldgen/elevation.js`, §3.1), in this order:
 
 | Landform | Rule |
 |---|---|
-| **Meadow plains** | `4.6 ± 2.5` from fBm, plus fine detail noise (about 3–7). |
-| **Upland ridge (north)** | Boundary line at z ≈ −0.46 · half, with a sine wave. The slope width alternates between **cliffs (5 units)** and **gentle slopes (24 units)**. The top is 12–18.5, and the ridge is wooded. |
-| **Two rounded hills → one** | Cosine-bell profile with a small flat top: (0.72, 0.55) 6.5 high. The two hills south of the river ((0.31, 0.48) and (−0.2, 0.69)) were replaced by **Lhota's hill** (below). |
+| **Guide height** | `elevation.png` (0…255 → 0…18.5, `elevationBlur` 0 in the test world): the meadow plains at 4.6, the wooded upland in the north at 15.25 behind its boundary line (cliffs of about 5 units alternating with gentle slopes of about 24), the rounded hill in the south-east (6.5 high), the river valley. |
+| **Detail noise** | fBm × `reliefAmp` [1, 5, 13] (`relief.png` 0 / 0.5 / 1; the test world uses 0.5 on the plains and 0.59 on the upland, so about ±2.5 and ±3) plus fine noise ±0.17 (`fineAmp`). |
+| **Ridges and peaks** | From `vectors.json` (crest lines with a height and width, `profile` ridge / plateau, `cliffs`; rounded cones): none in the test world. |
 | **Lhota's hill** | One broad hill south of the river, opposite Radim (centre (0.117, 0.625) ≈ world (15, 80)): a flat top at 12 inside the town ring, a low flat mound (+0.8) under the princely court, natural noisy flanks 17–27 wide, gentler (34 wide) round the two gate approaches; the river and the lake are protected. The rampart, moat and outer lip are dug into it (§34.2). `lhotaTerrain` in `world/lhotaLayout.js`. |
-| **River valley** | Within 34 units of the river, the valley floor drops from 4.0 (east, upstream) to 2.6 (at the lake). The channel is half-width 3.2 with sloped banks and a bed at 0.6. |
-| **Lake basin** | At the lowest point (−0.64, 0.406), radius 0.133 · half with an irregular shoreline. The surroundings slope down to 2.6 and the bed is at 0.2. |
-| **Reed shelf** | On the meadow side of the lake (`reeds.angle` 215°, toward the north-west), a shallow shelf about 10 units along the shore (`length` 13 including the fades at both ends). It reaches 3–5 units into the lake (the reach varies along the shore with noise and shortens toward the ends). Its depth grows from 0.15 at the shore to 0.55 at its outer edge, then it drops to the normal lake bed. On land it forms a gentle, low mudflat bank. |
+| **River valley** | Within `valleyWidth` 34 of every river, the noise flattens onto the valley floor (the guide height smoothed along the river, never rising downstream; the river's level is the floor minus `riverDrop` 2, never below the level downstream); the channel has the river's half-width (3.2) with sloped banks and a bed `depth` 1.4 below its level. |
+| **Lake basin** | Every lake's polygon (the test world's lake is an irregular ring at (−82, 52), level 2): the surroundings within `basinWidth` 30 sink toward 0.6 above the level, the bed is 1.8 below it, islands rise from it (none here). |
+| **Reed shelf** | On the lake's shore point nearest to its `reeds` entry (the meadow side, toward the north-west), a shallow shelf about 10 units along the shore (`length` 13 including the fades at both ends). It reaches 3–5 units into the lake (the reach varies along the shore with noise and shortens toward the ends). Its depth grows from 0.15 at the shore to 0.55 at its outer edge, then it drops to the normal lake bed. On land it forms a gentle, low mudflat bank. |
 | **Village terrace** | Flat at 6.4 within a radius of 30, tilted 0.02 toward the river, and blended out over 16 units. |
 | **Ring earthworks** | The rampart and ditch are dug into the heightmap (see §8.2). |
-| **Ford** | The river is 2.4 wider there, the bed is raised to 1.6 (water 0.4 deep), and the banks are widened by 2.5 so they slope gently into the water. |
+| **Ford** | At a `ford` crossing the river is 2.4 wider, the bed is raised to 0.4 under its level, and the banks are widened by 2.5 so they slope gently into the water. |
 | **Levelled pads** | Every house, the garden, the court (raised +0.35), its courtyard and its outbuildings are flattened; the same for Lhota's houses, workshops, stalls, gardens and court (`LPADS`). |
 | **Paths** | Cut and fill (see §6). |
 
@@ -163,8 +196,10 @@ Colours are **per vertex**, blended from smooth material layers (smoothstep weig
 4. **Trampled village ground** `#8A7558` in noisy patches near the village centre; **tilled garden soil** `#7A5E40`.
 5. **Paths** `#9C7A54`, with soft edges.
 6. **Earthworks:** grassy ditch sides `#6BAA2E`, muddy ditch bottom `#7A5E40`, dirt causeways and gate passages.
-7. **Slopes:** bare dirt `#8A7558` from slope 0.42, then rock from 0.62. Rock is **grey** (`#8E949B`/`#A9AEB3`) everywhere except the rock-town forest, where it is **sandstone** `#B5AC9A`. Path cuttings and river banks stay earthy, never rock.
+7. **Slopes:** bare dirt `#8A7558` from slope 0.42, then rock from 0.62. Rock is **grey** (`#8E949B`/`#A9AEB3`) everywhere except where `ground.png` says sandstone (the rock-town forest): **sandstone** `#B5AC9A`. Path cuttings and river banks stay earthy, never rock.
 8. **Rocky patches** on ridge tops above height 14.5.
+   The ground classes of `ground.png` add heath, marsh, fields, sand and snow above `snowLine`, and give the rock on slopes its colour
+   (grey, sandstone, red, volcanic); the test world uses only sandstone (round the rock town) and grey rock.
 9. **River and lake beds** (vertex colours under water): gravel `#9A968A` → `#6C685F` by depth, lighter and pebbly at the ford. Near the shore, the shader redraws the bed per pixel (§5.1).
 10. Only **±4.5% low-frequency brightness** noise, and slightly wavy borders.
 
@@ -187,7 +222,7 @@ Every shoreline (river, lake, ford, **Lhota's moat**) uses the same zones, in th
   - **Variable blend width:** a low-frequency noise (scale 0.07) sets the transition from crisp (about 0.2 total) to a soft gradient (about 1.5).
   - **Inside the transition band only** (its blend width + 0.5 on each side, never touching the wet mud): small grass patches reaching into the bank and bare-mud patches reaching into the green, from noise thresholds (0.68–0.74, scale 1.6). In soft places the middle of the gradient turns olive-brown `#6F6A3E`.
   - All of this is per pixel in `shoreShader` (from the baked noise). `bankEdge(x, z)` mirrors the same maths on the CPU (the value noise hash with float32 emulation), so vegetation follows the drawn border.
-  - **Vegetation:** grass density scales with the green fraction (35% on grass patches, ramping to full beyond the transition), so it is zero on the bare bank. Flowers start only beyond the transition. 260 single small grass tufts and 320 small grey pebbles are scattered on the brown bank within 0.9 of the border (never on wet mud, paths or the reed bed).
+  - **Vegetation:** grass density scales with the green fraction (35% on grass patches, ramping to full beyond the transition), so it is zero on the bare bank. Flowers start only beyond the transition. Single small grass tufts and small grey pebbles (`worldgen` `bankTufts` 0.038 and `bankPebbles` 0.046 per bank cell, about 260 and 320 in the test world) are scattered on the brown bank within 0.9 of the border (never on wet mud, paths or the reed bed).
 - **Smooth water edge:** terrain cells within 2.2 units of the shore are rebuilt 4 × 4 finer. Within 1.0 of the edge their heights follow `WL + distance × local slope`, blending back to the coarse surface by 1.8. Every vertex that touches a normal cell keeps its coarse height, so the joins have no cracks. The water plane meets the terrain exactly on the smooth zero line of the field. Waves fade to zero toward the shore (§9).
 - **Under the water near the shore:** the shader draws the gravel bed by depth, the light pebbly ford, and the muddy, pebbly bottom of the reed shallows (`#7D6B52` with `#A29B8C` pebble specks).
 
@@ -198,7 +233,8 @@ Every shoreline (river, lake, ford, **Lhota's moat**) uses the same zones, in th
 - **Planned, not drawn by hand:** A* runs on a 2-unit grid with **16 move directions** and **slope awareness**. Moves steeper than a **0.24 grade** (about 13°) are forbidden, and cost grows with grade² (×16). This produces paths that wind around steep ground and climb hills and the ridge in switchbacks.
 - **Merging:** cells already used by an earlier path cost ×0.55, so paths merge into shared trunks.
 - **Forbidden areas:** water (the moat's at its own level), house, court and garden footprints (Radim's and Lhota's, plus Lhota's stalls, workshops, pits, woodpiles, well and the court enclosure), and the rampart and ditch band (Lhota's rampart, moat and lip too). Paths can only pass a fortification through its gates.
-- **Routes** (`layout.routes`), each a chain of points of interest:
+- **Roads** (`vectors.json` `roads`, each a `via` chain of world points and anchors: a site's centre, its gates, Lhota's market and court,
+  `crossing:<id>`; layers-test/README.md). The test world's 8 roads are today's routes:
   - Village → Gate A → bridge → the hill in the south-east (0.72, 0.55).
   - Village → Gate B → rock town.
   - Village → Gate B → lake shore.
@@ -206,7 +242,10 @@ Every shoreline (river, lake, ford, **Lhota's moat**) uses the same zones, in th
   - Village → Gate A → east ridge rocks.
   - Village → Gate B → ford → **Lhota's gate A → Lhota's market**.
   - Lhota's market → Lhota's gate B → the hill in the south-east; Lhota's market → the princely court's gate.
-  - Route tokens for Lhota: `LHOTA_A`, `LHOTA_B` (straight through the gate passage and over the moat bridge, like the village gates), `LHOTA_MARKET`, `LHOTA_COURT`.
+  - Gate anchors (`radim/gate-a`, `lhota/gate-b` …) run straight through the gate passage (and over Lhota's moat bridge); which side is
+    inside is decided by the anchor before it.
+- **Crossings found:** where a road must cross a river and names no crossing, it is planned through the water and the point is
+  reported (`ROAD_REPORT.found`, a warning in the console), to be placed as a bridge or ford; the test world has none.
 - **Crossings** (gate passages, bridge, ford) are straight segments that are not planned. Their dry approaches are still coloured as path.
 - **Smoothing and cut & fill:** paths are Chaikin-smoothed (3 passes). The centreline heights are smoothed, then the terrain is **cut and filled** so each path is level from side to side (blend radius about 4.9, sunk 0.12). Cut and fill is suppressed on the rampart and ditch, and on Lhota's rampart, moat and lip.
 
@@ -215,7 +254,7 @@ Every shoreline (river, lake, ford, **Lhota's moat**) uses the same zones, in th
 ## 7. Rocks
 
 ### 7.1 Sandstone: one rock town only
-Sandstone appears **only** in the rock town at (−0.47, −0.74), radius 0.12 · half. It sits on the upland inside one large forest (the forest mask is boosted to 0.92 out to 22 units beyond the town radius). Nowhere else uses sandstone colours.
+Sandstone appears **only** in the rock town (the site `rocktown` of the layer set, at (−60, −95), `params.r` 15.4). It sits on the upland inside one large forest (the forest mask is boosted to 0.92 out to 22 units beyond the town radius). Nowhere else uses sandstone colours.
 
 - **18 towers**, placed either alone or in small **clusters of 2–3** separated by **chasms 0.25–0.5** wide (cluster chance 55%).
 - **Oval footprints:** every tower (and every lobe of a massive tower) is an **ellipse with aspect 1.3–2.2** and a random orientation. Its outline carries low-harmonic noise (3rd–5th harmonics, ±5.5% each), so it is irregular, not a perfect ellipse. The same oval runs through all layers, and each layer varies slightly in size, offset (±7% of the minor axis) and rotation (±0.11 rad). Base semi-major axis 0.95–1.55, scaled with height by (0.8 + 0.025 · h).
@@ -241,12 +280,13 @@ Palette: `#8E949B`, `#6F757C`, `#A9AEB3`, with moss `#6E8B4E` on top faces.
 
 - **Boulders:** jittered dodecahedra, 36 tris.
 - **Outcrops:** jittered 7-sided prisms, 42 tris.
-- **Where they go:**
-  - outcrop areas on the ridge (two) and in a meadow
-  - 16 cliff-edge outcrops and 14 ridge-top outcrops
-  - 10 boulder groups in meadows
-  - 26 river-bank rocks, partly in the water
-  - 50 loose boulders
+- **Where they go** (`worldgen/placement.js`, per 64-unit chunk, densities in `CONFIG.worldgen`):
+  - grey-rock areas of `ground.png` (class 5): outcrops 0.014 and boulders 0.018 per unit²
+  - cliff edges (0.008) and upland tops (0.0011 per unit²)
+  - boulder groups of 3–5 in meadows (0.00046 per unit²)
+  - river-bank rocks, partly in the water (8 % of the river line's points)
+  - loose boulders (0.00086 per unit²)
+  - in the test world: 77 outcrops and about 545 boulders (step 2 placed them by fixed counts: 632 in all, step 3 622)
 
 ### 7.3 Large rock faces
 Steep slopes (terrain slope 0.5–0.75 and up) are **rebuilt as finer meshes**: 3 × 3 sub-quads per terrain cell, replacing those terrain cells. They are excluded from the rock town, the earthworks, near water, paths, path cuttings and river banks.
@@ -260,7 +300,7 @@ Steep slopes (terrain slope 0.5–0.75 and up) are **rebuilt as finer meshes**: 
   - the displacement weight is zero on every vertex that touches a normal terrain cell, so the joins have **no cracks**
 - **Colours:** greys `#8E949B`/`#7A8087`, warmer patches `#8A8278`, each block ±7% in tone, light ledge tops `#A9AEB3`, dark risers, crevices and block grooves `#5F656B`, and moss on the few flatter spots. All of this blends into the surrounding ground colour.
 - **Shader:** **triplanar** (`onBeforeCompile`). Grain, cracks and lichen come from a texture **baked once at startup** (`bakeRockTexture`, from GLSL, no files): a 2048² RG tile (mipmapped, anisotropic ×4) that repeats every 40 units; every noise lattice wraps after period × frequency cells, so the tile is seamless and inside one period equals the former per-pixel pattern. Only the faint bands stay procedural. GPU time in the rock town 5.8 → 2.6 ms. It adds fine grain, sparse broken Voronoi crack lines, **very faint (3.5%), broken, irregular bands** (their period and phase vary with noise), and lichen specks `#B8B98A`. Its strength is scaled by a per-vertex `aRock` weight.
-- **Decoration:** 45 half-buried outcrops and slabs, 420 scree stones (at the foot of the faces and on ledges), and 260 grass tufts and bushes on ledges.
+- **Decoration** (per rock cell: `faceOutcrops` 0.0112, `faceScree` 0.104, `facePlants` 0.0645; about 45, 420 and 260 in the test world): half-buried outcrops and slabs, scree stones (at the foot of the faces and on ledges), grass tufts and bushes on ledges.
 
 ---
 
@@ -315,7 +355,7 @@ The village centre is at (0.156, −0.22) · half, on the terrace (§4). The **3
 - `buildCourt(scene, K)` builds any court descriptor of the same shape as `COURT` (`layout.js`): Lhota's court is the second (§34.5).
 
 ### 8.5 Bridge
-- A wooden plank bridge with an arched deck, railings and piles. It crosses the river at the `bridgeHint` point, perpendicular to the flow.
+- A wooden plank bridge with an arched deck, railings and piles. It crosses the river at the crossing `bridge` of the layer set (snapped to the river), perpendicular to the flow.
 - The deck is walkable. `groundY()` follows the deck height.
 
 ### 8.6 Hitching post (`world/hitching.js`, `CONFIG.hitching`)
@@ -328,14 +368,14 @@ An úvazník inside the palisade, a few units from gate A (polar `a` 2°, `r` 19
 - **Water levels** (`world/waterLevel.js`, §2.2): `waterLevelAt(x, z)` gives the surface at a point: Lhota's moat (`moatLevelAt`, 1.1 below the hilltop) inside its banks, else the lakes' and rivers' level (`waterBodyLevelAt`, today `CONFIG.world.waterLevel` 2.0 everywhere). The water planes below and the skirt's glass band draw the lakes and rivers; the moat draws its own water (§34).
 - **Water surfaces:** one translucent plane per chunk that actually contains water (`#7FE3D0`, opacity 0.72, flat-shaded, 32 × 32 segments, about 1 unit). Vertex waves (amplitude ±0.06 per term) are computed from **world** coordinates, so the waves are seamless across chunks.
   - **Calm at the shore:** the vertex shader samples the shoreline distance texture, and the wave amplitude fades to zero within 2.5 units of the edge (and to 10% among the reeds). The water line on the terrain is therefore the smooth zero line of the distance field.
-- **River:** a Catmull-Rom line from the east map edge to the lake. Half-width 3.2, bed at 0.6. **Not walkable** except at the bridge and the ford.
-- **Ford** (at `fordHint`, on the route Gate B → second hill):
+- **River:** the river `reka` of the layer set, a centripetal Catmull-Rom line from the east map edge to the lake with a width and depth per point (6.4 wide, 1.4 deep). Its level falls from about 2.04 to the lake's 2.0. **Not walkable** except at the bridge and the ford.
+- **Ford** (the crossing `ford` of the layer set, on the road Gate B → Lhota):
   - **Shape:** wider and shallower (bed 1.6, 0.4 deep), with gentle walkable banks.
   - **Water:** the shader blends to lighter, clearer water `#A6EDE0` (opacity about 0.4) within about 11 units, over a light, pebbly gravel bed with 200 pebbles.
   - **Stones:** a natural scatter of **14–20 grey stones** strongly varied in size, height and shape, clustered and isolated, with up to three **just under the surface**. Each has a **darker wet band** at the waterline, two **foam rings**, and **splash particles** on its upstream face.
   - **Wading:** the whole shallow zone (across the full width × ±4.5 along the flow) is walkable. **Stones larger than 0.45** are obstacles; small and submerged ones are ignored.
   - **The hero wading:** the hero walks on the riverbed (water to the calves) at **60% speed**, and each footstep spawns an expanding **ripple ring** and a few splashes.
-- **Lake:** a basin at the lowest point, bed at 0.2, shared water plane.
+- **Lake:** the lake `jezero` of the layer set (a polygon, level 2), bed 1.8 below the level, shared water plane.
 - **Reed shallows** (§4 reed shelf): the water turns **lighter and more transparent** (`#A6EDE0`, opacity about 0.4) over the shelf, following the G channel of the distance texture, and gradually turns back into the deeper lake colour toward open water. The muddy, pebbly bottom shows through.
 - **Reed bed** (built after the ford, before the vegetation):
   - **Reed tufts:** 1,600 instances in one `InstancedMesh`. Each tuft is 3 thin, tapering, slightly bent blades (18 tris), 1–2.5 tall (shorter toward open water), with a random rotation, lean (±0.13 rad) and width. Colour: green `#6F8F3A`, with 30% dry yellowish `#B5A65A`. Densest at the shore, thinning from 55% to 108% of the local reach, so the outer edge is irregular.
@@ -361,7 +401,7 @@ All vegetation uses **chunked `InstancedMesh`** with random rotation, about ±20
 | Flowers | Tiny octahedron on a stem, red, white, yellow, blue or purple | 14 | Meadows (3,000) |
 | Reeds, cattails, lily pads | See §9 (reed bed) | 18 / ≈ 50 / ≈ 20 | Lake reed shelf only |
 
-- **Counts:** 3,800 trees, 1,100 bushes, 11,000 grass tufts and 3,000 flowers are attempted. Placement follows the forest mask (clusters, the wooded upland, the rock-town forest, the hilltop clearing).
+- **Densities** (`CONFIG.worldgen`, per unit² of qualifying ground, drawn per 64-unit chunk, §3.1): trees 0.196 × the forest density, bushes 0.148, grass 0.30 and flowers 0.133 on open ground; the tree type follows `forest.png` (RGBA = deciduous, spruce, Scots pine, birch), with spruce 30 % in the lowland and 75 % on the upland. In the test world that is about 3,800 trees, 1,130 bushes, 11,500 grass tufts and 3,000 flowers (step 2 placed 3,800 / 1,100 / 11,000 / 3,000 by count). The forest mask: `forest.png`, cleared along the water and the roads, on steep slopes, round Radim and on Lhota's hill.
 - **Exclusions:** no vegetation in the village, on water, on paths, on steep slopes or on the earthworks.
 - **Thinning:** tree density is reduced by 60% inside the rock town so the towers stay readable.
 - **Collision:** tree trunks block one cell; bushes, grass and flowers are not obstacles.
@@ -712,6 +752,7 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
   `regress_<label>_vs_<against>.json` lists every differing hash and, per view, the differing pixels and the largest channel
   difference. `identical` = bit for bit; `ok` = every hash equal and every view within ±1. The report is also printed to the console
   (`[regress] …`) and kept in `window.regressResult`; the game then starts as usual.
+- **Step 3** changed the world on purpose; its comparison with step 2 is in §3.1.
 - **Comparing with older code:** run the old commit from a git worktree with the check copied in (the same 3 lines in `main.js`) on
   another port, and copy its `regress_<label>*` files into `tools/results/`.
 
@@ -1141,11 +1182,16 @@ Every column named `note` is ignored (designer comments); unknown columns give a
 ### 28.5 Local dev server (`tools/devserver.js`, `spustit.bat`, `tabulky.bat`)
 - A small Node.js server with built-in modules only (no npm). `node tools/devserver.js [port]` (default 3000, or `PORT`). Listens on **127.0.0.1 only**; the API also answers only requests whose `Host` is localhost / 127.0.0.1 (no DNS rebinding).
 - **Static files** from the project folder like `npx serve`: MIME types for .html / .js / .json / .csv / .css …, `index.html` for folders, `/tables` → `tables.html`, `Cache-Control: no-cache`, `Last-Modified` and **`X-File-Mtime`** (modification time in ms). Paths cannot leave the project folder.
-- `GET /api/ping` → `{ ok: true, server: 'devserver' }`.
+- `GET /api/ping` → `{ ok: true, server: 'devserver', version, data }`. **`version`** is a short SHA-1 of `tools/devserver.js` as it was when the
+  server started. A running server keeps that code, so after the file changes (a new API) an old server answers e.g. *unknown API PUT
+  /api/layers/vectors.json* until it is restarted. `node tools/devserver.js --version` prints the file's version; `--check [port]` asks
+  the server on that port and exits with 0 (this server, current), 1 (this server, **older**: it prints how to restart it), 2 (another
+  program) or 3 (nothing listens). The map editor and `tables.html` hash `/tools/devserver.js` themselves (`crypto.subtle`), compare it
+  with `version` and show a red bar asking to restart the server (`utils/devserverCheck.js`).
 - `PUT /api/data/<file>` (body `{ text, mtime?, force? }`): only a bare file name with `.csv` / `.json` that **already exists directly in `/data`** (whitelist; no paths, no `..`); JSON must parse. When `mtime` differs from the file on disk and `force` is not set: 409 `{ ok: false, error: 'changed', mtime }`. Otherwise the current file is copied to **`data/backup/<file>.<local time>`** (e.g. `foods.csv.2026-12-12_22-27-28-299`; the last **10** per file are kept), the new text is written to a temp file in `/data` and **renamed over the original** (atomic replace); CSV always gets the UTF-8 BOM. Answer `{ ok: true, file, mtime, size, backup }`, or `{ ok: false, error: <the real error message>, code }` (e.g. `EPERM` while Excel holds the file); a failed write leaves no temp file. `data/backup/` is ignored by git.
 - `GET /api/results[?prefix=balance_]` → `{ ok: true, files }` (the benchmark's saved runs, `tools/results/worldbench_*.json`, or with `prefix=balance_` the balance test's `balance_*.json` (§36), newest first); `PUT /api/results/<file>` (body `{ text }`) writes `tools/results/<file>`: only names `worldbench_*.json` / `worldbench_*.csv` and the regression check's `regress_*.json` / `regress_*.png` (§19.8; a PNG as `{ base64 }`) (JSON must parse); the folder is created when missing (§35).
 - `GET /api/layers` → `{ ok: true, files: [{ file, size, mtime }] }` (the map layers that exist); `PUT /api/layers/<file>` saves a map layer (§37): only the 5 layer PNGs, `vectors.json` and `project.json` (whitelist); body `{ base64, mtime?, force? }` for a PNG (checked for the PNG signature) or `{ text, mtime?, force? }` for JSON (must parse); the same 409 conflict check, backup (**`layers/backup/`**, the last 10 per file) and atomic replace as `/api/data`; `layers/` is created when missing.
-- **`spustit.bat`** (opens the game), **`tabulky.bat`** (opens `tables.html`) and **`editor.bat`** (opens the map editor, §37): if something already listens on port 3000 they only open the browser; otherwise they check that Node.js is installed, start `node tools\devserver.js 3000` in their window and open the browser as soon as the port listens. Closing that window stops the server.
+- **`spustit.bat`** (opens the game), **`tabulky.bat`** (opens `tables.html`) and **`editor.bat`** (opens the map editor, §37) check that Node.js is installed and run `node tools\devserver.js --check 3000`: when the current dev server already runs they only open the browser; when an **older** one runs they say so (close its window or press Ctrl+C in it, then run the file again) and wait for a key before opening the page anyway; when another program holds the port they say so; when nothing listens they start `node tools\devserver.js 3000` in their window and open the browser as soon as the port listens. Closing that window stops the server.
 
 ## 29. Combat simulation (`tools/simulate.js`)
 
@@ -1518,15 +1564,16 @@ it on their own machine (a normal, visible browser window, plugged in): the numb
   `CONFIG` (`scaleConfig`) and only then imports `worldbench-case.js`: every game module reads the world size when it is first evaluated.
   It stores the result and reloads itself for the next case. A case found still "active" on load crashed (out of memory) or was reloaded:
   it is recorded as failed and the queue goes on. **Stop the benchmark** ends the queue (the results so far are kept).
-- **Same density per area** (`scaleConfig` + the case module; the layout is in fractions of the world, so it stretches): the counts of
-  trees, bushes, grass, flowers, loose boulders, grey-rock areas, ridge-top outcrops, meadow groups, sandstone towers and fallen blocks,
-  rock-face outcrops / scree / ledge plants and shore tufts / pebbles × area; cliff and river rocks × side. **Rivers:** the missing river
+- **Same density per area** (`scaleConfig` + the case module): the layer set stretches with the world (`world/landform.js` reads it at
+  `CONFIG.world.size`), and the placement densities (§3.1) are per area already, so trees, bushes, grass, flowers, rocks, rock-face
+  details and shore tufts follow by themselves; `scaleConfig` scales only the sandstone towers and fallen blocks × area and moves
+  Lhota's settlement marker with the stretched map (the sites' places come from the layer set's `vectors.json`). **Rivers:** the missing river
   length is carved into the heightmap edge to edge (valleys widen with the height they cut through, a walkable ford every ~140 units).
   **Towns:** round(area) − 1 copies each of Lhota and Radim on dry, not too uneven sites: the heightmap patch (paths included) is copied
   at an integer offset and blended in, the objects are cloned (own geometry buffers; instanced meshes share their template; fire-pit
   lights left out), the walk-grid cells copied, the patch kept free of rocks and trees. **Spawn points:** offsets from Radim stretch with
   the map, plus round(area) − 1 copies of each at random places. The benchmark's own choices use their own seeded stream, so the game's
-  `rand` sequence is untouched. Paths are planned only between today's points.
+  derived streams are untouched. The content row counts the placed trees, bushes and grass (placement records). Paths are planned only between today's points.
 - **Mode A "as now":** the whole world at startup in the game's boot order. **Mode B "chunked"** (prototype): the world data is still
   generated whole (heightmap, shores, walk grid, placement); meshes exist only in the **64 × 64 chunks within 2 chunks of the hero (5 × 5)**.
   Terrain chunks are built when their chunk loads and dropped on unload (the per-chunk copy of `buildTerrain`'s loop); all other world
@@ -1607,8 +1654,9 @@ A Monte Carlo test of every weapon and armour against every enemy, on the game's
 
 ## 37. Map layers and the map editor (`layers/`, `tools/mapeditor.html`, `tools/mapeditor/`, ARCHITECTURE-WORLD.md §3)
 
-Migration step 2 of the large world. The game does not read these files yet (the baker, step 5, will); the 256 test world is unchanged
-(the regression check §19.8, 2026-12-21: every data, scene and shader hash identical to step 1, the 12 views within the ±1 GPU noise).
+Migration step 2 of the large world. The game does not read `layers/` yet (the baker, step 5, will); since step 3 it generates the 256
+test world from `layers-test/`, a layer set in the same format (§3.1). (Step 2 left the test world unchanged: the regression check §19.8,
+2026-12-21, every data, scene and shader hash identical to step 1, the 12 views within the ±1 GPU noise.)
 
 ### 37.1 The layer files (`layers/`, format in `layers/README.md`)
 - **World coordinates of the large world**: origin at the top-left corner of the novel's map (`reference/mapa.jpg`, local only, not
@@ -1631,7 +1679,7 @@ Migration step 2 of the large world. The game does not read these files yet (the
 - **Code** (`tools/mapeditor/`, ES modules, no three.js): `format.js` (the format: sizes, layers, ground classes, vector kinds,
   defaults, ids; no DOM, so the baker can import it), `png.js` (our own 8-bit grey / RGBA PNG encoder and decoder with the zlib passed
   in: `CompressionStream` in the browser, `zlib` in Node; a canvas would premultiply `forest.png`'s alpha and lose R / G / B where A is
-  0), `raster.js` (layer data, colour ramps, brush, fill, stroke undo diffs), `model.js` (feature access, new features, compact JSON),
+  0), `raster.js` (layer data, colour ramps, brush, fill, stroke undo diffs); `png.js` now lives in `src/worldgen/png.js` (re-exported here), `model.js` (feature access, new features, compact JSON),
   `geom.js`, `view.js` (camera and Canvas 2D drawing), `preview.js` (height field + hillshade), `checks.js`, `props.js` (the Selection
   panel), `io.js` (load / save), `main.js` (state, tools, input, panels). `window.mapEditor` is a debug handle.
 - **View**: pan (right / middle drag, Space + drag, the Pan tool, or drag on empty ground with Select), zoom at the cursor (wheel,
@@ -1666,5 +1714,6 @@ Migration step 2 of the large world. The game does not read these files yet (the
   whose ends reach no site or road; every drawn road × river crossing with the automatic choice (bridge on a major river ≥ 6 wide,
   otherwise a ford) or its override; references to unknown site ids.
 - **Saving** (Save / Ctrl+S, only the changed files; a warning before leaving with unsaved changes): `PUT /api/layers/<file>`
-  (§28.5). A file changed on disk since it was loaded asks before overwriting. Without the dev server the editor is read-only.
+  (§28.5). A file changed on disk since it was loaded asks before overwriting. Without the dev server the editor is read-only; with
+  an outdated one (started before `tools/devserver.js` changed) a red bar asks to restart it.
 - **Not yet** (they need the baker): "Bake region", the real baked hillshade and roads, "Play here".

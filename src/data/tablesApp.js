@@ -12,6 +12,7 @@
 //   fetched again and the table rebuilt from it. Editing is enabled only when GET /api/ping answers (not with npx serve or on a
 //   static host); Download CSV always works.
 // The JSON files are shown read-only.
+import { devServerStatus, showRestartBanner } from '../utils/devserverCheck.js';
 import { readGameData, DATA_FILES } from './load.js';
 import { TABLES, TABLE_ORDER } from './schema.js';
 import { parseCsv, parseNumber, toCsv } from './csv.js';
@@ -36,7 +37,8 @@ await Promise.all(DATA_FILES.map(async f => {
 // editing needs the local dev server (tools/devserver.js); with npx serve or a static host the tables are read-only
 const API = new URL('api/', location.href);
 let canEdit = false;
-try { const r = await fetch(new URL('ping', API), { cache: 'no-store' }); canEdit = r.ok && (await r.json()).server === 'devserver'; } catch { }
+{ const srv = await devServerStatus(new URL('.', location.href).href); canEdit = srv.server;
+  if (srv.server && !srv.current) showRestartBanner('spustit.bat or tabulky.bat'); }   // an old server answers "unknown API" to newer requests
 // the game's own modules for the computed columns (the same formulas as in play); they fail only when config.json is broken
 let G = null;
 try {

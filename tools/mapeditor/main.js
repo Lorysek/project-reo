@@ -12,6 +12,7 @@ import { computeField, paintHillshade, fieldHeightAt } from './preview.js';
 import { runChecks } from './checks.js';
 import { renderProps } from './props.js';
 import { loadAll, saveFile, encodeLayer, ping } from './io.js';
+import { showRestartBanner } from '../../src/utils/devserverCheck.js';
 
 const $ = s => document.querySelector(s);
 const UI_KEY = 'mapeditor.ui';
@@ -673,7 +674,8 @@ async function boot() {
   $('#runChecks').onclick = () => schedulePreview(true);
   setTool('select'); refreshLayers(); refreshProps(); updateButtons(); redraw();
 
-  st.server = await ping();
+  const srv = await ping(); st.server = srv.server;
+  if (srv.server && !srv.current) showRestartBanner('editor.bat');   // an old server answers "unknown API" to newer requests
   status(st.server ? 'Loading layers/…' : 'Read-only: no dev server answers, so nothing can be saved (start editor.bat)', st.server ? 'warn' : 'bad');
   try {
     const r = await loadAll(st.rasters);
