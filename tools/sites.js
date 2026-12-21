@@ -70,7 +70,11 @@ function plan() {
 
 /* ---------- 2D plan ---------- */
 function drawPlan(R) {
-  const cv = $('plan'), W = cv.width = cv.clientWidth * devicePixelRatio, H = cv.height = cv.clientHeight * devicePixelRatio, g = cv.getContext('2d');
+  // whole pixels: with a fractional devicePixelRatio (1.25, 1.5) the CSS size × ratio is fractional, the canvas and its ImageData
+  // round it down, and a loop to the fractional size would write past the pixel buffer ("offset is out of bounds")
+  const cv = $('plan'), g = cv.getContext('2d');
+  cv.width = Math.max(1, Math.floor(cv.clientWidth * devicePixelRatio)); cv.height = Math.max(1, Math.floor(cv.clientHeight * devicePixelRatio));
+  const W = cv.width, H = cv.height;
   const { S, P, Wd } = R, h = Wd.coarseHeightAt, span = Math.min(N, 2 * ((P.reach || P.R || 30) + 8));   // the plan fits the site's reach
   const sc = Math.min(W, H) / span, ox = W / 2, oz = H / 2, img = g.createImageData(W, H), d = img.data;
   for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
@@ -78,6 +82,7 @@ function drawPlan(R) {
     if (Math.abs(x) > HALFN || Math.abs(z) > HALFN) { d.set([239, 228, 200, 255], k); continue; }
     const y = h(x, z), wl = S.water(x, z) ?? WL, sh = clamp(1 + ((h(x - .5, z) - h(x + .5, z)) * .9 + (h(x, z - .5) - h(x, z + .5)) * .6) * .35, .55, 1.4);
     let c = y < wl - .02 ? [60, 90, 122] : [lerp(112, 196, clamp(y / 16, 0, 1)) * sh, lerp(150, 190, clamp(y / 16, 0, 1)) * sh, lerp(78, 120, clamp(y / 16, 0, 1)) * sh];
+    if (P.prefab === 'rocktown' && P.inside(x, z)) c = [c[0] * .35 + 214 * .65, c[1] * .35 + 188 * .65, c[2] * .35 + 138 * .65];   // its sandstone ground
     if (S.wallAt(x, z)) c = [43, 33, 24];
     d.set([c[0], c[1], c[2], 255], k);
   }
@@ -109,7 +114,7 @@ function initView() {
   view.controls = new OrbitControls(view.camera, cv); view.controls.target.set(0, 6, 0);
   view.scene.add(new THREE.HemisphereLight('#FFF6E0', '#5A6A4A', 1.4));
   const sun = new THREE.DirectionalLight('#FFF1D6', 2.2); sun.position.set(-60, 120, -40); view.scene.add(sun);
-  const loop = () => { const w = cv.clientWidth, h = cv.clientHeight; if (cv.width !== Math.round(w * devicePixelRatio) || cv.height !== Math.round(h * devicePixelRatio)) { view.renderer.setSize(w, h, false); view.camera.aspect = w / h; view.camera.updateProjectionMatrix(); }
+  const loop = () => { const w = cv.clientWidth, h = cv.clientHeight; if (cv.width !== Math.floor(w * devicePixelRatio) || cv.height !== Math.floor(h * devicePixelRatio)) { view.renderer.setSize(w, h, false); view.camera.aspect = w / h; view.camera.updateProjectionMatrix(); }
     view.controls.update(); view.renderer.render(view.scene, view.camera); requestAnimationFrame(loop); };
   loop();
 }
@@ -117,8 +122,8 @@ function buildView(R) {
   if (view.group) { view.scene.remove(view.group); view.group.traverse(o => o.geometry?.dispose()); }
   const grp = view.group = new THREE.Group(), { S, P, Wd } = R, h = Wd.coarseHeightAt, flat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
   const geo = new THREE.PlaneGeometry(N, N, N / 2, N / 2); geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), cA = new THREE.Color('#7FA04E'), cB = new THREE.Color('#C4B47A'), cW = new THREE.Color('#2B2118'), c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), y = h(x, z); pos.setY(i, y); c.copy(cA).lerp(cB, clamp((y - 4) / 14, 0, 1)); if (S.wallAt(x, z)) c.copy(cW); c.toArray(col, i * 3); }
+  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), cA = new THREE.Color('#7FA04E'), cB = new THREE.Color('#C4B47A'), cW = new THREE.Color('#2B2118'), cS = new THREE.Color('#D6BC8A'), c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), y = h(x, z); pos.setY(i, y); c.copy(cA).lerp(cB, clamp((y - 4) / 14, 0, 1)); if (P.prefab === 'rocktown' && P.inside(x, z)) c.lerp(cS, .7); if (S.wallAt(x, z)) c.copy(cW); c.toArray(col, i * 3); }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
   grp.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
   // water: the lakes' and river's level, and the site's own (a moat) where it has one
@@ -149,17 +154,26 @@ function report(R) {
   if ('moat' in P) lines.push(`moat     ${P.moat}${P.wet === false ? ' (dry ditch)' : ''}`);
   if (P.fields) lines.push(`fields   ${P.fields.length}`);
   if (P.jetties?.length) lines.push(`jetties  ${P.jetties.length}`);
+  if (P.prefab === 'rocktown') lines.push(`ground   sandstone disk r ${P.r.toFixed(1)}, forest kept ${(P.reach - P.r).toFixed(0)} units off`, `pillars  not drawn here: the game's builder (sites/build/rocktown.js) places them from the world's ground`);
   lines.push(`planned  ${R.ms.toFixed(0)} ms (plan + stamps + pads)`);
   const probs = S.problems.length ? S.problems.map(p => `<div class="bad">• ${p.replace(/^site "test" /, '')}</div>`).join('') : '<div class="ok">no problems</div>';
   $('out').innerHTML = lines.join('\n') + '\n\n' + probs;
 }
 
+// a failure in one stage does not blank the others; each is shown in Result with its full message and stack
+const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const errorText = (stage, e) => `${stage} failed: ${e?.stack && String(e.stack).includes(e.message) ? e.stack : `${e?.name || 'Error'}: ${e?.message ?? e}\n${e?.stack || ''}`}`;
 function run() {
-  try { const R = plan(); drawPlan(R); buildView(R); report(R); window.siteResult = R; }
-  catch (e) { $('out').innerHTML = `<div class="bad">${e.message}</div>`; console.error(e); }
+  $('out').innerHTML = '';
+  const errors = [], stage = (name, fn) => { try { return fn(); } catch (e) { errors.push(errorText(name, e)); console.error(e); } };
+  const R = stage('plan', plan);
+  window.siteResult = R || null; window.siteErrors = errors;
+  if (R) { stage('report', () => report(R)); stage('2D plan', () => drawPlan(R)); stage('3D view', () => buildView(R)); }
+  else { const cv = $('plan'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); if (view.group) { view.scene.remove(view.group); view.group = null; } $('out').innerHTML = ''; }
+  if (errors.length) $('out').innerHTML += errors.map(t => `<div class="bad err">${esc(t)}</div>`).join('');
 }
 initView();
 for (const id of ['prefab', 'seed', 'ground', 'road', 'size', 'palisade', 'gates', 'court', 'moat']) $(id).addEventListener('change', run);
 $('go').onclick = run; $('next').onclick = () => { $('seed').value = +$('seed').value + 1; run(); };
-addEventListener('resize', () => window.siteResult && drawPlan(window.siteResult));
+addEventListener('resize', () => { if (window.siteResult) try { drawPlan(window.siteResult); } catch (e) { console.error(e); } });
 run();

@@ -372,7 +372,10 @@ and a new village is a new site entry.
 ### 8.0.3 The debug page (`tools/sites.html`, `tools/sites.js`)
 One site on test ground (flat, a 6° slope, a 14° slope, a river bank, a lake shore, a hill top) with a road from any direction: the
 prefab, the seed and the params on the left; the 2D plan (the ground after the stamps and pads, water, the wall, the shapes the map
-draws, gates, the reach), a 3D view of the same as blocks, and the plan's numbers and problems. The prefabs run unchanged, as at boot.
+draws, gates, the reach), a 3D view of the same as blocks, and the plan's numbers and problems. The prefabs run unchanged, as at boot. The rock town shows
+its sandstone disk only (its pillars need the game world). A failing stage (plan, report, 2D, 3D) does not blank the others; its
+full error and stack show in Result. The 2D canvas is sized in whole device pixels (with a fractional `devicePixelRatio` such as
+1.25, CSS size × ratio is fractional and the pixel loop overran the buffer: "offset is out of bounds").
 
 The village builder's look (`sites/build/village.js`, the same for every village):
 
