@@ -1,0 +1,45 @@
+# Deploys the game to GitHub Pages on every push to main (ARCHITECTURE-WORLD.md §2.6).
+# One-time setup in GitHub: Settings → Pages → Source: "GitHub Actions".
+# From migration step 5 on, a bake step (node tools/bake/bake.js) runs before tools/pages.js.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check the scripts parse
+        run: for f in $(git ls-files 'src/*.js' 'tools/*.js'); do node --check "$f" || exit 1; done
+      - name: Assemble the site
+        run: node tools/pages.js _site
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
