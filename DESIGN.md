@@ -80,6 +80,7 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `debug/debug.js` | Debug mode (F3): panel, data problems panel, walk-grid overlay, hero path line, half-resolution test, the last render events. |
 | `debug/eventLog.js` | The render event log (§19.6): `logEvent`, `instrumentRenderer` (canvas resizes, render targets, compiles), `createGpuWatch` (new shader programs, shadow maps), `watchOverlays`, the frame phases. |
 | `debug/clearance.js` | `runClearanceCheck`: the shield clearance check (K in debug mode, §19.5). |
+| `debug/hitches.js` | The hitch recorder (§19.7): `createHitchWatch` logs every frame over `CONFIG.debug.hitchMs` to the render event log with where its time went. |
 | `debug/profiler.js` | Frame profiler for debug mode: `pBegin` / `pEnd` / `pWrap` (CPU time per system), `tagSystem` (marks what a builder adds), `createProfiler` (draw-time and GPU-time hooks, per-second averages). |
 | `camera/camera.js` | Isometric camera rig (`createCameraRig`, `updateCamera`): follow, zoom, resize, fog. |
 | `camera/resolution.js` | Dynamic resolution (`createDynamicResolution`): frame-time and GPU-time based, ~85% only while over budget; a new pixel ratio is applied right before the render (§19.6). |
@@ -658,6 +659,11 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
   - `programs`: new shader programs (`renderer.info.programs` growing), by type ("lambert ×12, depth ×3"). `shadow`: a shadow map allocated or replaced.
   - `overlay`: the loading screen removed; creation, menu, death fade, full map and the windows shown / hidden; the death fade and the settlement name fading in and gone.
   - `mark`: **P** writes "FLASH SEEN" (any time, also outside debug mode), to line up a seen flash with the events around it.
+  - `hitch`: a frame longer than `CONFIG.debug.hitchMs` (§19.7).
+
+### 19.7 Hitches (frames over 50 ms)
+- **Hitch recorder** (`debug/hitches.js`, always on from the start, reads only timestamps): a frame whose interval (rAF timestamp to rAF timestamp) exceeds `CONFIG.debug.hitchMs` (50) is written to the render event log as a warning, e.g. `hitch: 96 ms frame (loop 95.5, render 3.5, outside 0) – in the frame: update / UI`. **loop** is the CPU time of the frame callback before the gap, **render** its `renderer.render` part, **outside** the rest of the interval (GPU / compositor waiting, garbage collection, an event handler, another tab). The verdict: *in the frame: render* / *in the frame: update / UI* (the loop took more than 60 % of the interval) or *outside the frame*. In Chrome a long animation frame entry (LoAF) adds the three longest scripts that ran in it. Skipped: hidden tabs and gaps over `hitchMaxMs` (2 s: a pause, not a hitch). The F3 panel shows the count in the last minute; `game.hitches.list()` gives the last `hitchKeep` (100).
+- **Findings (step 0 of ARCHITECTURE-WORLD.md, 2026-12-21, 1× world):** CPU work per frame was measured with a harness that drives the game loop without vsync: 113 s of walking a route through Radim, the ford and the fields and of 12 provoked enemies chasing gave **no frame over 30 ms** (median 4.8 ms, p99 13 ms, max 20 ms); teleports to the four corners max 15 ms; death and respawn max 12 ms. One 46 ms render frame was seen once right after a load and did not repeat. So the 16–18 frames over 50 ms per minute that the world-size benchmark (§35) measured in a visible window happen **outside the game's frame code** (the GPU on the integrated graphics, the compositor, garbage collection, or the benchmark's own scripted pack placement), and need a run in a visible window with the recorder to be explained. No code change was justified yet.
 
 ---
 

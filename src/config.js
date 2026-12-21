@@ -460,6 +460,7 @@ const CODE = {
            knuckleGap: [.02, .05],   // … and when the portrait's left fist keeps this clearance (min, max) to the inside of the boss
            blockedColor: '#E0463A', freeColor: '#5BD16A', overlayOpacity: .32, overlayLift: .07, pathColor: '#FFE14D', refresh: .25,
            logLines: 14,   // render events listed in the panel (debug/eventLog.js)
+           hitchMs: 50, hitchMaxMs: 2000, hitchKeep: 100,   // debug/hitches.js: a frame longer than hitchMs is logged; longer than hitchMaxMs is a pause, not a hitch
            halfResScale: .5 },   // H in debug mode: render at this fraction of the resolution (CPU / GPU bottleneck test)
   light: { elevationDeg: 45, azimuthDeg: 200, sunIntensity: 2.3, hemiIntensity: 1.9, shadowSize: 36, shadowMapSize: 2048 },
   fog: { near: 0, far: 130 },   // measured beyond the camera follow distance

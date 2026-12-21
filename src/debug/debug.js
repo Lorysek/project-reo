@@ -33,7 +33,7 @@ function buildGridOverlay() {
 }
 
 const f2 = v => v == null ? '   –' : v.toFixed(2).padStart(5);
-export function createDebug({ scene, renderer, entities }, { profiler, resolution } = {}, el = document.getElementById('debug')) {
+export function createDebug({ scene, renderer, entities }, { profiler, resolution, hitches } = {}, el = document.getElementById('debug')) {
   let enabled = false, overlay = null, acc = 0, frames = 0, fps = 0, panelT = 0, halfRes = false;
   const pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: CONFIG.debug.pathColor, depthTest: false, transparent: true }));
   pathLine.renderOrder = 4; pathLine.frustumCulled = false; pathLine.visible = false;
@@ -98,6 +98,7 @@ export function createDebug({ scene, renderer, entities }, { profiler, resolutio
       'Grid: red blocked · green free',
       'Shift + right mouse: teleport  ·  G: one of every item  ·  H: half resolution  ·  K: shield clearance check  ·  R: reveal the whole map',
       '',
+      `Hitches > ${CONFIG.debug.hitchMs} ms in the last minute: ${hitches?.lastMinute() ?? 0} (each one is a "hitch" event below; all: game.hitches.list())`,
       `Render events (last ${CONFIG.debug.logLines} of ${eventLog().length}, all in the console) · P: mark "FLASH SEEN"`,
       ...eventLog().slice(-CONFIG.debug.logLines).map(formatEvent),
     ].join('\n');

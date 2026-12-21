@@ -70,6 +70,7 @@ import { setupMenu } from './ui/menu.js';
 import { createDebug } from './debug/debug.js';
 import { logEvent, instrumentRenderer, createGpuWatch, watchOverlays, frameStart, beforeRender, afterRender, frameEnd } from './debug/eventLog.js';
 import { createProfiler, pBegin, pEnd, tagSystem } from './debug/profiler.js';
+import { createHitchWatch } from './debug/hitches.js';
 import { createCameraRig, updateCamera } from './camera/camera.js';
 import { createDynamicResolution } from './camera/resolution.js';
 import { setupLighting, updateShadowCamera } from './world/lighting.js';
@@ -143,7 +144,8 @@ const saves = createSaveSystem({ scene, entities, notify, canSave: () => !creati
 const profiler = createProfiler(renderer, scene);   // debug mode: CPU / GPU time per system (measures only)
 const resolution = createDynamicResolution(renderer, profiler);   // ~85% resolution only while frames run over budget
 creation = createCreation({ view: portrait, onStart: hero => saves.newGame(hero) });   // new game: choose sex, name and looks first
-const menu = setupMenu(saves, () => { closeWindows(); creation.open({ cancellable: true }); }), debug = createDebug(ctx, { profiler, resolution }), fx = tagSystem(scene, 'combat', () => createCombatFx(ctx));
+const menu = setupMenu(saves, () => { closeWindows(); creation.open({ cancellable: true }); }), hitches = createHitchWatch(), debug = createDebug(ctx, { profiler, resolution, hitches }),   // hitches: frames over CONFIG.debug.hitchMs → the render event log
+  fx = tagSystem(scene, 'combat', () => createCombatFx(ctx));
 const paused = () => menu.isOpen || creation.isOpen;
 const nameLabels = createNameLabels(ctx, { isPaused: paused });   // names over enemies, animals and NPCs coming onto the screen
 // loot bags: a left click opens one within reach, or walks to it and opens it on arrival
@@ -228,12 +230,12 @@ watchOverlays({ hidden: ['creation', 'menu', 'deathfade', 'fullmap', 'trade', 'd
 loading.remove();
 const gpuWatch = createGpuWatch(renderer, scene);
 Object.assign(window, { renderer, scene, camera, hero: player, dummies: entities.byType('dummy'), findPath, groundY, PATHS, GATES, FORD, TOWN, ringInfo, heightAt, isFree, cellOf,
-  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, tradeWin, dialogueWin, journal, quests, healthHud, creation, portrait, portraitModel, profiler, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer, mounts, riding } });   // console debugging & smoke checks
+  game: { gameState, entities, player, saves, menu, debug, fx, inventory, charWin, tradeWin, dialogueWin, journal, quests, healthHud, creation, portrait, portraitModel, profiler, hitches, resolution, spawners, clearanceCheck, minimap, fullMap, mapRenderer, mounts, riding } });   // console debugging & smoke checks
 
 const timer = new THREE.Timer(); timer.connect(document);
 const statsEl = document.getElementById('stats'), perfEl = document.getElementById('perf'); let fpsAcc = 0, fpsN = 0;
-renderer.setAnimationLoop(() => {
-  frameStart(); profiler.frameStart();   // debug mode only: per-system timing (pBegin / pEnd do nothing while it is off)
+renderer.setAnimationLoop(ts => {
+  hitches.begin(ts); frameStart(); profiler.frameStart();   // debug mode only: per-system timing (pBegin / pEnd do nothing while it is off)
   timer.update(); const dt = Math.min(Math.max(timer.getDelta(), 0), .1), t = timer.getElapsed();
   waveTime.value = t;
   if (!paused()) { gameState.time += dt; updateFood(player, dt); updateCooking(); pBegin('input'); updateInput(); pEnd(); pBegin('entities'); entities.update(dt, t); spawners.update(); pEnd(); placeName.update(player, dt); }
@@ -249,7 +251,7 @@ renderer.setAnimationLoop(() => {
   nextAnchorFrame();
   pBegin('combat'); fx.update(dt); pEnd();   // fx adds the shake after the camera is placed
   pBegin('ui'); nameLabels.update(dt); pEnd();
-  beforeRender(); profiler.renderBegin(); resolution.renderBegin(); renderer.render(scene, camera); resolution.renderEnd(); profiler.renderEnd(); afterRender(); gpuWatch();
+  beforeRender(); profiler.renderBegin(); resolution.renderBegin(); hitches.renderBegin(); renderer.render(scene, camera); hitches.renderEnd(); resolution.renderEnd(); profiler.renderEnd(); afterRender(); gpuWatch();
   pBegin('ui');
   charWin.update(dt, t); creation.update(dt, t); deathScreen.update(paused() ? 0 : dt);
   if (pendingLoot && (!pendingLoot.manager || !player.alive)) pendingLoot = null;
@@ -270,5 +272,5 @@ renderer.setAnimationLoop(() => {
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 1) { const r = renderer.info.render; perfEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${r.calls} draws · ${(r.triangles / 1000).toFixed(0)}k tris`; fpsAcc = 0; fpsN = 0; }
   resolution.update(dt);
-  pEnd(); profiler.frameEnd(dt); frameEnd();
+  pEnd(); profiler.frameEnd(dt); frameEnd(); hitches.end();
 });

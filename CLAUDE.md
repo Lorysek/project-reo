@@ -15,8 +15,12 @@ countryside (9th-10th century).
   (weapons, armor, enemies, foods, items, loot, merchants) and JSON (config.json rules,
   quests, dialogues, spawners, settlements, npcs). `tables.html` shows them as tables
   and edits the CSV files (saved into /data by the local dev server `tools/devserver.js`).
-- Everything is generated in code: no image files, no textures from disk,
-  no external models.
+- Everything the game draws is generated in code: no image files, no textures from disk,
+  no external models. Exceptions that are data, not game graphics: the painted map layers
+  in `layers/` (PNG, committed; input of the world baker) and the baked world in `world/`
+  (generated, never committed; GitHub Actions bakes it and deploys to GitHub Pages).
+  `reference/` (the novel's map) is local only and gitignored.
+- The large streamed world is planned in ARCHITECTURE-WORLD.md (branch `world-streaming`).
 - Run locally with `spustit.bat` / `tabulky.bat` (they start `node tools/devserver.js`
   on http://localhost:3000; `npx serve` also runs the game, but cannot save data).
   Opening index.html from disk (file://) does not work with ES modules.
@@ -32,9 +36,13 @@ countryside (9th-10th century).
 - Keep the CSV files UTF-8 with BOM, ";" separated, with a decimal comma (Czech Excel).
   A new column or rule needs its entry in `src/data/schema.js` (validation) and a line
   in `data/README.md`.
-- Keep the world deterministic (seeded random). All generation draws from the
-  single `rand` stream in `src/utils/random.js`, so keep the boot order in
-  `src/main.js` and never call `rand()` in module top-level code.
+- Keep the world deterministic (seeded random), with **derived seeds**: every chunk, site
+  and generation pass gets its own stream, `seedOf(worldSeed, pass, ...keys)` (e.g.
+  `seedOf(seed, 'trees', cx, cz)`, `seedOf(seed, 'site', siteId)`), so results do not
+  depend on the order of generation, the number of workers, or which region is rebaked.
+  Never use `Math.random()` for world content, and never draw random numbers in module
+  top-level code. Until the migration replaces it, today's 256 test world still draws from
+  the single `rand` stream in `src/utils/random.js` in the boot order of `src/main.js`.
 - Modules export clear functions and import what they use; no globals.
   Builders that add meshes take `scene` as their first argument; runtime
   handles go through the small `ctx = { renderer, scene, camera, entities }` object.
@@ -48,5 +56,7 @@ countryside (9th-10th century).
 
 ## Git workflow
 - Commit and push to main after I confirm a change works.
+- While the world-streaming migration runs, main gets only critical fixes (no new content
+  features); the work goes to the `world-streaming` branch, and fixes on main are merged into it.
 - Create a separate branch only when I ask for it or for large refactors;
   in that case tell me before creating it.
