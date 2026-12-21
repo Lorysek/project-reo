@@ -32,6 +32,7 @@ export function planWorldSites() {
   PROBE = makeProbe(Wd, WATER);
   SITES = planSites({ L: LAYERS, probe: PROBE, noise: NOISE, seed: CONFIG.seed, K: K(), water: WATER, reserve: dataReserve() });
   if (SITES.problems.length) console.warn('[sites]', SITES.problems.join('; '));
+  if (SITES.notes.length) console.info('[sites]', SITES.notes.join('; '));
   return SITES;
 }
 // the site water (a town's moat) for waterLevelAt

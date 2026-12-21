@@ -3,23 +3,45 @@
 // gate towers with moat bridges, a market with stalls and a well, houses, workshops, storage pits, woodpiles, gardens, an
 // optional princely court with its own enclosure on the highest ground, a cart outside the last gate. plan() is deterministic and
 // pure (no three.js, no CONFIG: K = CONFIG.sites.town). The terrain adapts as the village's does (makeTerrace): a stepped town
-// (2–3 terraces) cannot hold water in its moat, so it gets a dry ditch.
+// (2–3 terraces) cannot hold water in its moat, so it gets a dry ditch. Robust as the village (DESIGN.md §8.0): the court first,
+// on the best free sector (clear of the gate streets and the market, high, away from the water; params.courtAt overrides the
+// direction); the house and workshop counts come from the ring's own area, and when they or the court do not fit the same buildings
+// are laid out again on a ring grown up to K.grow.max[size]; only there are the lowest-priority ones left out, and reported.
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { angDist, ellipseShape, makeRing, ringLimits } from './ring.js';
 import { makeTerrace } from './terrace.js';
 import { corners, facingTo, inRect, pickWeighted, rectSegDist, rectsOverlap } from './place.js';
-import { fitRing, gateAngles, streamOf } from './village.js';
+import { fitRing, gateAngles, streamOf, widestGap } from './village.js';
 
 const TAU = Math.PI * 2, SIZES = ['medium', 'large'];
+// a stall's tries round the market square: [angle offset, share of its radius] (the first five as before step 4's fix)
+const STALL_TRIES = [...[0, .3, -.3, .6, -.6].map(d => [d, 1]), ...Array.from({ length: 62 }, (_, i) => [(i >> 1) * .1 * (i % 2 ? -1 : 1) + (i % 2 ? -.1 : .1), 1]),
+  ...Array.from({ length: 64 }, (_, i) => [(i >> 1) * .1 * (i % 2 ? -1 : 1), .72])];
 
 export function planTown(S, K) {
-  const P = S.params || {}, probe = S.probe, cx = S.x, cz = S.z, C0 = { x: cx, z: cz }, KR = K.ring, LM = KR.moat, problems = [], noise = S.noise;
-  const size = SIZES.includes(P.size) ? P.size : streamOf(S, 'size').rand() < .6 ? 'medium' : 'large', Z = K.sizes[size];
+  const P = S.params || {}, KG = K.grow, size = SIZES.includes(P.size) ? P.size : streamOf(S, 'size').rand() < .6 ? 'medium' : 'large', gMax = KG.max[size];
+  let g = 1, L = layoutTown(S, K, size, g, { specs: null, counts: null, drop: [] }), plan = { specs: L.specs, counts: L.counts, drop: [] }, why0 = L.fit.why;
+  while (!L.fit.ok && g < gMax - 1e-6) { g = Math.min(gMax, +(g + KG.step).toFixed(4)); L = layoutTown(S, K, size, g, plan); }
+  while (L.fit.left > 0) {   // at the largest ring: leave out the lowest-priority buildings until the rest fit
+    const all = [...plan.specs.houses.map((T, i) => ({ key: 'houses' + i, p: K.priority[T.type] ?? 0, area: T.w * T.d })),
+      ...plan.specs.workshops.map((T, i) => ({ key: 'workshops' + i, p: K.priority.workshop ?? 0, area: T.w * T.d }))].filter(o => !plan.drop.includes(o.key)).sort((p, q) => p.p - q.p || p.area - q.area);
+    plan = { ...plan, drop: [...plan.drop, ...all.slice(0, L.fit.left).map(o => o.key)] }; L = layoutTown(S, K, size, g, plan);
+  }
+  const dropped = plan.drop.map(k => k.startsWith('houses') ? plan.specs.houses[+k.slice(6)].type : 'workshop');
+  if (g > 1) L.notes.push(`ring grown ×${g.toFixed(2)}: at its own size ${why0} did not fit`);
+  if (dropped.length) L.problems.push(`${dropped.length} of ${plan.specs.houses.length + plan.specs.workshops.length} buildings left out at the largest ring (×${gMax}): ${dropped.join(', ')}`);
+  Object.assign(L, { grow: g, sizeAsked: size, dropped });
+  return L;
+}
+
+// one layout of the town on a ring grown by g; plan: { specs, counts } of the first layout (null there) and the keys to leave out
+function layoutTown(S, K, size, g, plan) {
+  const P = S.params || {}, probe = S.probe, cx = S.x, cz = S.z, C0 = { x: cx, z: cz }, KR = K.ring, LM = KR.moat, problems = [], notes = [], noise = S.noise, Z = K.sizes[size];
   const gs = streamOf(S, 'gates'), nGates = clamp(Math.round(P.gateAt?.length || (P.gates ?? gs.int(2, 3))), 2, 4);
   const gA = gateAngles(S, nGates, S.rot + gs.rr(0, TAU), gs, K.minGateGap * Math.PI / 180);
-  const rg = streamOf(S, 'ring'), R = (P.r ?? Z.ring) * rg.rr(.97, 1.03);
+  const rg = streamOf(S, 'ring'), R = (P.r ?? Z.ring) * rg.rr(.97, 1.03) * g;
   const lim = ringLimits(probe, cx, cz, R * 1.9, k => k === 1 ? KR.bankGap : k === 2 ? KR.shoreGap : KR.lip + 6);
-  const fit = fitRing(S, R, [K.aspect[0], (K.aspect[0] + K.aspect[1]) / 2, K.aspect[1]], K.wobble, lim, rg);
+  const fit = fitRing(S, R, [K.aspect[0], (K.aspect[0] + K.aspect[1]) / 2, K.aspect[1]], K.wobble, lim, rg, P.court && P.courtAt == null ? widestGap(gA, S.rot) : null);
   const ring = makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind, gates: gA, gateReach: 14 });
   const wallW = a => 1 - ring.side(a).lake, ditchW = a => 1 - Math.max(ring.side(a).water, ring.side(a).lake);
   const meanR = Math.sqrt(ring.area / Math.PI), Rt = ring.reach + KR.lip;
@@ -49,14 +71,23 @@ export function planTown(S, K) {
     K2.rects = [{ ...toW(0, KC.porch / 2), w: KC.len + 1.2, d: KC.wid + KC.porch + .8, ry, raise: KC.raise }, { ...toW(0, (y0 + K2.yard1) / 2), w: 2 * KC.yardHalf + .6, d: KC.yardDepth + .4, ry },
       { x: K2.granaryP.x, z: K2.granaryP.z, w: 3.4, d: 3.4, ry: K2.granaryP.ry }, { x: K2.shedP.x, z: K2.shedP.z, w: 4.6, d: 3.6, ry: K2.shedP.ry }];
     return K2; };
-  if (P.court) {
-    const cands = [], pinC = P.courtAt != null ? P.courtAt * Math.PI / 180 : null;   // params.courtAt (deg): the court's direction, else the highest ground
-    for (let i = 0; i < 48; i++) { const a = i / 48 * TAU; if (gates.some(G => angDist(G.a, a) < .55) || ring.side(a).lake > .2) continue;
-      for (const f of [KC.r, KC.r - .08, KC.r + .06]) { const K2 = placeCourt(a, f);
-        let ok = true; for (let t = 0; t < 32 && ok; t++) { const q = K2.fenceAt(t / 32 * TAU); if (ring.s(q.x, q.z) > KR.rampart[0] - 1.2) ok = false; }
-        if (ok) cands.push({ K2, h: pinC != null ? -angDist(a, pinC) - Math.abs(f - KC.r) : probe.h(K2.x, K2.z) + (S.rng('court')() - .5) * .3 }); } }
+  if (P.court) {   // params.courtAt (deg): the court's direction; else high ground, clear of the gates, away from the water
+    const cands = [], pinC = P.courtAt != null ? P.courtAt * Math.PI / 180 : null, cs = S.rng('court'), why = {}, tally = w => { why[w] = (why[w] || 0) + 1; };
+    const mR = Z.market + meanR * .06 + 1.5, streets = gates.map(G => [G.inner, C0]);
+    const bad = K2 => {
+      for (let t = 0; t < 32; t++) { const q = K2.fenceAt(t / 32 * TAU); if (ring.s(q.x, q.z) > KR.rampart[0] - 1.2) return 'fence outside the ring'; }
+      for (const [a, b] of streets) { const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z));
+        for (let k = 0; k <= n; k++) if (K2.fenceIn(a.x + (b.x - a.x) * k / n, a.z + (b.z - a.z) * k / n, K.street / 2 + .3)) return 'over a gate street'; }
+      for (let t = 0; t < 16; t++) if (K2.fenceIn(cx + Math.cos(t / 16 * TAU) * mR, cz + Math.sin(t / 16 * TAU) * mR)) return 'over the market';
+      if (K2.rects.some(r => corners(r).some(p => terrace.bankDist(p.x, p.z) < K.terrace.bank / 2 + .6))) return 'on a terrace bank';
+      return null; };
+    for (let i = 0; i < 48; i++) { const a = i / 48 * TAU; if (ring.side(a).lake > .2) { tally('on the lake side'); continue; }
+      const gc = gates.reduce((m, G) => Math.min(m, angDist(G.a, a)), Math.PI);
+      for (const f of [KC.r, KC.r - .08, KC.r + .06, KC.r - .16, KC.r + .12, KC.r - .24]) { const K2 = placeCourt(a, f), b = bad(K2); if (b) { tally(b); continue; }
+        cands.push({ K2, h: pinC != null ? -angDist(a, pinC) - Math.abs(f - KC.r) : probe.h(K2.x, K2.z) + Math.min(gc, .8) * 1.5 - ring.side(a).water * 3 - Math.abs(f - KC.r) * 2 + (cs() - .5) * .3 }); } }
     cands.sort((p, q) => q.h - p.h); court = cands[0]?.K2 || null;
-    if (court) dome = { x: court.x, z: court.z }; else problems.push('the princely court does not fit');
+    if (court) dome = { x: court.x, z: court.z };
+    else problems.push('the princely court does not fit (' + Object.entries(why).sort((p, q) => q[1] - p[1]).slice(0, 4).map(([k, v]) => `${k} ×${v}`).join(', ') + ')');
   }
   const domeAt = (x, z) => dome ? K.dome.h * (.5 + .5 * Math.cos(Math.PI * Math.min(1, Math.max(0, Math.hypot(x - dome.x, z - dome.z) - K.dome.flat) / (K.dome.R - K.dome.flat)))) : 0;
   const plateauAt = (x, z) => terrace.level(x, z) + domeAt(x, z);
@@ -67,33 +98,49 @@ export function planTown(S, K) {
   const ms = streamOf(S, 'market'), market = P.market === false ? null : (() => { const a = ms.rr(0, TAU), d = ms.rr(0, meanR * .06);
     return { x: cx + Math.cos(a) * d, z: cz + Math.sin(a) * d, r: Z.market }; })();
   const centre = market || C0, taken = [], reserve = S.reserve || [];
-  const stalls = [], well = market ? { x: market.x + Math.cos(ms.rr(0, TAU)) * market.r * .45, z: market.z + Math.sin(ms.rr(0, TAU)) * market.r * .45 } : null;
+  let stalls = []; const well = market ? { x: market.x + Math.cos(ms.rr(0, TAU)) * market.r * .45, z: market.z + Math.sin(ms.rr(0, TAU)) * market.r * .45 } : null;
   if (well) taken.push({ ...well, w: 2.6, d: 2.6, ry: 0 });
-  if (market) for (let i = 0, a0 = ms.rr(0, TAU); i < Z.stalls; i++) { const a1 = a0 + i / Z.stalls * TAU + ms.rr(-.25, .25), r = market.r * ms.rr(.8, .95), w = ms.rr(2.8, 3.2), d = ms.rr(1.9, 2.05);
-    for (const da of [0, .3, -.3, .6, -.6]) {   // off the streets: a few tries beside its place round the square
-      const a = a1 + da, p = { x: market.x + Math.cos(a) * r, z: market.z + Math.sin(a) * r }, st = { ...p, w, d, ry: facingTo(p, market) };
-      if (gates.some(G => rectSegDist(st, G.inner, market) < K.street / 2 + .4) || (court && rectSegDist(st, court.gate, market) < K.street / 2 + .4) || taken.some(t => rectsOverlap(t, st, 1))) continue;
-      stalls.push(st); taken.push(st); break; } }
+  // the stalls round the square; where the streets leave too little of its edge (many gates), the square widens (+1.5, +3) while the
+  // court's enclosure stays clear of it
+  if (market) for (const more of [0, 1.5, 3]) {
+    const mr = Z.market + more, m2 = more ? streamOf(S, 'market+' + more) : ms, got = [];
+    if (more && court && Array.from({ length: 24 }, (_, t) => t / 24 * TAU).some(t => court.fenceIn(market.x + Math.cos(t) * (mr + 1), market.z + Math.sin(t) * (mr + 1)))) break;
+    for (let i = 0, a0 = m2.rr(0, TAU); i < Z.stalls; i++) { const a1 = a0 + i / Z.stalls * TAU + m2.rr(-.25, .25), r = mr * m2.rr(.8, .95), w = m2.rr(2.8, 3.2), d = m2.rr(1.9, 2.05);
+      for (const [da, k] of STALL_TRIES) {   // off the streets: beside its place round the square, then anywhere on its edge, then closer in
+        const a = a1 + da, p = { x: market.x + Math.cos(a) * r * k, z: market.z + Math.sin(a) * r * k }, st = { ...p, w, d, ry: facingTo(p, market) };
+        if (gates.some(G => rectSegDist(st, G.inner, market) < K.street / 2 + .4) || (court && rectSegDist(st, court.gate, market) < K.street / 2 + .4) || [...taken, ...got].some(t => rectsOverlap(t, st, 1))) continue;
+        got.push(st); break; } }
+    if (got.length > stalls.length) { stalls = got; market.r = mr; }
+    if (stalls.length === Z.stalls) break;
+  }
+  taken.push(...stalls);
   // the streets: each gate to the market, the court's gate to the market
   const lanes = gates.map(G => [G.inner, centre]); if (court) lanes.push([court.gate, centre]);
   const inside = r => corners(r).every(p => ring.s(p.x, p.z) < KR.rampart[0] - 1.2) && (!market || corners(r).every(p => Math.hypot(p.x - market.x, p.z - market.z) > market.r + 1));
   const free = (r, gap) => !taken.some(t => rectsOverlap(r, t, gap)) && lanes.every(([a, b]) => rectSegDist(r, a, b) > K.street / 2) && (!court || corners(r, .8).every(p => !court.fenceIn(p.x, p.z, 1)))
     && reserve.every(q => !inRect(q.x, q.z, r, q.r)) && corners(r).every(p => terrace.bankDist(p.x, p.z) > K.terrace.bank / 2 + .6)
     && probe.clearance(r.x, r.z, K.waterGap + 3) > K.waterGap;
-  const hs = streamOf(S, 'houses'), area = ring.area;
-  const sample = (n, mk, gap, tries = 400) => { const out = [];
-    for (let i = 0; i < n; i++) { let ok = null; const T = mk(i);
+  if (market && stalls.length < Z.stalls) problems.push(`${Z.stalls - stalls.length} of ${Z.stalls} stalls do not fit (the streets cross the market)`);
+  // the buildings: the first layout draws their counts (from the ring's own area) and kinds; a grown one places the same again
+  const hs = streamOf(S, 'houses'), area = ring.area, specs = {}, counts = {}, left = { house: 0, workshop: 0 }, short = {};
+  const sample = (key, n, mk, gap, tries = 400) => { const out = [], made = [];
+    for (let i = 0; i < n; i++) { let ok = null; const T = plan.specs?.[key]?.[i] ?? mk(i); made.push(T); if (plan.drop.includes(key + i)) continue;
       for (let t = 0; t < tries && !ok; t++) { const a = hs.rr(0, TAU), r = Math.sqrt(hs.rand()) * ring.R(a), p = { x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r };
         const q = { ...T, ...p, ry: (T.faceOut ? facingTo(centre, p) : facingTo(p, centre)) + hs.rr(-.15, .15) }; if (inside(q) && free(q, gap)) ok = q; }
-      if (ok) { out.push(ok); taken.push(ok); } else if (T.need) problems.push(`a ${T.kind} does not fit`); }
-    return out; };
-  const D = K.density, count = (v, need = 1) => Math.max(need, Math.round(area / v * hs.rr(.9, 1.1)));
-  const houses = sample(count(D.houses), () => { const type = hs.rand() < K.longShare ? 'long' : pickWeighted(hs.rand, K.houseShare), T = K.types[type];
+      if (ok) { out.push(ok); taken.push(ok); } else if (T.need) left[T.kind]++; else short[key] = (short[key] || 0) + 1; }
+    specs[key] = made; counts[key] = n; return out; };
+  const D = K.density, count = (key, v, need = 1) => plan.counts?.[key] ?? Math.max(need, Math.round(area / v * hs.rr(.9, 1.1)));
+  const houses = sample('houses', count('houses', D.houses), () => { const type = hs.rand() < K.longShare ? 'long' : pickWeighted(hs.rand, K.houseShare), T = K.types[type];
     return { kind: 'house', need: true, type, w: hs.rr(T.w[0], T.w[1]), d: hs.rr(T.d[0], T.d[1]), smoke: type === 'long' || hs.rand() < K.smoke * (type === 'pit' ? 0 : 1), a: Math.round(hs.rr(0, 360)) }; }, K.houseGap);
-  const workshops = sample(count(D.workshops), i => ({ kind: 'workshop', w: hs.rr(4.2, 4.6), d: hs.rr(3.2, 3.4), forge: i % 2 === 0, a: Math.round(hs.rr(0, 360)) }), K.houseGap);
-  const gardens = sample(count(D.gardens), () => ({ kind: 'garden', w: hs.rr(5, 6), d: hs.rr(3.6, 4) }), 1.2).map(G => ({ ...G, rot: G.ry }));
-  const pits = sample(count(D.pits), () => ({ kind: 'pit', w: 2.2, d: 2.2 }), .8);
-  const woodpiles = sample(count(D.woodpiles), () => ({ kind: 'woodpile', w: 2.2, d: 1.8 }), .8).map(W => ({ ...W, ry: W.ry + Math.PI / 2 }));
+  const workshops = sample('workshops', count('workshops', D.workshops), i => ({ kind: 'workshop', need: true, w: hs.rr(4.2, 4.6), d: hs.rr(3.2, 3.4), forge: i % 2 === 0, a: Math.round(hs.rr(0, 360)) }), K.houseGap);
+  const gardens = sample('gardens', count('gardens', D.gardens), () => ({ kind: 'garden', w: hs.rr(5, 6), d: hs.rr(3.6, 4) }), 1.2).map(G => ({ ...G, rot: G.ry }));
+  const pits = sample('pits', count('pits', D.pits), () => ({ kind: 'pit', w: 2.2, d: 2.2 }), .8);
+  const woodpiles = sample('woodpiles', count('woodpiles', D.woodpiles), () => ({ kind: 'woodpile', w: 2.2, d: 1.8 }), .8).map(W => ({ ...W, ry: W.ry + Math.PI / 2 }));
+  const nLeft = left.house + left.workshop;
+  if (nLeft) problems.push(`${[left.house && `${left.house} houses`, left.workshop && `${left.workshop} workshops`].filter(Boolean).join(' and ')} do not fit: the ring is full`);
+  for (const [k, n] of Object.entries(short)) notes.push(`${n} of ${counts[k]} ${k === 'pits' ? 'storage pits' : k} left out (no room)`);
+  const fitted = { ok: !nLeft && (!P.court || !!court), left: nLeft, court: P.court ? !!court : null,
+    why: [nLeft && `${nLeft} building${nLeft > 1 ? 's' : ''}`, P.court && !court && 'the court'].filter(Boolean).join(', ') };
   // the cart: outside the last gate, beside its road
   const cart = (() => { const G = gates[gates.length - 1], q = G.at(KR.lip + K.cart.at), sx = -G.dz, sz = G.dx;
     for (const side of [K.cart.side, -K.cart.side]) { const p = { x: q.x + sx * side, z: q.z + sz * side }; if (probe.clearance(p.x, p.z, 3) > 2) return { ...p, ry: Math.atan2(G.dx, G.dz) + .35 }; }
@@ -126,7 +173,7 @@ export function planTown(S, K) {
   const fieldsNone = [];
 
   return {
-    prefab: 'town', id: S.id, name: S.name, x: cx, z: cz, size, ring, gates, R: meanR, reach: far, terrace, K, problems, moat, wet, WM, depth,
+    prefab: 'town', id: S.id, name: S.name, x: cx, z: cz, size, ring, gates, R: meanR, reach: far, terrace, K, problems, notes, fit: fitted, specs, counts, moat, wet, WM, depth,
     market, stalls, well, houses, workshops, gardens, pits, woodpiles, court, cart, bridges, siltAt, plateauAt, fields: fieldsNone,
     settlement: { radius: meanR + 7 },
     sideAt: a => ({ wall: wallW(a), ditch: ditchW(a) }),

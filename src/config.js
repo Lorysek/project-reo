@@ -110,6 +110,10 @@ const CODE = {
       sizes: { small: { houses: [4, 7], ring: 0, reach: 15, fields: [1, 2] }, medium: { houses: [8, 13], ring: 22, reach: 20, fields: [2, 4] },
                large: { houses: [14, 20], ring: 30, reach: 24, fields: [4, 6] } },   // ring: the palisade's mean radius; reach: an open village's
       palisadeChance: { small: 0, medium: .5, large: 1 },
+      // when the houses, the court or the well do not fit: the ring grows by step (a share of its radius) up to max[size]; only there
+      // are houses left out, the lowest priority first (DESIGN.md §8.0)
+      grow: { step: .04, max: { small: 1.3, medium: 1.6, large: 1.35 } },   // medium: up to a large ring for a court with 3 gates by water
+      priority: { long: 7, log: 6, wattle: 5, workshop: 4, barn: 3, pit: 2, granary: 1 },
       houseMix: { house: .74, longhouse: .1, workshop: .07, granary: .05, barn: .04 },   // params.houseMix overrides these weights
       houseShare: { log: .45, wattle: .3, pit: .25 },                                    // a 'house' is one of these
       types: { log: { w: [4.6, 5.2], d: [3.8, 4.2] }, wattle: { w: [4.2, 4.8], d: [3.4, 3.8] }, pit: { w: [3.6, 4.1], d: [3.6, 4.1] },
@@ -135,6 +139,9 @@ const CODE = {
       sizes: { medium: { ring: 34, stalls: 3, market: 7 }, large: { ring: 46, stalls: 4, market: 8.5 } },   // ring: the mean radius
       aspect: [1.25, 1.75], wobble: .055, minGateGap: 60,
       density: { houses: 410, workshops: 1650, pits: 1250, woodpiles: 820, gardens: 1650 },   // one per so many square units inside the ring
+      // the counts come from the ring's own area; when the houses, workshops or the court do not fit, the ring grows as a village's
+      grow: { step: .04, max: { medium: 1.45, large: 1.3 } },
+      priority: { long: 6, log: 5, workshop: 4, wattle: 3, pit: 2 },
       houseShare: { log: .45, wattle: .3, pit: .25 }, longShare: .17, smoke: .1,
       types: { log: { w: [4.8, 5.2], d: [3.8, 4.2] }, wattle: { w: [4.4, 4.6], d: [3.6, 3.6] }, pit: { w: [3.6, 4], d: [3.6, 4] }, long: { w: [7, 7.5], d: [4.2, 4.4] } },
       street: 3.2, houseGap: 1.6, waterGap: 4,

@@ -31,7 +31,7 @@ export function roadsAt(L, water, site) {
 // L: the layer set; probe: sites/probe.js; noise: { hash2, vnoise, fbm }; seed: the world seed; K: { village, town, rocktown };
 // water: worldgen/water.js; reserve: { siteId: [{ x, z, r }] } points the data puts there (fire pit, NPCs) to keep clear
 export function planSites({ L, probe, noise, seed, K, water, reserve = {} }) {
-  const sites = [], problems = [];
+  const sites = [], problems = [], notes = [];
   for (const s of L.V.sites) {
     const pf = PREFABS[s.prefab]; if (!pf) { problems.push(`site "${s.id}": no prefab "${s.prefab}"`); continue; }
     const S = { id: s.id, name: s.name || s.id, x: s.x, z: s.z, rot: (s.rot || 0) * Math.PI / 180, params: s.params || {}, style: s.params?.style,
@@ -39,20 +39,21 @@ export function planSites({ L, probe, noise, seed, K, water, reserve = {} }) {
       roads: roadsAt(L, water, s), reserve: reserve[s.id] || [], others: sites.map(q => ({ x: q.x, z: q.z, r: (q.R || 0) + 12 })) };
     const P = pf.plan(S, K[s.prefab]);
     for (const m of P.problems || []) problems.push(`site "${s.id}" (${s.prefab}): ${m}`);
+    for (const m of P.notes || []) notes.push(`site "${s.id}" (${s.prefab}): ${m}`);
     sites.push(P);
   }
-  return combine(sites, problems);
+  return combine(sites, problems, notes);
 }
 
 const box = (P, pad = 0) => { const r = (P.reach || P.R || 0) + pad; return { x0: P.x - r, x1: P.x + r, z0: P.z - r, z1: P.z + r }; };
 const inBox = (b, x, z) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1;
 
 // the hooks of all sites in one object; each hook asks only the sites whose box holds the point
-export function combine(sites, problems = []) {
+export function combine(sites, problems = [], notes = []) {
   const B = sites.map(P => box(P, 2)), byId = Object.fromEntries(sites.map(P => [P.id, P]));
   const any = (name, x, z) => { for (let i = 0; i < sites.length; i++) { const f = sites[i][name]; if (f && inBox(B[i], x, z) && f(x, z)) return true; } return false; };
   return {
-    sites, problems, byId,
+    sites, problems, notes, byId,
     settlements: sites.filter(P => SETTLEMENT_PREFABS.includes(P.prefab)),
     // terrain: [{ ...box, fn(h, x, z, riverDist, lakeDist, riverHalfWidth) }] for worldgen/elevation.js applyStamps
     stamps: sites.filter(P => P.stamp).map(P => ({ ...box(P), fn: P.stamp })),

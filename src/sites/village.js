@@ -4,6 +4,10 @@
 // streams) and cheap: the game runs it at boot, the baker (step 5) the same way. It adapts to the ground the probe reports:
 // one tilted terrace or 2–3 stepped ones, a ring pulled in along a river (the palisade on the bank, no ditch: the river is the
 // moat) or a lake (no wall: a waterfront with jetties), no house within `waterGap` of the water.
+// Robust for any seed, size and ground (DESIGN.md §8.0): the court is placed first (the sector farthest from the gates and their
+// lanes, on high ground, away from the water; params.courtAt only overrides the direction), then the well and the houses; when
+// something does not fit, the whole layout is redone on a ring grown in steps of K.grow.step up to K.grow.max[size]; only at that
+// size are the lowest-priority houses (K.priority) left out, and the plan reports them. A small village with a court becomes medium.
 // Pure: no three.js, no CONFIG (K = CONFIG.sites.village is passed in).
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { angDist, ellipseShape, fitScore, makeRing, ringLimits } from './ring.js';
@@ -26,34 +30,52 @@ export function gateAngles(S, n, a0, g, minGap) {
     for (let j = 0; j < n; j++) if (i !== j && angDist(out[i], out[j]) < minGap) out[i] += Math.sign(Math.atan2(Math.sin(out[i] - out[j]), Math.cos(out[i] - out[j])) || 1) * .04; }
   return out;
 }
-// the middle of the widest arc between the gates (a court, the far side of a one-gate village)
+// the middle of the widest arc between the gates (where a court goes when nothing pins it)
 export function widestGap(gates, fallback) {
   if (!gates.length) return fallback;
   const a = gates.map(q => ((q % TAU) + TAU) % TAU).sort((p, q) => p - q); let best = -1, mid = fallback;
   for (let i = 0; i < a.length; i++) { const p = a[i], q = i + 1 < a.length ? a[i + 1] : a[0] + TAU; if (q - p > best) { best = q - p; mid = (p + q) / 2; } }
   return mid;
 }
-// fit an ellipse ring of radius R to the ground: rotations × aspects, the least clipped and the flattest wins (seed breaks ties)
-export function fitRing(S, R, aspects, wobble, lim, g) {
+// fit an ellipse ring of radius R to the ground: rotations × aspects, the least clipped and the flattest wins (seed breaks ties);
+// roomFor (an angle): a site that wants a court there (not pinned by params.courtAt) prefers its long axis that way
+export function fitRing(S, R, aspects, wobble, lim, g, roomFor = null) {
   const ph = [g.rr(0, TAU), g.rr(0, TAU)]; let best = null;
   for (let ai = 0; ai < aspects.length; ai++) for (let ri = 0; ri < 8; ri++) {
     const rot = S.rot + ri / 8 * Math.PI + g.rr(-.1, .1), shape = ellipseShape(R, aspects[ai], rot, wobble, ph);
-    const sc = fitScore(S.probe, S.x, S.z, shape, lim) + g.rand() * .2;
+    const sc = fitScore(S.probe, S.x, S.z, shape, lim) + g.rand() * .2 + (roomFor == null ? 0 : 6 * (1 - shape(roomFor) / (R * Math.sqrt(aspects[ai]))));
     if (!best || sc < best.sc) best = { sc, shape, aspect: aspects[ai], rot };
   }
   return best;
 }
 
 export function planVillage(S, K) {
-  const P = S.params || {}, probe = S.probe, cx = S.x, cz = S.z, C = { x: cx, z: cz }, KR = K.ring, problems = [];
-  const size = SIZES.includes(P.size) ? P.size : streamOf(S, 'size').rand() < .45 ? 'small' : 'medium', Z = K.sizes[size];
+  const P = S.params || {}, KG = K.grow, size0 = SIZES.includes(P.size) ? P.size : streamOf(S, 'size').rand() < .45 ? 'small' : 'medium';
+  const size = P.court && size0 === 'small' ? 'medium' : size0, gMax = KG.max[size];   // a court needs at least a medium village
+  let g = 1, drop = [], L = layoutVillage(S, K, size, g, drop); const why0 = L.fit.why;
+  while (!L.fit.ok && g < gMax - 1e-6) { g = Math.min(gMax, +(g + KG.step).toFixed(4)); L = layoutVillage(S, K, size, g, drop); }
+  while (L.fit.housesLeft > 0) {   // at the largest ring: leave out the lowest-priority houses until the rest fit
+    const order = L.want.map((H, i) => ({ i, p: K.priority[H.type] ?? 0, area: H.w * H.d })).filter(o => !drop.includes(o.i)).sort((p, q) => p.p - q.p || p.area - q.area);
+    drop = [...drop, ...order.slice(0, L.fit.housesLeft).map(o => o.i)]; L = layoutVillage(S, K, size, g, drop);
+  }
+  if (size !== size0) L.notes.push(`size ${size0} → ${size}: a princely court needs at least a medium village`);
+  if (g > 1) L.notes.push(`ring grown ×${g.toFixed(2)}: at its own size ${why0} did not fit`);
+  if (drop.length) L.problems.push(`${drop.length} of ${L.want.length} houses left out at the largest ring (×${gMax}): ${drop.map(i => L.want[i].type).join(', ')}`);
+  Object.assign(L, { grow: g, sizeAsked: size0, dropped: drop.map(i => L.want[i].type) });
+  return L;
+}
+
+// one layout of the village on a ring grown by g (1 = the size's own); drop: indices of the wanted houses to leave out
+function layoutVillage(S, K, size, g, drop) {
+  const P = S.params || {}, probe = S.probe, cx = S.x, cz = S.z, C = { x: cx, z: cz }, KR = K.ring, problems = [], notes = [], Z = K.sizes[size];
   const palisade = P.palisade ?? (Z.ring > 0 && streamOf(S, 'palisade').rand() < K.palisadeChance[size]);
   const gs = streamOf(S, 'gates'), nGates = palisade ? clamp(Math.round(P.gateAt?.length || (P.gates ?? (gs.rand() < .2 ? 1 : gs.rand() < .8 ? 2 : 3))), 1, 3) : 0;
   const gA = gateAngles(S, Math.max(1, nGates), S.rot + gs.rr(0, TAU), gs, KR.minGateGap * Math.PI / 180);
   // the ring (or, for an open village, the circle the houses keep inside)
-  const rg = streamOf(S, 'ring'), R = palisade ? Math.max(14, Z.ring || 22) * rg.rr(.96, 1.04) : Z.reach * rg.rr(.92, 1.08);
+  const rg = streamOf(S, 'ring'), R = (palisade ? Math.max(14, Z.ring || 22) * rg.rr(.96, 1.04) : Z.reach * rg.rr(.92, 1.08)) * g;
   const lim = ringLimits(probe, cx, cz, R * 1.4, k => !palisade ? K.waterGap + 1 : k === 1 ? KR.bankGap : k === 2 ? KR.shoreGap : KR.outerReach + 2);
-  const fit = fitRing(S, R, palisade ? KR.aspect : [1, 1.1], KR.wobble, lim, rg);
+  const roomFor = P.court && P.courtAt == null ? widestGap(palisade ? gA.slice(0, nGates) : S.roads.map(r => r.a), S.rot + Math.PI) : null;
+  const fit = fitRing(S, R, palisade ? KR.aspect : [1, 1.1], KR.wobble, lim, rg, roomFor);
   const ring = makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind, gates: palisade ? gA : [], gateReach: 14 });
   const wallW = a => 1 - ring.side(a).lake, ditchW = a => 1 - Math.max(ring.side(a).water, ring.side(a).lake);
   const gates = ring.gates.map(G => ({ ...G, R: Math.hypot(G.P.x - cx, G.P.z - cz), crest: G.P, inner: G.at(KR.innerReach), outer: G.at(KR.outerReach) }));
@@ -75,27 +97,42 @@ export function planVillage(S, K) {
   // a place at angle a, a fraction f of the ring's radius there (or r units), facing the centre
   const polarAt = (a, r) => ({ x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r });
 
-  // the princely court: in the widest arc between the gates, its front toward the centre
+  // the princely court, placed first: the directions farthest from the gates (an open village: its roads) and their lanes, on high
+  // ground and away from the water (params.courtAt pins the direction); per direction its usual depth (K.court.r of the radius) first,
+  // then from the ring's edge inward; the granary and shed round the ring as in Radim, else compact beside the yard
   let court = null;
   if (P.court) {
-    const KC = K.court, a0 = P.courtAt != null ? P.courtAt * Math.PI / 180 : widestGap(gA.slice(0, Math.max(1, nGates)), S.rot + Math.PI);   // params.courtAt (deg) pins it
-    const why = {};
-    for (const da of [0, .15, -.15, .3, -.3, .45, -.45, .6, -.6]) {
-      const a = a0 + da, r = KC.r * (palisade ? ring.R(a) : R), p = polarAt(a, r), ry = facingTo(p, C), c = Math.cos(ry), s = Math.sin(ry);
+    const KC = K.court, why = {}, Ra = a => palisade ? ring.R(a) : R, ways = palisade ? gA.slice(0, nGates) : S.roads.length ? S.roads.map(r => r.a) : [gA[0]];
+    const clear = a => ways.reduce((m, q) => Math.min(m, angDist(a, q)), Math.PI);
+    let angles;
+    if (P.courtAt != null) { const a0 = P.courtAt * Math.PI / 180; angles = [0, .15, -.15, .3, -.3, .45, -.45, .6, -.6].map(d => a0 + d); }
+    else { const cs = streamOf(S, 'court'), h0 = probe.h(cx, cz), cand = [];
+      for (let i = 0; i < 48; i++) { const a = i / 48 * TAU, p = polarAt(a, Ra(a) * .6), sd = ring.side(a);
+        cand.push({ a, sc: Math.min(clear(a), 1.6) * 3 + clamp(probe.h(p.x, p.z) - h0, -2, 2) * .5 - (sd.water + sd.lake) * 3 + cs.rand() * .05 }); }
+      angles = cand.sort((p, q) => q.sc - p.sc).map(q => q.a); }
+    const y0 = KC.wid / 2 + KC.porch, yard1 = y0 + KC.yardDepth;
+    const make = (a, rc, compact) => {
+      const p = polarAt(a, rc), ry = facingTo(p, C), c = Math.cos(ry), s = Math.sin(ry), k = rc / (KC.r * Ra(a));
       const toW = (lx, lz) => ({ x: p.x + lx * c + lz * s, z: p.z - lx * s + lz * c });
-      const sub = (da2, f) => { const q = polarAt(a + da2 * Math.PI / 180, f * (palisade ? ring.R(a + da2 * Math.PI / 180) : R)); return { ...q, ry: facingTo(q, C) }; };
-      const K2 = { ...KC, ...p, ry, toW, granaryP: sub(KC.granary.da, KC.granary.r), shedP: sub(KC.shed.da, KC.shed.r) };
-      const y0 = K2.wid / 2 + K2.porch; K2.yard1 = y0 + K2.yardDepth;
-      const rects = [
-        { ...toW(0, K2.porch / 2), w: K2.len + 1.2, d: K2.wid + K2.porch + .8, ry, raise: K2.raise },
-        { ...toW(0, (y0 + K2.yard1) / 2), w: 2 * K2.yardHalf + .6, d: K2.yardDepth + .4, ry },
+      const ring1 = (da2, f) => { const b = a + da2 * Math.PI / 180, q = polarAt(b, f * k * Ra(b)); return { ...q, ry: facingTo(q, C) }; };
+      const beside = (side, w) => { const q = toW(side * (KC.yardHalf + w / 2 + 1.4), (y0 + yard1) / 2); return { ...q, ry: facingTo(q, C) }; };
+      const K2 = { ...KC, ...p, ry, toW, yard1, granaryP: compact ? beside(-1, 3.4) : ring1(KC.granary.da, KC.granary.r), shedP: compact ? beside(1, 4.6) : ring1(KC.shed.da, KC.shed.r) };
+      K2.rects = [
+        { ...toW(0, KC.porch / 2), w: KC.len + 1.2, d: KC.wid + KC.porch + .8, ry, raise: KC.raise },
+        { ...toW(0, (y0 + yard1) / 2), w: 2 * KC.yardHalf + .6, d: KC.yardDepth + .4, ry },
         { x: K2.granaryP.x, z: K2.granaryP.z, w: 3.4, d: 3.4, ry: K2.granaryP.ry },
         { x: K2.shedP.x, z: K2.shedP.z, w: 4.6, d: 3.6, ry: K2.shedP.ry }];
-      const fits = (q, i) => insideOK(q) && freeOK(q, .6, K.gateLane - 1, i === 1);
-      if (rects.every(fits)) { court = K2; court.rects = rects; rects.forEach(take); break; }
-      const bad = rects.findIndex((q, i) => !fits(q, i)), w = ['hall', 'yard', 'granary', 'shed'][bad] + ' ' + whyNot(rects[bad], .6, K.gateLane - 1); why[w] = (why[w] || 0) + 1;
-    }
-    if (!court) problems.push('the princely court does not fit (' + Object.entries(why).map(([k, v]) => `${k} ×${v}`).join(', ') + ')');
+      return K2; };
+    const fits = (q, i) => insideOK(q) && freeOK(q, .6, K.gateLane - 1, i === 1) && !inRect(cx, cz, q, 3);
+    search: for (const a of angles) {
+      const r0 = KC.r * Ra(a), rmax = (palisade ? ring.R(a) + KR.innerReach - .4 : R) - (KC.wid / 2 + .7), rs = [r0];
+      for (let r = rmax; r > r0 * .6; r -= 1.5) if (Math.abs(r - r0) > .5) rs.push(r);
+      for (const compact of [false, true]) for (const rc of rs) {
+        const K2 = make(a, rc, compact);
+        if (K2.rects.every(fits)) { court = K2; K2.rects.forEach(take); break search; }
+        const bad = K2.rects.findIndex((q, i) => !fits(q, i)), q = K2.rects[bad];
+        const w = ['hall', 'yard', 'granary', 'shed'][bad] + ' ' + (inRect(cx, cz, q, 3) ? 'on the centre' : whyNot(q, .6, K.gateLane - 1)); why[w] = (why[w] || 0) + 1; } }
+    if (!court) problems.push('the princely court does not fit (' + Object.entries(why).sort((p, q) => q[1] - p[1]).slice(0, 4).map(([k, v]) => `${k} ×${v}`).join(', ') + ')');
   }
   // the hitching post: inside, a little beside gate A
   let hitch = null;
@@ -109,18 +146,21 @@ export function planVillage(S, K) {
   let well = null;
   { const w = streamOf(S, 'well');
     for (let t = 0; t < 40 && !well; t++) { const p = polarAt(w.rr(0, TAU), K.well.r + w.rr(-.5, 1)), r = { ...p, w: 2.4, d: 2.4, ry: 0 };
-      if (insideOK(r) && freeOK(r, .6, K.gateLane - .8)) { well = { ...p, ry: w.rr(0, 3) }; take(r); } } }
+      if (insideOK(r) && freeOK(r, .6, K.gateLane - .8)) { well = { ...p, ry: w.rr(0, 3) }; take(r); } }
+    if (!well) problems.push('the well does not fit'); }
   // houses: the mix by weight, the largest first, round the green facing the centre
   const hs = streamOf(S, 'houses'), nHouses = P.houses ?? hs.int(Z.houses[0], Z.houses[1]), mix = { ...K.houseMix, ...(P.houseMix || {}) }, want = [];
   for (let i = 0; i < nHouses; i++) { const kind = pickWeighted(hs.rand, mix), type = kind === 'house' ? pickWeighted(hs.rand, K.houseShare) : kind === 'longhouse' ? 'long' : kind, T = K.types[type];
     want.push({ type, w: hs.rr(T.w[0], T.w[1]), d: hs.rr(T.d[0], T.d[1]), smoke: (type === 'log' || type === 'long' || type === 'wattle') && hs.rand() < K.smoke, forge: type === 'workshop' && hs.rand() < .5, a: Math.round(hs.rr(0, 360)) }); }
-  want.sort((p, q) => q.w * q.d - p.w * p.d);
+  const wanted = want.slice(), placeOrder = want.filter((H, i) => !drop.includes(i)).sort((p, q) => q.w * q.d - p.w * p.d);
   const houses = [], left = [], r1 = a => (palisade ? ring.R(a) + KR.innerReach - 1.2 : R) * .98;
-  for (const H of want) { let ok = null;
+  for (const H of placeOrder) { let ok = null;
     for (let t = 0; t < 260 && !ok; t++) { const a = hs.rr(0, TAU), r = hs.rr(K.green + 2 + H.d / 2, Math.max(K.green + 3, r1(a) - H.w / 2)), p = polarAt(a, r), q = { ...H, ...p, ry: facingTo(p, C) + hs.rr(-.12, .12) };
       if (insideOK(q, K.green + H.d / 2) && freeOK(q)) ok = q; }
     if (ok) houses.push(take(ok)); else left.push(H.type); }
-  if (left.length) problems.push(`${left.length} of ${want.length} houses do not fit (${left.join(', ')}): the ring is full`);
+  if (left.length) problems.push(`${left.length} of ${placeOrder.length} houses do not fit (${left.join(', ')}): the ring is full`);
+  const fitted = { ok: !left.length && (!P.court || !!court) && !!well, housesLeft: left.length, court: P.court ? !!court : null, well: !!well,
+    why: [left.length && `${left.length} house${left.length > 1 ? 's' : ''}`, P.court && !court && 'the court', !well && 'the well'].filter(Boolean).join(', ') };
   // gardens and log stacks among the houses
   const gardens = [], logStacks = [];
   for (let i = 0, n = size === 'small' ? 1 : hs.int(K.gardens[0], K.gardens[1]); i < n; i++) { let ok = null;
@@ -177,7 +217,7 @@ export function planVillage(S, K) {
   const nearSite = (x, z, pad) => { const dx = x - cx, dz = z - cz; return dx * dx + dz * dz < (ring.reach + pad) ** 2; };
 
   return {
-    prefab: 'village', id: S.id, name: S.name, x: cx, z: cz, size, palisade, ring, gates, R: meanR, reach: far, terrace, K, problems,
+    prefab: 'village', id: S.id, name: S.name, x: cx, z: cz, size, palisade, ring, gates, R: meanR, reach: far, terrace, K, problems, notes, fit: fitted, want: wanted,
     houses, court, well, gardens, logStacks, hitch, dummies, fields, jetties, puddles: palisade ? KR.puddles : 0,
     settlement: { radius: (palisade ? meanR : R) + 7 },
     sideAt: a => ({ wall: wallW(a), ditch: ditchW(a) }),

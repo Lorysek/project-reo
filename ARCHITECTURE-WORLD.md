@@ -906,7 +906,7 @@ In it (positions from `mapa.jpg`, in world units):
 | Risk | Impact | Mitigation |
 |---|---|---|
 | **Water at many levels** (today one `WL` everywhere) | Touches terrain, shore shader, waves, wading, walk grid, map, paths | Step 1 routes everything through `waterLevelAt`; rapids instead of sloped planes |
-| **Generic prefabs vs. today's look**: Radim and Lhota were hand-tuned to one spot; a generator must work for ~90 places | Odd layouts on slopes and banks | `tools/sites.html` (step 4) shows any seed and params; a check in `verify.js` that every site fits (slope, water, overlap) and a list of the failures to fix by params |
+| **Generic prefabs vs. today's look**: Radim and Lhota were hand-tuned to one spot; a generator must work for ~90 places | Odd layouts on slopes and banks | `tools/sites.html` (step 4) shows any seed and params; a check in `verify.js` that every site fits (slope, water, overlap) and a list of the failures to fix by params (the site part exists since step 4: the prefabs grow their ring and place the court first, `verify.js --sweep` / `--real`, DESIGN.md §8.0, §8.0.4) |
 | **Mountains up to 40 in an orthographic iso view** (today 18.5 at view height 36) | Occlusion, unreadable ground | Ridges and plateaus instead of cones; the occlusion silhouette; the camera does not change |
 | **Painting 736 screens** | The long pole | Region first; ridges and rivers as vectors (few clicks); forests, ground and spawn zones as coarse paint; villages, fields, roads and crossings generated |
 | **The map has no roads** | Roads must be drawn or generated | `autoRoads` links every village to its nearest neighbours and the towns; you draw only the main roads |

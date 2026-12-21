@@ -337,32 +337,51 @@ and a new village is a new site entry.
 - **Meshes** (`sites/build/`), each site in its own random stream `inStream(['site', id])`: `buildSites(scene)` (villages:
   `build/village.js` with `court.js` and `hitching.js`; towns: `build/town.js`), the rock town (`build/rocktown.js`, from
   `world/rocks.js`), the fire pits (`build/firePits.js`, §32). The crossings are not sites (§8.5).
-- **Problems** (`SITES.problems`, one console warning at boot, listed by the debug page): a house, a court or a hitching post that does
-  not fit, a moat that became a dry ditch on stepped terraces.
+- **Fitting** (`planVillage` / `planTown` around `layoutVillage` / `layoutTown`, `CONFIG.sites.<prefab>.grow` and `.priority`):
+  - **The court first.** With `params.court` the court's space is reserved before any house. Without `courtAt` it goes where it fits
+    best, away from the ways in (the gates, in an open village the roads) and the gate lanes, on higher ground, away from the water
+    (village: 48 directions scored by the clearance from the ways, the height and the water, radii from the outermost that fits
+    inward, the granary and shed round the ring or, where the ring is tight, beside the yard; town: the same directions × a few
+    radii, the fence clear of the wall, the gate streets, the market and the terrace banks). The ring also turns to put its long
+    axis toward the widest arc between the gates (`fitRing`'s `roomFor`). `gateAt` and `courtAt` stay as overrides; a pinned
+    court tries the directions nearest its angle first.
+  - **A small village with a court becomes medium** (a note says so): a court needs at least a medium ring.
+  - **The ring grows** when the planned buildings or the court do not fit: the whole layout is planned again with the mean radius
+    × 1.04, 1.08 … up to `grow.max` per size (village small 1.3, medium 1.6, large 1.35; town medium 1.45, large 1.3). Each
+    try is a fresh layout from the site's own streams, so the result is still deterministic.
+  - **Only at the largest ring are buildings left out**, the lowest priority first (village: granary, pit house, barn, workshop,
+    wattle, log, long house; town: pit, wattle, workshop, log, long house), and a **problem** names them.
+  - **The market** (town): a stall the streets push off its place tries round the whole square, then a ring nearer its middle; if
+    stalls are still missing the square widens (+1.5, +3) as long as the court's fence stays clear of it.
+  - The plan carries `grow` (the factor), `sizeAsked` and `dropped`; the notes go to `SITES.notes`.
+- **Problems** (`SITES.problems`, one console warning at boot, listed by the debug page and `tools/bake/verify.js`): buildings left
+  out at the largest ring, a court that does not fit even then (with the reasons counted: "fence outside the ring ×…", "over a gate
+  street ×…"), a hitching post or stalls that do not fit, a moat that became a dry ditch on stepped terraces. **Notes**
+  (`SITES.notes`, `console.info`): what the plan changed to make everything fit (the size raised, the ring grown, and why).
 
 ### 8.0.1 Params (ARCHITECTURE-WORLD.md §9.2)
 | Prefab | Param | Values (default) |
 |---|---|---|
 | village | `size` | `small` / `medium` / `large` (seeded, 45 % small): houses 4–7 / 8–13 / 14–20, ring mean radius — / 22 / 30, fields 1–2 / 2–4 / 4–6 |
 | | `palisade` | small no, large yes, medium 50 % (seeded) |
-| | `gates`, `gateAt` | 1–3 (seeded); `gateAt` pins them |
-| | `court`, `courtAt` | no; in the middle of the widest arc between the gates, at half the ring's radius, or at `courtAt` (deg) |
+| | `gates`, `gateAt` | 1–3 (seeded); `gateAt` pins them (an override) |
+| | `court`, `courtAt` | no; placed first, away from the ways in and the water (§8.0 Fitting); `courtAt` (deg) pins its direction; a small village with a court is planned medium |
 | | `houseMix`, `houses` | the weights of the house kinds (log, wattle, pit, long, workshop, granary, barn); an exact count |
 | | `dummies`, `hitching` | the training dummies outside gate A (§11.3), the hitching post inside beside it (§8.6) |
 | | `style` | `inland` / `lake` |
 | town | `size` | `medium` / `large` (seeded, 60 % medium): ring mean radius 34 / 46, market stalls 3 / 4, market radius 7 / 8.5 |
-| | `gates`, `gateAt` | 2–4 |
+| | `gates`, `gateAt` | 2–4; `gateAt` pins them (an override) |
 | | `moat` | `none` / `dug` / `river` / `lake` (default: river near a river, lake near a lake, else dug); a dry ditch on stepped terraces |
-| | `court`, `courtAt` | no; on the highest natural ground between the gates, on a low mound, or toward `courtAt` |
+| | `court`, `courtAt` | no; placed first, on high ground away from the gates, the streets and the water, on a low mound; `courtAt` pins its direction |
 | | `market` | yes |
 | rocktown | `r` | its radius (15) |
 
 ### 8.0.2 Radim and Lhota in the test world (`tools/bake/fromLayout.js` writes their entries)
 - **Radim**: `village`, `size: large, court, palisade, gateAt [30, 210], courtAt 300, dummies, hitching`: the old village's gate axis
-  and court side; 11 houses (3 of the 14 drawn do not fit beside the court in a ring of radius 30: reported), the court, the well,
-  gardens, log stacks, fields outside, the dummies and the hitching post.
+  and court side; all 14 houses (at radius 30 three did not fit beside the court: the ring grows ×1.08 to a mean radius of 33.1, a
+  note), the court, the well, gardens, log stacks, fields outside, the dummies and the hitching post.
 - **Lhota**: `town`, `size: large, moat: dug, gateAt [243, 50], court, courtAt 354, market`, `rot` −10: the old gates (A faces the
-  ford), the court in the east, 17 houses, workshops, 3 stalls, the wet moat with its bridges.
+  ford), the court in the east, 17 houses, workshops, 4 stalls (the 4th found room beside the fire pit), the wet moat with its bridges.
 - Their ground is now in the layers: the test world's guide elevation holds Radim's knoll (a terrace 6.4 high, r 30 × 1.23) and Lhota's
   hill (plateau 12, the old oval × 1.144, lip 14, flanks 17–27, wider at the gates), grown to the prefabs' larger rings (the means
   were 25 and 39.5).
@@ -370,12 +389,40 @@ and a new village is a new site entry.
   `CONFIG.world.start`.
 
 ### 8.0.3 The debug page (`tools/sites.html`, `tools/sites.js`)
-One site on test ground (flat, a 6° slope, a 14° slope, a river bank, a lake shore, a hill top) with a road from any direction: the
-prefab, the seed and the params on the left; the 2D plan (the ground after the stamps and pads, water, the wall, the shapes the map
-draws, gates, the storage pits, the reach), a 3D view of the same as blocks, and the plan's numbers and problems. The prefabs run unchanged, as at boot. The rock town shows
+One site on test ground (flat, a 6° slope, a 14° slope, a river bank, a lake shore, a hill top; `tools/sitesGround.js`, shared with
+`tools/bake/verify.js`) with a road from any direction: the prefab, the seed and the params on the left; the 2D plan (the ground after
+the stamps and pads, water, the wall, the shapes the map draws, gates, the storage pits, the reach), a 3D view of the same as blocks,
+and the plan's numbers (the size asked for if it was raised, the ring's growth, the buildings left out), problems and notes. The
+prefabs run unchanged, as at boot. The rock town shows
 its sandstone disk only (its pillars need the game world). A failing stage (plan, report, 2D, 3D) does not blank the others; its
 full error and stack show in Result. The 2D canvas is sized in whole device pixels (with a fractional `devicePixelRatio` such as
 1.25, CSS size × ratio is fractional and the pixel loop overran the buffer: "offset is out of bounds").
+
+### 8.0.4 The site check (`tools/bake/verify.js`)
+Node, no browser (the game's modules with a `fetch` for `file:` URLs); exit code 1 on a failure: a court asked for and not placed,
+a building left out, an error. Growth, raised sizes and the other problems are listed, not failures.
+- `node tools/bake/verify.js`: the sites of the layer set the game uses, planned as at boot.
+- `--sweep [n]`: every prefab on every test ground × seeds 1…n (10) × size × (open, 1–3 gates) × court on / off for villages,
+  size × 2–4 gates × court for towns, and the rock town: 2 220 plans, about 90 s.
+- `--real [n]`: the planned real sites: Brod nad Šumnou (village, large, court, palisade, 2 gates; river, flat and slope ground),
+  Kamenný Brod (town, large, 3 gates, river moat, court), Dvojhradí (town, large, 4 gates, river moat, court), Králův Dvůr (town,
+  large, 2 gates, no moat, court, 14° slope).
+- `--json <file>`: every plan's result.
+
+**Result** (2026-12-21): the sweep has **0 failures** (before: 54 courts missing, mostly medium towns, and villages leaving 1–4
+buildings out). Ring growth, plans grown / all, mean and largest factor of those grown:
+
+| | grown | mean | max |
+|---|---|---|---|
+| village small (with a court: planned medium, 240 / 240) | 3 / 240 · with a court 230 / 240 | 1.04 · 1.29 | 1.04 · 1.56 |
+| village medium | 169 / 240 · with a court 230 / 240 | 1.14 · 1.29 | 1.28 · 1.56 |
+| village large | 38 / 240 · with a court 219 / 240 | 1.05 · 1.12 | 1.08 · 1.32 |
+| town medium | 0 / 180 · with a court 180 / 180 | — · 1.12 | — · 1.44 |
+| town large | 0 / 180 · with a court 5 / 180 | — · 1.06 | — · 1.08 |
+
+The only other problem is the dry ditch on stepped terraces (120 towns on the 14° slope and the hill top). The real sites, seeds
+1–10: every court placed, no building left out, no problem; Brod nad Šumnou grows ×1.00–1.28 (15–20 houses), Kamenný Brod
+×1.00–1.08, Dvojhradí ×1.00–1.04, Králův Dvůr not at all; every town has its 4 stalls.
 
 The village builder's look (`sites/build/village.js`, the same for every village):
 
@@ -411,7 +458,7 @@ The village builder's look (`sites/build/village.js`, the same for every village
 - `buildGateTower(scene, g, T)` takes optional sizes `T = { B, P, wallH, passH, steps }`; Radim's towers use the defaults above, Lhota's are larger (§34.3).
 
 ### 8.4 Princely court
-- **Placement** (`params.court`): in the widest arc between the gates or at `courtAt`, at half the ring's radius (Radim: 300°), facing the centre, on a pad **raised 0.35**, with open space in front of it.
+- **Placement** (`params.court`): reserved before the houses, away from the gates, the roads and the water, or toward `courtAt` (Radim: 300°), as far out as it fits (§8.0 Fitting), facing the centre, on a pad **raised 0.35**, with open space in front of it.
 - **Long house:** **21 × 7.5** (measured **2,876 tris**).
   - Walls: horizontal logs (`#7A5A3C`, `#6B4A2F`, `#8C6A48`) with **notched, overlapping corners**, darker gaps between the logs, and a low grey stone sill.
   - Front: a **covered porch** along 70% of the front long side, on carved posts, with a shingled lean-to roof; a **wide double main door** in the middle; small windows with open **shutters** front and back.
@@ -839,6 +886,12 @@ food effect timers (`updateFood`) → `updateInput` → `entities.update`, `spaw
   walk grid, the entities, `rand`) and every chunk identical; 17 scene objects (the static meshes that hold the pits) and 4 views
   differ (Lhota 46 020 pixels, its moat 4 276, the south-west and south-east quarters 3 091 and 18 783), the other 8 views
   identical. `tools/results/pits_before_after_*.png`, `pits_closeup.png`.
+- **Robust prefabs** (2026-12-21, `?regress=robust&against=pits_after`, the code of the last commit): shaders identical; Lhota's plan
+  is the same (ring, court, market, the 21 houses and workshops at the same places) plus a 4th stall that now fits beside the fire
+  pit; Radim's ring grows ×1.08 (mean radius 30.7 → 33.1) for all 14 houses. All six of Radim's roads start at its gates, which now
+  stand further out, so the roads are routed again: heights, path masks, forest and the walk grid differ in the chunks along them
+  (the rock-town and ford views by their trees and road edges), the ford's stones and the entities (Radim's NPCs and animals)
+  with them; the reeds view is identical.
 - **Comparing with older code:** run the old commit from a git worktree with the check copied in (the same 3 lines in `main.js`) on
   another port, and copy its `regress_<label>*` files into `tools/results/`.
 

@@ -5,46 +5,10 @@
 // (world/sites.js, world/heightmap.js): probe → planSites → applyStamps → flattenPads.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CONFIG } from '../src/config.js';
-import { NOISE } from '../src/utils/noise.js';
-import { clamp, lerp, smooth } from '../src/utils/math.js';
-import { makeProbe } from '../src/sites/probe.js';
-import { planSites } from '../src/sites/index.js';
-import { applyStamps, flattenPads } from '../src/worldgen/elevation.js';
+import { clamp, lerp } from '../src/utils/math.js';
+import { HALFN, N, WL, planOn } from './sitesGround.js';
 
-const N = 220, HALFN = N / 2, VN = N + 1, WL = 2;   // the test ground: N × N units, 1-unit cells, the water level
 const $ = id => document.getElementById(id);
-
-// the test ground: heights, the river (distance to its centre line, half width) and the lake
-function makeGround(kind, seed) {
-  const n = (x, z) => NOISE.fbm(x * .03 + seed * 1.7, z * .03 - seed) * 1.2;
-  const river = kind === 'river' ? { hw: 6, line: x => 30 + Math.sin(x / 45) * 5 } : null;   // close enough that a ring meets the bank
-  const lake = kind === 'lake' ? { x: 0, z: 52, r: 32 } : null;
-  if (lake) lake.edgeDist = (x, z) => Math.hypot(x - lake.x, z - lake.z) - lake.r * (1 + .08 * Math.sin(Math.atan2(z - lake.z, x - lake.x) * 3));
-  const rd = (x, z) => river ? Math.abs(z - river.line(x)) : 999;
-  const h = (x, z) => {
-    let g = 6 + n(x, z);
-    if (kind === 'slope') g += 6 + (x + HALFN) * Math.tan(6 * Math.PI / 180);   // above the water level everywhere
-    if (kind === 'steep') g += 6 + (x + HALFN) * Math.tan(14 * Math.PI / 180);
-    if (kind === 'hill') { const r = Math.hypot(x / 1.25, z); g = lerp(3 + n(x, z), 13 + n(x, z) * .4, 1 - smooth(48, 78, r)); }
-    if (river) g = lerp(WL - 1.6, g, smooth(river.hw - 1, river.hw + 7, rd(x, z)));
-    if (lake) g = lerp(WL - 2.4, g, smooth(-6, 8, lake.edgeDist(x, z)));
-    return Math.max(0, g);
-  };
-  return { kind, h, rd, river, lake };
-}
-
-function makeWorld(G) {
-  const TH = new Float32Array(VN * VN), WLV = new Float32Array(VN * VN).fill(WL), TRD = new Float32Array(VN * VN).fill(999), TRH = new Float32Array(VN * VN).fill(G.river?.hw || 0);
-  const vx = i => -HALFN + i, vz = j => -HALFN + j;
-  for (let j = 0; j < VN; j++) for (let i = 0; i < VN; i++) { const k = j * VN + i; TH[k] = G.h(vx(i), vz(j)); TRD[k] = G.rd(vx(i), vz(j)); }
-  const Wd = { VNX: VN, VNZ: VN, NX: N, NZ: N, ox: -HALFN, oz: -HALFN, cell: 1, sx: N, sz: N, TH, WLV, TRD, TRH, vx, vz };
-  Wd.coarseHeightAt = (x, z) => { const fx = clamp(x + HALFN, 0, N - 1e-4), fz = clamp(z + HALFN, 0, N - 1e-4), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, a = j * VN + i;
-    return lerp(lerp(TH[a], TH[a + 1], u), lerp(TH[a + VN], TH[a + VN + 1], u), v); };
-  const lakes = G.lake ? [{ edgeDist: G.lake.edgeDist }] : [];
-  const water = { lakes, crossings: [], lakeAt: (x, z, pad = 0) => !!G.lake && G.lake.edgeDist(x, z) < pad };
-  return { Wd, water };
-}
 
 function readParams() {
   const P = {};
@@ -56,17 +20,7 @@ function readParams() {
   return P;
 }
 
-function plan() {
-  const t0 = performance.now(), seed = +$('seed').value | 0, prefab = $('prefab').value, G = makeGround($('ground').value, seed), { Wd, water } = makeWorld(G);
-  const site = { id: 'test', prefab, name: 'Test', x: 0, z: 0, rot: 0, params: readParams() };
-  const ra = $('road').value === '' ? null : +$('road').value * Math.PI / 180;
-  const L = { V: { sites: [site], roads: ra == null ? [] : [{ id: 'road', via: ['test', 'test/gate-a', { x: Math.cos(ra) * 100, z: Math.sin(ra) * 100 }] }], mainRoads: [] },
-    site: id => id === 'test' ? site : null };
-  const probe = makeProbe(Wd, water);
-  const S = planSites({ L, probe, noise: NOISE, seed, K: { ...CONFIG.sites, rocktown: { r: 15 } }, water, reserve: {} });
-  applyStamps(Wd, water, S.stamps, 60); flattenPads(Wd, S.pads);
-  return { S, P: S.byId.test, G, Wd, ra, ms: performance.now() - t0 };
-}
+const plan = () => planOn({ prefab: $('prefab').value, ground: $('ground').value, seed: +$('seed').value | 0, params: readParams(), road: $('road').value });
 
 /* ---------- 2D plan ---------- */
 function drawPlan(R) {
@@ -149,10 +103,11 @@ function buildView(R) {
 /* ---------- numbers and problems ---------- */
 function report(R) {
   const { P, S } = R, deg = a => Math.round(((a * 180 / Math.PI) % 360 + 360) % 360), T = P.terrace;
-  const lines = [`prefab   ${P.prefab}${P.size ? ' · ' + P.size : ''}`, `ring R   ${(P.R || P.r || 0).toFixed(1)} (mean), reach ${(P.reach || 0).toFixed(1)}`];
+  const lines = [`prefab   ${P.prefab}${P.size ? ' · ' + P.size : ''}${P.sizeAsked && P.sizeAsked !== P.size ? ` (asked ${P.sizeAsked})` : ''}`,
+    `ring R   ${(P.R || P.r || 0).toFixed(1)} (mean), reach ${(P.reach || 0).toFixed(1)}${P.grow > 1 ? `, grown ×${P.grow.toFixed(2)}` : ''}`];
   if (P.gates) lines.push(`gates    ${P.gates.map(g => deg(g.a) + '°').join(', ') || '—'}`);
   if (T) lines.push(`terrace  ${T.steps} step${T.steps > 1 ? 's' : ''}, ground slope ${(Math.atan(T.slope) * 180 / Math.PI).toFixed(1)}°`);
-  if (P.houses) lines.push(`houses   ${P.houses.length}${P.workshops ? ` + ${P.workshops.length} workshops` : ''}${P.stalls ? `, ${P.stalls.length} stalls` : ''}`);
+  if (P.houses) lines.push(`houses   ${P.houses.length}${P.workshops ? ` + ${P.workshops.length} workshops` : ''}${P.stalls ? `, ${P.stalls.length} stalls` : ''}${P.dropped?.length ? ` (${P.dropped.length} left out)` : ''}`);
   if ('court' in P) lines.push(`court    ${P.court ? 'yes' : 'no'}`);
   if ('moat' in P) lines.push(`moat     ${P.moat}${P.wet === false ? ' (dry ditch)' : ''}`);
   if (P.fields) lines.push(`fields   ${P.fields.length}`);
@@ -160,7 +115,8 @@ function report(R) {
   if (P.jetties?.length) lines.push(`jetties  ${P.jetties.length}`);
   if (P.prefab === 'rocktown') lines.push(`ground   sandstone disk r ${P.r.toFixed(1)}, forest kept ${(P.reach - P.r).toFixed(0)} units off`, `pillars  not drawn here: the game's builder (sites/build/rocktown.js) places them from the world's ground`);
   lines.push(`planned  ${R.ms.toFixed(0)} ms (plan + stamps + pads)`);
-  const probs = S.problems.length ? S.problems.map(p => `<div class="bad">• ${p.replace(/^site "test" /, '')}</div>`).join('') : '<div class="ok">no problems</div>';
+  const probs = (S.problems.length ? S.problems.map(p => `<div class="bad">• ${p.replace(/^site "test" \(\w+\): /, '')}</div>`).join('') : '<div class="ok">no problems</div>')
+    + S.notes.map(p => `<div class="note">· ${p.replace(/^site "test" \(\w+\): /, '')}</div>`).join('');
   $('out').innerHTML = lines.join('\n') + '\n\n' + probs;
 }
 
