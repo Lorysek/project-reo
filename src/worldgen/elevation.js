@@ -3,6 +3,7 @@
 // basins, beds, islands and reed shelves, then the sites' stamps and the levelled pads. Also the water-surface field WLV.
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { polygonDist, smoothLine, toLocal } from './geom.js';
+import { fordDist } from './crossings.js';
 
 // The guide height: elevation.png blurred by a Gaussian of `elevationBlur` units, mapped 0…255 → elevationBase…maxHeight.
 // Returns guide(x, z) (bilinear) and up(x, z) = 0 lowland … 1 upland (by the guide height, for spawn habitats and placement).
@@ -55,7 +56,7 @@ export function computeElevation(Wd, L, P, noise, water, guide, stamps = []) {
     if (rIdx[k] >= 0) {   // river: the valley floor flattens the noise, then the channel with sloped banks (gentle and shallow at a ford)
       const vf = rVF[k], hw = rHW[k], lvl = rLvl[k];
       h = lerp(Math.min(h, vf + Math.max(0, h - vf) * .1), h, smooth(hw + 1, hw + P.valleyWidth, rd));
-      let fk = 0; for (const c of fords) if (c.river === water.rivers[rIdx[k]]) fk = Math.max(fk, 1 - smooth(4, 9, Math.hypot(x - c.cx, z - c.cz)));
+      let fk = 0; for (const c of fords) if (c.river === water.rivers[rIdx[k]]) fk = Math.max(fk, 1 - smooth(4, 9, fordDist(c, x, z)));
       const hwf = hw + F.widen * fk;
       h = lerp(lerp(lvl - rDep[k], lvl - F.depth, fk), h, smooth(hwf - 1.6, hwf + 2.2 + F.bankWiden * fk, rd));
     }

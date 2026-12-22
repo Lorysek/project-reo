@@ -46,7 +46,7 @@ export function footprints(P, K) {
   for (const q of P.corners || []) { const e = P.wall === 'stone' ? .74 : .68; add('corner tower', q, 2 * P.K.bothBanks.corner.half, 2 * P.K.bothBanks.corner.half, [e, e, e]); }
   for (const B of P.bridges || []) F.push({ kind: 'moat bridge', x: B.x0, z: B.z0, ry: Math.atan2(-B.az, B.ax), w: B.len, d: 2 * B.hw, boxes: [[-.15, B.len + .15, -B.hw - .45, B.hw + .45]] });
   for (const J of P.jetties || []) F.push({ kind: 'jetty', x: J.x0, z: J.z0, ry: Math.atan2(-J.dz, J.dx), w: J.len, d: J.w, boxes: [[-.1, J.len + .3, -J.w / 2 - .15, J.w / 2 + .15]] });
-  if (P.river) { const c = P.river.crossing, S = K.layout.stoneBridge; F.push({ kind: 'stone bridge', x: c.cx, z: c.cz, ry: Math.atan2(-c.az, c.ax), w: 2 * c.hl, d: 2 * S.halfWidth, boxes: [[-c.hl - .6, c.hl + .6, -S.halfWidth - S.parapet.width - S.pier * 1.2, S.halfWidth + S.parapet.width + S.pier * 1.2]] }); }
+  if (P.river && P.river.crossing.type === 'stoneBridge') { const c = P.river.crossing, S = K.layout.stoneBridge; F.push({ kind: 'stone bridge', x: c.cx, z: c.cz, ry: Math.atan2(-c.az, c.ax), w: 2 * c.hl, d: 2 * S.halfWidth, boxes: [[-c.hl - .6, c.hl + .6, -S.halfWidth - S.parapet.width - S.pier * 1.2, S.halfWidth + S.parapet.width + S.pier * 1.2]] }); }
   for (const w of P.logStacks || []) add('log stack', w, 1.8, 1.42, [.03, .03, .03]);
   for (const w of P.woodpiles || []) add('woodpile', w, 1.8, 1.42, [.88, .03, .03]);
   if (P.cart) add('cart', P.cart, 2, 3.6, [.15, .15, 1.6]);

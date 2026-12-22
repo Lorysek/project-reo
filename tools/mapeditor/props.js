@@ -119,6 +119,7 @@ export function renderProps(box, s, ctx) {
       box.append(row('Palisade', tri(p.palisade, val => setP('palisade', val))));
       box.append(row('Gates', num(p.gates, val => setP('gates', val))));
       box.append(row('Court', check(p.court, val => setP('court', val || undefined))));
+      box.append(row('River', sel([['', 'one bank'], ['bothBanks', 'both banks (a ford)']], p.riverMode === 'bothBanks' ? 'bothBanks' : '', val => setP('riverMode', val))));
       box.append(row('Waterfront', check(p.waterfront || p.style === 'lake', val => edit(() => { if (p.style === 'lake') delete p.style; if (val) p.waterfront = true; else delete p.waterfront; }))));
       box.append(...lookRows(p, setP, row));
     } else if (o.prefab === 'town') {

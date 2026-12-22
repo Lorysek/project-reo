@@ -4,6 +4,7 @@
 // sandstone, red, volcanic), the gravel bed under water. Sites paint their own ground through hooks.
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { GROUND } from './layers.js';
+import { fordDist } from './crossings.js';
 
 // A minimal linear RGB colour (three.js Colors work as inputs: only .r .g .b are read).
 export class RGB {
@@ -43,7 +44,7 @@ export function computeTerrainColors(Wd, L, P, noise, C, water, hooks = {}) {
     c.lerp(rock, smooth(P.rockyHeight, P.rockyHeight + 2, h + wob * 2) * smooth(.5, .62, noise.fbm(x * .09, z * .09, 2)));   // rocky patches on high tops
     { const w = cw(GROUND.snow, x, z); if (w > 0) c.lerp(C.snow, w * smooth(P.snowLine - 1, P.snowLine + 1.5, h + wob * 3)); }   // snow above the snow line
     // the shore zones (wet mud, muddy bank, damp green) are drawn per pixel by the shore shader from the distance field
-    if (h < wl) { let fk = 0; for (const f of fords) fk = Math.max(fk, 1 - smooth(4, 10, Math.hypot(x - f.cx, z - f.cz)));   // gravel bed (light & pebbly at a ford)
+    if (h < wl) { let fk = 0; for (const f of fords) fk = Math.max(fk, 1 - smooth(4, 10, fordDist(f, x, z)));   // gravel bed (light & pebbly at a ford)
       bed.copy(C.bedLight).lerp(C.bedDark, clamp((wl - h) / 1.4, 0, 1) * (1 - fk * .8)).lerp(C.gravel, fk * .45); c.lerp(bed, smooth(wl - .05, wl - .4, h)); }
     const b = 1 + (noise.fbm(x * .03 + 90, z * .03, 2) - .5) * .09;
     VCOL[k * 3] = c.r * b; VCOL[k * 3 + 1] = c.g * b; VCOL[k * 3 + 2] = c.b * b;

@@ -1,9 +1,8 @@
 // Terrain fragment shader: per-pixel shore zones from the distance texture and two noise textures baked at startup.
-import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { C, HALF } from '../world/constants.js';
 import { WATER_BASE } from '../world/waterLevel.js';
-import { FORD } from '../world/layout.js';
+import { fordUniform } from './fords.js';
 import { SHO, SNN, shoreTex } from '../world/shoreline.js';
 import { bakeTexture } from './bake.js';
 
@@ -31,14 +30,13 @@ vec4 bake(vec2 px) { vec2 p = px * ${(CONFIG.world.size / NF).toFixed(6)} - ${f(
 
 export function shoreShader(sh) {   // per-pixel shore zones from the distance texture (smoothstep blends; very low-frequency width noise ±20%)
   const S = SHO, E = SHO.edge, [d0, d1] = S.range;
-  Object.assign(sh.uniforms, { uShore: { value: shoreTex }, uShoreN1: shoreNoiseU.coarse, uShoreN2: shoreNoiseU.fine, uFord: { value: FORD ? new THREE.Vector2(FORD.cx, FORD.cz) : new THREE.Vector2(1e5, 1e5) },
+  Object.assign(sh.uniforms, { uShore: { value: shoreTex }, uShoreN1: shoreNoiseU.coarse, uShoreN2: shoreNoiseU.fine,
     uZMud: { value: C.mudWet }, uZBank: { value: C.bank }, uZDamp: { value: C.damp }, uOlive: { value: C.bankOlive }, uBedL: { value: C.bedLight }, uBedD: { value: C.bedDark },
     uGravel: { value: C.gravel }, uShelf: { value: C.shelfBed }, uPebble: { value: C.pebble } });
   sh.vertexShader = 'varying vec3 vShoreW;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
     vShoreW = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
   sh.fragmentShader = `uniform sampler2D uShore, uShoreN1, uShoreN2;
-uniform vec2 uFord;
-uniform vec3 uZMud, uZBank, uZDamp, uOlive, uBedL, uBedD, uGravel, uShelf, uPebble;
+${fordUniform(sh)}uniform vec3 uZMud, uZBank, uZDamp, uOlive, uBedL, uBedD, uGravel, uShelf, uPebble;
 varying vec3 vShoreW;
 ${SH_NOISE}
 ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
@@ -64,7 +62,7 @@ ${SH_NOISE}
       c = mix(c, uZMud * lum, 1. - smoothstep(b1 - bw, b1 + bw, d));                      // wet dark mud at the waterline (unchanged)
       float wb = 1. - smoothstep(-.75, -.25, d);
       if (wb > 0.) {                                                                         // under water only
-        float fk = 1. - smoothstep(4., 10., distance(vShoreW.xz, uFord));
+        float fk = 1. - smoothstep(4., 10., fordDist(vShoreW.xz));
         vec3 bed = mix(uBedL, uBedD, clamp((${f(WATER_BASE)} - vShoreW.y) / 1.4, 0., 1.) * (1. - fk * .8));   // gravel bed, light & pebbly at the ford
         bed = mix(bed, uGravel, fk * .45);
         float peb = smoothstep(.62, .78, shN(vShoreW.xz * 4.5)) * smoothstep(.35, .65, N2.a);

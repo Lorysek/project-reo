@@ -8,12 +8,12 @@ import { makeProbe } from '../src/sites/probe.js';
 import { SMALL_PREFABS, accessRoads, planSites } from '../src/sites/index.js';
 import { applyStamps, flattenPads } from '../src/worldgen/elevation.js';
 import { nearestOnLine } from '../src/worldgen/geom.js';
-import { corners, inRect, rectsOverlap } from '../src/sites/place.js';
+import { corners, inRect, rectSegGap, rectsOverlap } from '../src/sites/place.js';
 import { stoneLine, runFace } from '../src/sites/stoneWall.js';
 import { createWorldData } from '../src/worldgen/world.js';
 import { planRoads, roadOpts } from '../src/worldgen/roads.js';
-import { addCrossings, inCrossing } from '../src/worldgen/crossings.js';
-import { snapCrossing } from '../src/worldgen/water.js';
+import { addCrossings, inCrossing, riversBetween, stampFord } from '../src/worldgen/crossings.js';
+import { siteCrossings, snapCrossing } from '../src/worldgen/water.js';
 
 export const N = 220, HALFN = N / 2, VN = N + 1, WL = 2;   // the test ground: N × N units, 1-unit cells, the water level
 export const GROUNDS = ['flat', 'slope', 'steep', 'river', 'lake', 'hill'];
@@ -57,7 +57,8 @@ export function makeGround(kind, seed, through = false, ext = 10) {
   return { kind, seed, through, h, rd, wl, river, lake };
 }
 
-export function makeWorld(G) {
+// site, given: the crossings in the layer set. A village on both banks gets its ford as the game's world does (worldgen/water.js), its bed cut at once
+export function makeWorld(G, site = null, given = []) {
   const TH = new Float32Array(VN * VN), WLV = new Float32Array(VN * VN).fill(WL), TRD = new Float32Array(VN * VN).fill(999), TRH = new Float32Array(VN * VN).fill(G.river?.hw || 0);
   const vx = i => -HALFN + i, vz = j => -HALFN + j;
   for (let j = 0; j < VN; j++) for (let i = 0; i < VN; i++) { const k = j * VN + i; TH[k] = G.h(vx(i), vz(j)); WLV[k] = G.wl(vx(i)); TRD[k] = G.rd(vx(i), vz(j)); }
@@ -67,26 +68,28 @@ export function makeWorld(G) {
   const lakes = G.lake ? [{ edgeDist: G.lake.edgeDist }] : [];
   // the river through the middle and its stone bridge (as worldgen/water.js makes them)
   const rivers = [], crossings = []; if (G.river) rivers.push({ id: 'test-river', line: G.river.pts, cls: 'minor', level: G.river.pts.map(p => G.wl(p.x)) });
-  if (G.through) { const R = rivers[0], q = nearestOnLine(R.line, 0, 0), B = CONFIG.layout.stoneBridge;
+  let overruled = [];
+  if (G.through && site?.prefab === 'village') { const Q = siteCrossings([site], given, rivers); overruled = Q.overruled;
+    for (const c of Q.list) if (c.type !== 'none') crossings.push(snapCrossing(rivers, c, { ford: FORD_BED, stoneBridge: CONFIG.layout.stoneBridge })); for (const c of crossings) if (c.type === 'ford') stampFord(Wd, c, FORD_BED); }
+  else if (G.through) { const R = rivers[0], q = nearestOnLine(R.line, 0, 0), B = CONFIG.layout.stoneBridge;
     crossings.push({ id: 'test-bridge', type: 'stoneBridge', river: R, cx: q.x, cz: q.z, ax: -q.tz, az: q.tx, tx: q.tx, tz: q.tz, hw: G.river.hw, hl: G.river.hw + B.reach, deckHalf: B.halfWidth, depth: 1.6, level: G.wl(q.x) }); }
-  const water = { lakes, rivers, crossings, lakeAt: (x, z, pad = 0) => !!G.lake && G.lake.edgeDist(x, z) < pad };
+  const water = { lakes, rivers, crossings, overruled, lakeAt: (x, z, pad = 0) => !!G.lake && G.lake.edgeDist(x, z) < pad };
   return { Wd, water };
 }
 export const COUNTRY = -62;   // z of the country road of a camp's test ground: on the camp's own bank
 
 // plan one site: { prefab, ground, seed, params, country (a camp's ground has a road on the camp's own bank for its access road to join), crossings (as in vectors.json: [{ id, type, at: { x, z } }]), forest (the ground covered with forest: only the 3D view and the builders see it), road (deg the road comes from, null: none; a list: a road from each) } → { S, P, G, L, seed, Wd, water, ra, roads, ms }
 export function planOn({ prefab, ground = 'flat', seed = 1, params = {}, road = 90, forest = false, country = true, crossings = [] }) {
-  const t0 = performance.now(), G = makeGround(ground, seed, params.riverMode === 'bothBanks'), { Wd, water } = makeWorld(G);
-  const site = { id: 'test', prefab, name: 'Test', x: 0, z: 0, rot: 0, params };
-  const list = (Array.isArray(road) ? road : road == null || road === '' ? [] : [road]).map(d => +d * Math.PI / 180), ra = list[0] ?? null, far = a => ({ x: Math.cos(a) * 100, z: Math.sin(a) * 100 });
-  const L = { V: { sites: [site], roads: Array.isArray(road) ? list.map((a, i) => ({ id: 'road-' + i, via: [far(a), 'test'] })) : ra == null ? [] : [...(country && SMALL_PREFABS.includes(prefab) ? [{ id: 'country', via: [{ x: -96, z: COUNTRY }, { x: 0, z: COUNTRY - 4 }, { x: 96, z: COUNTRY }] }] : []), { id: 'road', via: ['test', 'test/gate-a', { x: Math.cos(ra) * 100, z: Math.sin(ra) * 100 }] }], mainRoads: [] },
+  const t0 = performance.now(), G = makeGround(ground, seed, params.riverMode === 'bothBanks'), site = { id: 'test', prefab, name: 'Test', x: 0, z: 0, rot: 0, params }, { Wd, water } = makeWorld(G, site, crossings), fords = G.through && prefab === 'village';
+  const list = (Array.isArray(road) ? road : road == null || road === '' ? [] : [road]).map(d => +d * Math.PI / 180), ra = list[0] ?? null, far = a => { const p = { x: Math.cos(a) * 100, z: Math.sin(a) * 100 }; if (fords) for (const R of water.rivers) { const q = nearestOnLine(R.line, p.x, p.z), w = R.line[q.seg].w / 2 + 12; if (q.d < w) p.z = q.z + (seed % 2 ? w : -w); } return p; };   // (a road from along the river of a village: on the bank, one or the other by the seed)
+  const L = { V: { sites: [site], roads: Array.isArray(road) ? list.map((a, i) => ({ id: 'road-' + i, via: [far(a), 'test'] })) : ra == null ? [] : [...(country && SMALL_PREFABS.includes(prefab) ? [{ id: 'country', via: [{ x: -96, z: COUNTRY }, { x: 0, z: COUNTRY - 4 }, { x: 96, z: COUNTRY }] }] : []), { id: 'road', via: ['test', 'test/gate-a', far(ra)] }], mainRoads: [] },
     site: id => id === 'test' ? site : null };
-  for (const c of crossings) if (c.type === 'none') (water.none ||= []).push(c.at); else if (water.rivers.length) water.crossings.push(snapCrossing(water.rivers, c, { ford: FORD_BED, stoneBridge: CONFIG.layout.stoneBridge }));
+  for (const c of crossings) if (c.type === 'none') (water.none ||= []).push(c.at); else if (water.rivers.length && !fords) water.crossings.push(snapCrossing(water.rivers, c, { ford: FORD_BED, stoneBridge: CONFIG.layout.stoneBridge }));
   const probe = makeProbe(Wd, water);
   const S = planSites({ L, probe, noise: NOISE, seed, K: { ...CONFIG.sites, rocktown: { r: 15 } }, water, reserve: {} });
   addCrossings(water, S.crossings);   // the bridges of gates that face the river
   applyStamps(Wd, water, S.stamps, 60); flattenPads(Wd, S.pads, CONFIG.sites.pads, S.ramps);
-  return { S, P: S.byId.test, G, L, seed, params, forest, Wd, water, ra, roads: list, ms: performance.now() - t0 };
+  return { S, P: S.byId.test, probe, G, L, seed, params, forest, Wd, water, ra, roads: list, ms: performance.now() - t0 };
 }
 
 // The ground check of a planned site on the finished terrain (after the stamps and pads): the lanes (each gate's inner end, or an
@@ -101,6 +104,11 @@ export function checkGround(P, Wd, { laneMax = 12, stepMax = 40, levelTol = .15 
   const end = p => P.streetEnd ? P.streetEnd(p) : centre;   // a town's streets end at the market's edge
   for (let i = 0; i < nWays; i++) { const a = P.anchor('gate-' + String.fromCharCode(97 + i), true); if (a) lanes.push([a[0].p, end(a[0].p), 'gate ' + String.fromCharCode(65 + i)]); }
   const cg = P.anchor('court', true); if (cg && P.prefab === 'town') lanes.push([cg[0].p, end(cg[0].p), 'court']);
+  if (P.banks) { lanes.length = 0;   // a village on both banks: its lanes as they bend, from the water's edge at the ford on
+    for (const l of P.banks.lanes) { let d = 0; const S = [0]; for (let i = 1; i < l.pts.length; i++) S.push(d += Math.hypot(l.pts[i].x - l.pts[i - 1].x, l.pts[i].z - l.pts[i - 1].z));
+      const at = s => { let i = 0; while (i < l.pts.length - 2 && S[i + 1] < s) i++; const t = (s - S[i]) / (S[i + 1] - S[i] || 1), a = l.pts[i], b = l.pts[i + 1]; return { x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t) }; };
+      const end = l.kind === 'gate' && P.palisade ? S[1] : d; let g = 0, where = null; for (let s = 0; s + 2 <= end; s += .5) { const p = at(s), q = at(s + 2), v = Math.abs(H(q.x, q.z) - H(p.x, p.z)) / 2; if (v > g) { g = v; where = p; } }   // (through a gate: over the rampart, as every gate)
+      if (deg(g) > out.lane) out.lane = deg(g); if (deg(g) > laneMax) out.flags.push(`${l.kind} lane at ${(where.x - P.x).toFixed(0)}, ${(where.z - P.z).toFixed(0)}: ${deg(g).toFixed(1)}°`); } }
   if (P.net) { lanes.length = 0;   // a town on streets: its streets as they bend (every one but the bridge), in 2-unit pieces
     for (const w of P.net.ways) { if (w.kind === 'bridge') continue; for (let i = 0; i + 1 < w.pts.length; i++) { const a = w.pts[i], b = w.pts[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z); if (l < 1.5) continue; const g = Math.abs(H(b.x, b.z) - H(a.x, a.z)) / l;
       if (w.kind === 'side') { out.side = Math.max(out.side || 0, deg(g)); continue; } if (deg(g) > out.lane) { out.lane = deg(g); out.laneAt = `${w.kind} street at ${(a.x - P.x).toFixed(0)}, ${(a.z - P.z).toFixed(0)}`; } } }
@@ -257,6 +265,43 @@ export function checkCamp(R, { tilt = 20, stepMax = 40, levelTol = .17 } = {}) {
   if (P.prefab === 'charcoal') { const want = par.kilns ?? K.length, no = s => K.filter(q => q.state === s).length; if (K.length !== want || K.length < 3 || K.length > 5) flag(`${K.length} kilns, asked for ${want}`); if (no('built') !== 1 || no('opened') !== 1 || no('burning') !== K.length - 2) flag('the kilns are not one built, one opened and the rest burning'); if (!has('hut')) flag('no hut'); }
   else { const sh = has('hut') ? has('tent') ? 'both' : 'hut' : has('tent') ? 'tent' : 'none'; if (sh !== (par.shelter ?? P.shelter)) flag(`shelter: ${sh}, asked for ${par.shelter ?? P.shelter}`); for (const k of ['stack', 'felled', 'block', 'sawhorse', 'cart']) if (!has(k)) flag(`no ${k}`); }
   if (par.size && par.size !== P.size) flag(`size ${P.size}, asked for ${par.size}`);
+  return out;
+}
+
+// The checks of a village's layout and the water, on the finished ground (R: a plan of planOn, or { P, S, Wd, water, probe } of the game's world;
+// the walk over the ford is checked on the walk grid: tools/roadChecks.js):
+// - nothing that was dry before the site's stamps lies under water now, and the bed of the river is as it was;
+// - no building, yard, garden, well, fire pit, field or lane lies lower than margin over the water there (a lane in the ford's own shallows may);
+// - no two of them overlap, no lane runs through one;
+// on both banks also: one ford and no other crossing inside; the houses on both banks, the smaller at least a third (two of four and more); the
+// green, the well and the fire pit on one bank by the ford; on each bank a lane from the ford, houses along its lanes.
+// → { things, low, flooded, bed, overlaps, banks: [n, n] | null, flags: [text] } or null (no village)
+export function checkVillage(R, { margin = .4 } = {}) {
+  const { P, Wd, water, probe } = R; if (P?.prefab !== 'village') return null;
+  const out = { things: 0, low: 0, flooded: 0, bed: 0, overlaps: 0, banks: null, flags: [] }, H = Wd.coarseHeightAt, at = q => `${(q.x - P.x).toFixed(0)}, ${(q.z - P.z).toFixed(0)}`, n = {}, flag = (kind, t) => { n[kind] = (n[kind] || 0) + 1; if (n[kind] <= 3) out.flags.push('village: ' + t); };
+  const wlAt = (x, z) => waterOf(R, x, z), fords = water.crossings.filter(c => c.river && c.type === 'ford');
+  // the ground against the ground before the stamps
+  if (probe) { const r = P.reach; let f0 = null, b0 = null;
+    for (let z = Math.ceil(P.z - r); z <= P.z + r; z++) for (let x = Math.ceil(P.x - r); x <= P.x + r; x++) { if (probe.edge(x, z) < 2) continue; const h0 = probe.h(x, z), h = H(x, z), wl = wlAt(x, z);
+      if (h0 >= wl && h < wl - .02) { out.flooded++; f0 ||= { x, z }; } else if (h0 < wl - .05 && Math.abs(h - h0) > .05) { out.bed++; b0 ||= { x, z, d: h - h0 }; } }
+    if (out.flooded) flag('flood', `${out.flooded} places that were dry lie under water, at ${at(f0)}`); if (out.bed) flag('bed', `the bed of the water is changed at ${out.bed} places, by ${b0.d.toFixed(2)} at ${at(b0)}`); }
+  const C = P.court?.rects, B = [...(P.houses || []).map(q => [`${q.type} house`, q]), ...(C ? ['court hall', 'court yard', 'court granary', 'court shed'].map((k, i) => [k, C[i]]) : []), ...(P.landmarks || []).map(q => ['landmark', q]), ...(P.gardens || []).map(q => ['garden', q]), ...(P.logStacks || []).map(q => ['log stack', q]),
+    ...(P.well ? [['well', { ...P.well, w: 1.9, d: 1.9, ry: 0 }]] : []), ...(P.firePit ? [['fire pit', { ...P.firePit, w: 2, d: 2, ry: 0 }]] : []), ...(P.hitch ? [['hitching post', { x: P.hitch.x, z: P.hitch.z, w: P.K.hitching.w, d: 1, ry: Math.atan2(-Math.cos(P.hitch.th), -Math.sin(P.hitch.th)) }]] : []),
+    ...(P.pits || []).map(q => ['storage pit', { ...q, w: 2.2, d: 2.2, ry: q.ry || 0 }]), ...(P.dummies || []).map(([x, z]) => ['dummy', { x, z, w: .8, d: .8, ry: 0 }]), ...(P.fields || []).map(q => ['field', q])];
+  out.things = B.length; const wide = (x, z) => fords.some(c => inCrossing(c, x, z, 1));   // the ford and the foot of its ways up
+  for (const [k, q] of B) { let lo = Infinity, p0; const c = Math.cos(q.ry), s = Math.sin(q.ry); for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) { const lx = (i / 4 - .5) * q.w, lz = (j / 4 - .5) * q.d, x = q.x + lx * c + lz * s, z = q.z - lx * s + lz * c, d = H(x, z) - wlAt(x, z); if (d < lo) { lo = d; p0 = { x, z }; } }
+    if (lo < margin) { out.low++; flag('low', `${k} at ${at(q)}: ${lo < 0 ? `${(-lo).toFixed(2)} under` : `only ${lo.toFixed(2)} over`} the water`); } }
+  for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) { const [a, p] = B[i], [b, q] = B[j]; if (a.startsWith('court') && b.startsWith('court')) continue; if (Math.hypot(p.x - q.x, p.z - q.z) < 34 && rectsOverlap(p, q, -.02)) { out.overlaps++; flag('over', `${a} at ${at(p)} overlaps ${b} at ${at(q)}`); } }
+  if (!P.banks) { if (R.params?.riverMode === 'bothBanks') flag('plan', 'planned on one bank'); return out; }
+  const K2 = P.banks, F = K2.ford, bank = q => riversBetween([F.river], K2.C, q).length ? 1 : 0;   // 0: the green's
+  for (const l of K2.lanes) for (let i = 0; i + 1 < l.pts.length; i++) { const a = l.pts[i], b = l.pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z); for (let t = 0; t <= L; t += .5) { const x = lerp(a.x, b.x, t / L), z = lerp(a.z, b.z, t / L), d = H(x, z) - wlAt(x, z); if (d < margin && !wide(x, z)) { out.low++; flag('lane', `${l.kind} lane at ${at({ x, z })}: ${d.toFixed(2)} over the water`); break; } }
+    for (const [k, q] of B) if (rectSegGap(q, a, b) < l.hw - .01) { out.overlaps++; flag('lanes', `${l.kind} lane through ${k} at ${at(q)}`); } }
+  if (F.type !== 'ford') flag('ford', `its crossing is a ${F.type}`); for (const c of water.crossings) if (c !== F && c.id !== F.id && c.river && !c.gate && Math.hypot(c.cx - P.x, c.cz - P.z) < P.R + 4) flag('ford', `one more crossing inside it: ${c.id} (${c.type})`);
+  out.banks = [0, 0]; for (const h of P.houses) out.banks[bank(h)]++; const all = P.houses.length, least = all < 2 ? 0 : all < 4 ? 1 : Math.max(2, Math.ceil(all / 3)); if (Math.min(...out.banks) < least) flag('banks', `houses on the banks ${out.banks.join(' + ')}: at least ${least} on each`);
+  for (const [k, q] of [['well', P.well], ['fire pit', P.firePit]]) if (!q) flag('green', `no ${k}`); else if (bank(q) || Math.hypot(q.x - K2.C.x, q.z - K2.C.z) > P.K.green + 1) flag('green', `the ${k} at ${at(q)} is not on the green`);
+  if (Math.hypot(K2.C.x - F.cx, K2.C.z - F.cz) > F.hl + 26) flag('green', 'the green is far from the ford');
+  for (const s of [0, 1]) if (!K2.lanes.some(l => l.kind === 'ford' && bank(l.pts[1]) === s)) flag('banks', 'no lane from the ford on one of the banks');
+  for (const h of P.houses) if (Math.min(...K2.lanes.flatMap(l => l.pts.slice(1).map((p, i) => rectSegGap(h, l.pts[i], p)))) > 20) flag('far', `${h.type} house at ${at(h)} is far from any lane`);
   return out;
 }
 

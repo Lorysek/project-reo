@@ -206,6 +206,14 @@ const CODE = {
       hitching: { da: -28, r: .76, w: 6, d: 3 },            // params.hitching: inside, beside gate A (deg, share of the ring's radius)
       fields: { length: [14, 24], width: [4, 6], gap: 1.2, from: 7, to: 30, maxSlope: .16, furrow: 1.1, crops: ['tilled', 'green', 'ripe'] },
       jetty: { count: [1, 3], length: [6, 10], width: 1.6, deck: .45 },   // style 'lake': jetties into the lake
+      // params.riverMode "bothBanks" (sites/villageBanks.js, DESIGN.md §8.0.11): the river through the middle, joined by a ford. reach: how far the
+      // river may be from the site; margin: no stamp takes the ground lower than this over the water (but the way down to the ford: foot, its
+      // height at the water's edge); grade: that way's, approach: half its width, side: the slope of its cutting, maxCut: its greatest length;
+      // hub: the least distance of a bank's hub from the water, behind: the room behind the hubs; court: the ring's radius with one ×; from the water: house, gate, field, sideLane (a lane along the
+      // river), lane (any), shore: where the terrace begins and is full; roadside: a field from a road's way; minGap: deg between two ways out;
+      // corner.stakes: how far the palisade runs into the water; ditch: from the water, where it begins and is full
+      bothBanks: { reach: 45, margin: .5, foot: .02, grade: .172, approach: 2.4, side: .42, maxCut: 24, hub: 9, behind: 11, court: 1.2, house: 6.5, gate: 9, field: 7, sideLane: 9, lane: 5, shore: [3, 8.5], roadside: 3.5, minGap: 45,
+        laneHalf: { main: 1.3, side: .95 }, corner: { at: 0, stakes: 1.6 }, ditch: [6, 11], terrace: { maxGrade: .05 } },
     },
     town: {
       sizes: { medium: { ring: 34, stalls: 3, market: 7 }, large: { ring: 46, stalls: 4, market: 8.5 } },   // ring: the mean radius

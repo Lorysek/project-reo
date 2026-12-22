@@ -4,18 +4,21 @@
 // - the rivers are not interrupted: along every river its bed is nowhere raised by a road, and stays under the water across its width;
 // - every gate with a road can be reached on the walk grid from that road's other end; no gate opens onto the water without a bridge; a gate's
 //   bridge lies in line with it, at its floor, wide enough for a cart, and lands on dry ground;
+// - a village on both banks: its ford can be waded over its full width, its banks reached from each other over it, on foot and mounted, and only
+//   over it; every house can be walked to; no road runs through its buildings, gardens or fields;
 // - the road of a small site (accessRoads) stays on its own bank, and its entrance faces that road.
 // No three.js, no DOM.
 import { crossingEnds, inCrossing, isMajor, riversBetween } from '../src/worldgen/crossings.js';
 import { nearestOnLine } from '../src/worldgen/geom.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
+import { rectSegGap } from '../src/sites/place.js';
 export const CART = 1.2;   // half the width a cart needs
 
 // W: { Wd, water (WATER), S (SITES), paths (PATHS), report (ROAD_REPORT), small: the ids of the small sites, bed: TH before the roads (Float32Array) or null,
 //      grid: { GN, blocked, cellOf, cellCenter }, groundY } → { crossings, reached, gates, wetRoad, flags: [text] }
-export function checkRoads({ Wd, water, S, paths, report, small = [], bed = null, grid, groundY }) {
-  const out = { roads: new Set(paths.map(p => p.road)).size, crossings: water.crossings.filter(c => c.river).length, gates: 0, reached: 0, wetRoad: 0, dammed: 0, flags: [] }, flag = t => { if (out.flags.length < 14) out.flags.push('road: ' + t); };
+export function checkRoads({ Wd, water, S, paths, report, small = [], bed = null, grid, groundY, mount = 1.5 }) {   // mount: the clearance of the largest mount (data/mounts.csv)
+  const out = { fords: 0, roads: new Set(paths.map(p => p.road)).size, crossings: water.crossings.filter(c => c.river).length, gates: 0, reached: 0, wetRoad: 0, dammed: 0, flags: [] }, flag = t => { if (out.flags.length < 14) out.flags.push('road: ' + t); };
   const at = p => `${p.x.toFixed(0)}, ${p.z.toFixed(0)}`, H = Wd.heightAt, wlOf = Wd.waterBodyLevelAt, cross = water.crossings.filter(c => c.river), on = (x, z, pad) => cross.some(c => inCrossing(c, x, z, pad));
   for (const p of report?.problems || []) flag(p);
   // the roads and the water
@@ -50,6 +53,23 @@ export function checkRoads({ Wd, water, S, paths, report, small = [], bed = null
     const first = L.find(p => p.pts.length > 2) || L[0], rE = Math.hypot(E.x - P.x, E.z - P.z), n = first.pts.find(q => Math.hypot(q.x - P.x, q.z - P.z) > rE + 4) || first.pts.at(-1), out_ = Math.atan2(E.z - P.z, E.x - P.x), go = Math.atan2(n.z - E.z, n.x - E.x), turn = Math.abs(Math.atan2(Math.sin(go - out_), Math.cos(go - out_))) * 180 / Math.PI;
     if (turn > 100) flag(`${id}: its road leaves ${turn.toFixed(0)}° away from the way its entrance faces`);
     const far = L.at(-1).pts.at(-1), seen = flood(free(far, 3)), k = free(E, 2); if (k < 0 || !seen[k]) flag(`${id}: its entrance cannot be reached on foot by its road`); else out.reached++; out.gates++; }
+  // the villages on both banks
+  for (const P of S.sites) { if (P.prefab !== 'village' || !P.banks) continue; const K = P.banks, F = K.ford, name = P.id, R = P.ring.reach + 4, near = k => Math.hypot(cellCenter(k % GN) - P.x, cellCenter(Math.floor(k / GN)) - P.z) < R;
+    const inFord = k => inCrossing(F, cellCenter(k % GN), cellCenter(Math.floor(k / GN)), .6), walk = k => !blocked[k], ride = k => !blocked[k] && grid.mountFree(k % GN, Math.floor(k / GN), mount);
+    const from = (p, ok) => { for (let r = 0; r <= 4; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) { const k = (cellOf(p.z) + dj) * GN + cellOf(p.x) + di; if (ok(k)) return k; } return -1; };
+    const spread = (k0, ok) => { const seen = new Uint8Array(GN * GN); if (k0 < 0) return seen; const q = [k0]; seen[k0] = 1; while (q.length) { const k = q.pop(); for (const d of [1, -1, GN, -GN]) { const m = k + d; if (m >= 0 && m < GN * GN && !seen[m] && ok(m) && near(m)) { seen[m] = 1; q.push(m); } } } return seen; };
+    let fine = true; for (const [how, ok] of [['on foot', walk], ['mounted', ride]]) { const seen = spread(from(K.hub[1], ok), ok), b = from(K.hub[-1], ok); if (b < 0 || !seen[b]) { fine = false; flag(`${name}: its banks are not joined by the ford ${how}`); }
+      const dry = spread(from(K.hub[1], ok), k => ok(k) && !inFord(k)); if (b >= 0 && dry[b]) flag(`${name}: its banks are joined ${how} beside the ford`);
+      if (how === 'on foot') for (const h of P.houses) { const p = { x: h.x + Math.sin(h.ry) * (h.d / 2 + 1.1), z: h.z + Math.cos(h.ry) * (h.d / 2 + 1.1) }; if (![0, 1, 2, 3].some(r => { const k = from(p, m => seen[m]); return k >= 0; })) { flag(`${name}: the ${h.type} house at ${at(h)} cannot be reached`); break; } } }
+    // the full width of its shallows: in every row along the flow half the way at least is free (the big stones stand in it), and no step on it
+    for (let u = -F.hl; u <= F.hl; u += .5) { let free_ = 0, all = 0; for (let v = -3.5; v <= 3.5; v += .5) { const x = F.cx + F.ax * u + F.tx * v, z = F.cz + F.az * u + F.tz * v; all++; if (!blocked[idx({ x, z })]) free_++; } if (free_ < all / 2) { fine = false; flag(`${name}: the ford is blocked ${u.toFixed(0)} from its middle`); break; } }
+    { const y = u => groundY(F.cx + F.ax * u, F.cz + F.az * u); for (let u = -F.hl; u < F.hl; u += 1) if (Math.abs(y(u + 1) - y(u)) > .5) { fine = false; flag(`${name}: the ford's bank is too steep, ${u.toFixed(0)} from its middle`); break; } }
+    if (fine) out.fords++;
+    const T = [...P.houses.map(q => [`${q.type} house`, q]), ...P.gardens.map(q => ['garden', q]), ...P.fields.map(q => ['field', q]), ...(P.court ? P.court.rects.map(q => ['court', q]) : []), ...P.logStacks.map(q => ['log stack', q]), ...P.landmarks.map(q => ['landmark', q])];
+    const hit = new Set(); for (const Q of paths) for (let i = 0; i + 1 < Q.pts.length; i++) { const a = Q.pts[i], b = Q.pts[i + 1]; if (Math.min(Math.hypot(a.x - P.x, a.z - P.z), Math.hypot(b.x - P.x, b.z - P.z)) > P.reach + 20) continue;
+      for (const [k, q] of T) if (!hit.has(q) && rectSegGap(q, a, b) < .9) { hit.add(q); if (hit.size < 3) flag(`road ${Q.road} runs over the ${k} at ${at(q)} of ${name}`); } }
+    const used = paths.filter(q => q.cross && q.crossing === F.id).length; if (S.sites.length && paths.length && !used) flag(`${name}: no road leads over its ford`);
+    for (const c of cross) if (c !== F && c.id !== F.id && !c.gate && Math.hypot(c.cx - P.x, c.cz - P.z) < P.R + 4) flag(`${name}: one more crossing inside it (${c.id}, a ${c.type})`); }
   // every crossing a road uses can be walked over
   for (const c of cross) { if (!paths.some(p => p.crossing === c.id)) continue; const [a, b] = crossingEnds(c), seen = flood(free(a, 2)), k = free(b, 2); if (k < 0 || !seen[k]) flag(`crossing ${c.id} cannot be walked over`); }
   return out;

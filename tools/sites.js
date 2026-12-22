@@ -6,7 +6,8 @@
 // in the game's boot (world/sites.js, world/heightmap.js): probe → planSites → applyStamps → flattenPads.
 import { CONFIG } from '../src/config.js';
 import { clamp, lerp } from '../src/utils/math.js';
-import { HALFN, N, REAL_TOWNS, WL, planOn, checkGround, checkCamp, checkMoat, checkTown, checkWall } from './sitesGround.js';
+import { HALFN, N, REAL_TOWNS, planOn, checkGround, checkCamp, checkMoat, checkTown, checkVillage, checkWall, waterOf } from './sitesGround.js';
+import { fordDist } from '../src/worldgen/crossings.js';
 
 const $ = id => document.getElementById(id);
 
@@ -37,12 +38,13 @@ function drawPlan(R) {
   cv.width = Math.max(1, Math.floor(cv.clientWidth * devicePixelRatio)); cv.height = Math.max(1, Math.floor(cv.clientHeight * devicePixelRatio));
   const W = cv.width, H = cv.height;
   const { S, P, Wd } = R, h = Wd.coarseHeightAt, span = Math.min(N, 2 * ((P.reach || P.R || 30) + 8));   // the plan fits the site's reach
+  const fords = (R.crossings || R.water.crossings).filter(c => c.river && c.type === 'ford');
   const sc = Math.min(W, H) / span, ox = W / 2, oz = H / 2, img = g.createImageData(W, H), d = img.data;
   for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
     const x = (px - ox) / sc, z = (py - oz) / sc, k = (py * W + px) * 4;
     if (Math.abs(x) > HALFN || Math.abs(z) > HALFN) { d.set([239, 228, 200, 255], k); continue; }
-    const y = h(x, z), wl = S.water(x, z) ?? WL, sh = clamp(1 + ((h(x - .5, z) - h(x + .5, z)) * .9 + (h(x, z - .5) - h(x, z + .5)) * .6) * .35, .55, 1.4);
-    let c = y < wl - .02 ? [60, 90, 122] : [lerp(112, 196, clamp(y / 16, 0, 1)) * sh, lerp(150, 190, clamp(y / 16, 0, 1)) * sh, lerp(78, 120, clamp(y / 16, 0, 1)) * sh];
+    const y = h(x, z), wl = waterOf(R, x, z), sh = clamp(1 + ((h(x - .5, z) - h(x + .5, z)) * .9 + (h(x, z - .5) - h(x, z + .5)) * .6) * .35, .55, 1.4);
+    let c = y < wl - .02 ? (fords.some(c => fordDist(c, x, z) < 4.5) ? [127, 196, 187] : [60, 90, 122]) : [lerp(112, 196, clamp(y / 16, 0, 1)) * sh, lerp(150, 190, clamp(y / 16, 0, 1)) * sh, lerp(78, 120, clamp(y / 16, 0, 1)) * sh];
     if (P.prefab === 'rocktown' && P.inside(x, z)) c = [c[0] * .35 + 214 * .65, c[1] * .35 + 188 * .65, c[2] * .35 + 138 * .65];   // its sandstone ground
     if (S.wallAt(x, z)) c = [43, 33, 24];
     d.set([c[0], c[1], c[2], 255], k);
@@ -51,6 +53,7 @@ function drawPlan(R) {
   g.setTransform(sc, 0, 0, sc, ox, oz); g.lineWidth = 1 / sc * devicePixelRatio;
   const fill = { field: 'rgba(142,107,69,.55)', garden: 'rgba(110,84,52,.6)', yard: 'rgba(201,178,122,.85)', building: '#9B7A55', tower: '#2B2118', deck: '#8A6440', market: 'rgba(201,178,122,.6)', tent: '#B99C74', wood: '#8A6440', plot: 'rgba(150,122,82,.45)' };
   if (P.net) for (const w of P.net.ways) { g.strokeStyle = w.kind === 'bridge' ? '#9AA0A6' : '#D9C79A'; g.lineCap = w.kind === 'bridge' ? 'butt' : 'round'; for (let i = 0; i + 1 < w.pts.length; i++) { g.lineWidth = w.hw[i] + w.hw[i + 1]; g.beginPath(); g.moveTo(w.pts[i].x, w.pts[i].z); g.lineTo(w.pts[i + 1].x, w.pts[i + 1].z); g.stroke(); } }
+  if (P.banks) { g.strokeStyle = '#D9C79A'; g.lineCap = g.lineJoin = 'round'; for (const l of P.banks.lanes) { g.lineWidth = 2 * l.hw; g.beginPath(); l.pts.forEach((p, i) => i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z)); g.stroke(); } g.lineCap = 'butt'; g.lineJoin = 'miter'; }   // a village on both banks: its lanes
   g.lineWidth = 1 / sc * devicePixelRatio;
   for (const s of P.mapShapes?.() || []) {
     if (s.kind === 'fence') { g.strokeStyle = '#2B2118'; g.beginPath(); for (let i = 0; i <= 96; i++) { const p = s.court.fenceAt(i / 96 * Math.PI * 2); i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z); } g.stroke(); continue; }
@@ -66,8 +69,9 @@ function drawPlan(R) {
   g.strokeStyle = '#5A4028'; g.lineWidth = .35; for (const Q of P.closers || []) { g.beginPath(); g.moveTo(Q.a.x, Q.a.z); g.lineTo(Q.b.x, Q.b.z); g.stroke(); }
   if (P.firePit) { g.fillStyle = '#D9622A'; g.beginPath(); g.arc(P.firePit.x, P.firePit.z, .9, 0, Math.PI * 2); g.fill(); }
   // the crossings and the roads as the game lays them (from the 3D view's world, when it is ready)
-  for (const c of R.crossings || R.water.crossings) { if (!c.river) continue; g.save(); g.translate(c.cx, c.cz); g.rotate(Math.atan2(c.az, c.ax)); const w = c.type === 'ford' ? 3 : c.deckHalf ?? 1.25; g.fillStyle = c.type === 'ford' ? 'rgba(169,216,208,.8)' : c.type === 'stoneBridge' ? '#9AA0A6' : '#8A6440'; g.fillRect(-c.hl, -w, 2 * c.hl, 2 * w); g.restore(); }
+  for (const c of R.crossings || R.water.crossings) { if (!c.river || c.type === 'ford') continue; g.save(); g.translate(c.cx, c.cz); g.rotate(Math.atan2(c.az, c.ax)); const w = c.deckHalf ?? 1.25; g.fillStyle = c.type === 'stoneBridge' ? '#9AA0A6' : '#8A6440'; g.fillRect(-c.hl, -w, 2 * c.hl, 2 * w); g.restore(); }
   const RP = R.paths || R.town?.roadPaths; if (RP) { g.strokeStyle = 'rgba(178,58,42,.75)'; g.lineWidth = .7; for (const p of RP) { g.beginPath(); p.pts.forEach((q, i) => i ? g.lineTo(q.x, q.z) : g.moveTo(q.x, q.z)); g.stroke(); } }
+  else if (P.banks) { const f = R.L.V.roads.at(-1)?.via.at(-1), e = P.banks.exits[0]; if (f && e) { g.strokeStyle = 'rgba(122,90,60,.8)'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(f.x, f.z); g.lineTo(e.outer.x, e.outer.z); g.stroke(); } }
   else if (R.ra != null) { g.strokeStyle = 'rgba(122,90,60,.8)'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(Math.cos(R.ra) * 100, Math.sin(R.ra) * 100); g.lineTo(Math.cos(R.ra) * (P.R || 20), Math.sin(R.ra) * (P.R || 20)); g.stroke(); }
   for (const q of P.dummies || []) { g.fillStyle = '#6B4A2F'; g.fillRect(q[0] - .4, q[1] - .4, .8, .8); }
   if (P.hitch) { g.fillStyle = '#3E2C1E'; g.fillRect(P.hitch.x - .6, P.hitch.z - .6, 1.2, 1.2); }
@@ -126,6 +130,7 @@ function report(R) {
   const W2 = R.wall; if (W2) { lines.push(`stone    ${W2.length.toFixed(0)} units of wall, ${W2.face.map(v => v.toFixed(1)).join(' … ')} above the ground`); C.flags.push(...W2.flags); }
   if (C && !P.camp) lines.push(`check    lanes ≤ ${C.lane.toFixed(1)}°, steepest inside ${C.step.toFixed(0)}°, ${C.unlevel} building${C.unlevel === 1 ? '' : 's'} not level`);
   // a town on streets: its own checks (tools/sitesGround.js checkTown)
+  const V2 = R.village; if (V2) { lines.push(`layout   ${V2.things} things, ${V2.overlaps} overlap${V2.overlaps === 1 ? '' : 's'}, ${V2.low} too low over the water, ${V2.flooded} places flooded${V2.banks ? `\nbanks    ${V2.banks.join(' + ')} houses, joined by a ford` : ''}`); C.flags.push(...V2.flags.filter(f => V2.banks || !/ overlaps |the bed of the water/.test(f))); }   // (checkVillage; as verify.js judges it)
   const T2 = R.town; if (T2) { lines.push(`streets  ${P.net.ways.filter(w => w.kind !== 'bridge').length}, ${P.net.squares.length + 1} squares${P.river ? ', stone bridge' : ''}; yards ${P.yards.length}`, `rows     ${T2.facing}/${T2.rows} face their street; ${Math.round(T2.coverage * 100)} % of the core's fronts built`, `reached  ${T2.unreached ? T2.unreached + ' gates or courts NOT' : 'every gate, and the court,'} from the market`); if (C) C.flags.push(...T2.flags.map(f => 'streets: ' + f)); }
   // the water moat and the river or lake it joins (checkMoat)
   const M2 = R.moat; if (M2) { const lv = M2.levels.map(v => v.toFixed(2)); lines.push(`water    ${M2.joined ? `the moat joins the ${R.G.lake ? 'lake' : 'river'} in ${M2.joins} place${M2.joins === 1 ? '' : 's'}, no level step over ${M2.step.toFixed(2)}` : 'a moat of its own'}; level ${lv[0] === lv[1] ? lv[0] : lv.join(' … ')}`); if (C) C.flags.push(...M2.flags); }
@@ -144,7 +149,7 @@ function run() {
   const errors = [], stage = (name, fn) => { try { return fn(); } catch (e) { errors.push(errorText(name, e)); console.error(e); } };
   const R = stage('plan', plan);
   window.siteResult = R || null; window.siteErrors = errors;
-  if (R) { if (R.P?.net) R.town = stage('checks', () => checkTown(R)); R.moat = stage('moat check', () => checkMoat(R)); R.wall = stage('wall check', () => checkWall(R)); R.camp = stage('camp check', () => checkCamp(R)); stage('report', () => report(R)); stage('2D plan', () => drawPlan(R)); stage('3D view', () => buildView(R)); }
+  if (R) { if (R.P?.net) R.town = stage('checks', () => checkTown(R)); R.moat = stage('moat check', () => checkMoat(R)); R.wall = stage('wall check', () => checkWall(R)); R.camp = stage('camp check', () => checkCamp(R)); R.village = stage('village check', () => checkVillage(R)); stage('report', () => report(R)); stage('2D plan', () => drawPlan(R)); stage('3D view', () => buildView(R)); }
   else { const cv = $('plan'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); pending++; current?.close(); frameOf?.remove(); current = frameOf = window.siteView = null; $('viewstate').textContent = ''; $('out').innerHTML = ''; }
   if (errors.length) $('out').innerHTML += errors.map(t => `<div class="bad err">${esc(t)}</div>`).join('');
 }

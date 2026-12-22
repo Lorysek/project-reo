@@ -21,6 +21,13 @@ export function inCrossing(c, x, z, pad = 0) {
   return Math.abs(dx * c.ax + dz * c.az) < c.hl + pad && Math.abs(-dx * c.az + dz * c.ax) < (c.deckHalf ?? 1.25) + pad;
 }
 
+// How far (x, z) is from a ford's shallows: from its middle, or, for a ford as wide as its river (wide: half the way across, a village's
+// on both banks), from the line across the river. The bed, its colour and the water's lightness fade by it.
+export function fordDist(c, x, z) {
+  const dx = x - c.cx, dz = z - c.cz; if (!c.wide) return Math.hypot(dx, dz);
+  return Math.hypot(Math.max(0, Math.abs(dx * c.ax + dz * c.az) - c.wide), -dx * c.az + dz * c.ax);
+}
+
 // The firm ground beyond the water along at(s) from s0 on: the first s where it is dry, K.dry over the water, for the next 3 units, also K.side to both
 // sides, and climbs no steeper than K.grade. G: { h, wl, stop(x, z): a lake, the world's edge, a building }. → s or null
 export function landing(at, s0, G, K) {
@@ -49,7 +56,7 @@ export function bridgeAcross(R, x, z, G, K, { id, type = 'bridge', deckHalf }) {
 // The bed of a ford laid after the ground was made: wider and shallower, its banks gentle (as computeElevation makes the layer set's fords)
 export function stampFord(Wd, c, F) {
   const { TH, TRD, TRH, WLV, VNX, VNZ, vx, vz } = Wd;
-  for (let j = 0; j < VNZ; j++) { const z = vz(j); if (Math.abs(z - c.cz) > 10) continue; for (let i = 0; i < VNX; i++) { const x = vx(i), fk = 1 - smooth(4, 9, Math.hypot(x - c.cx, z - c.cz)); if (fk <= 0) continue;
+  for (let j = 0; j < VNZ; j++) { const z = vz(j); if (Math.abs(z - c.cz) > 10 + (c.wide || 0)) continue; for (let i = 0; i < VNX; i++) { const x = vx(i), fk = 1 - smooth(4, 9, fordDist(c, x, z)); if (fk <= 0) continue;
     const k = j * VNX + i, hw = (TRH[k] || c.hw) + F.widen, rd = TRD[k], bank = Math.max(TH[k], WLV[k] + .25); TH[k] = lerp(TH[k], lerp(WLV[k] - F.depth, bank, smooth(hw - 1.6, hw + 2.2 + F.bankWiden, rd)), fk); } }
 }
 

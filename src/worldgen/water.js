@@ -3,6 +3,7 @@
 // to their river. Pure: the guide height (worldgen/elevation.js makeGuide) and the noise come in as arguments.
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { nearestOnLine, polygon, polygonAt, polygonDist, polygonNearest, smoothLine } from './geom.js';
+import { siteRadius } from '../sites/siteRadius.js';
 
 // P: { riverDrop, waterBase, ford: { widen }, reeds: { length, reach, depth } }; guide(x, z) = the guide height (blurred elevation layer)
 export function buildWaterBodies(L, P, noise, guide) {
@@ -32,12 +33,28 @@ export function buildWaterBodies(L, P, noise, guide) {
     R.level = lv;
   }
   for (const R of rivers) if (!R.level) R.level = R.floor.map(f => Math.max(P.waterBase, f - P.riverDrop));   // a loop of rivers: give up
-  // a town on both banks (sites/bothBanks.js) has a stone bridge at its centre: where the vectors name none near it, it gets one
-  const STONE = P.stoneBridge || { halfWidth: 1.7, reach: 5 }, list = [...L.V.crossings];
-  for (const s of L.V.sites || []) if (s.params?.riverMode === 'bothBanks' && !list.some(c => c.type === 'stoneBridge' && Math.hypot(c.at.x - s.x, c.at.z - s.z) < 45)) list.push({ id: s.id + '-bridge', type: 'stoneBridge', at: { x: s.x, z: s.z } });
+  const STONE = P.stoneBridge || { halfWidth: 1.7, reach: 5 }, { list, overruled } = siteCrossings(L.V.sites || [], L.V.crossings, rivers);
   // type "none": the place where no road may cross (none), not a crossing
   const none = list.filter(c => c.type === 'none').map(c => ({ x: c.at.x, z: c.at.z })), crossings = list.filter(c => c.type !== 'none').map(c => snapCrossing(rivers, c, { ...P, stoneBridge: STONE }));
-  return { rivers, lakes, crossings, none, lakeAt };
+  return { rivers, lakes, crossings, none, overruled, lakeAt };
+}
+// The crossings the sites on both banks of a river (params.riverMode: "bothBanks") bring, put among those the vectors name:
+// - a town (sites/bothBanks.js) has a stone bridge at its centre: where the vectors name none near it, it gets one;
+// - a village (sites/villageBanks.js) has a ford, never a bridge: the ford the vectors name near it, else one at its centre, as wide as the
+//   river. A bridge the vectors set inside such a village becomes that ford (it keeps its id, so a road may name it) or, a further one, goes.
+// → { list, overruled: [{ site, id, type }] (those bridges: the plan and verify.js warn about them) }
+const BANKS = 45;   // how near its river a site on both banks lies (CONFIG.sites.town.bothBanks.reach, village.bothBanks.reach)
+export function siteCrossings(sites, crossings, rivers) {
+  let list = [...crossings]; const overruled = [], both = sites.filter(s => s.params?.riverMode === 'bothBanks'), from = (c, s) => Math.hypot(c.at.x - s.x, c.at.z - s.z);
+  for (const s of both) {
+    if (s.prefab !== 'village') { if (!list.some(c => c.type === 'stoneBridge' && from(c, s) < BANKS)) list.push({ id: s.id + '-bridge', type: 'stoneBridge', at: { x: s.x, z: s.z } }); continue; }
+    if (!rivers.some(R => nearestOnLine(R.line, s.x, s.z).d < BANKS)) continue;   // (no river there: the plan says so)
+    const near = list.filter(c => c.type !== 'none' && from(c, s) < BANKS).sort((a, b) => from(a, s) - from(b, s)), isFord = c => (c.type || c.id) === 'ford', inside = near.filter(c => !isFord(c) && from(c, s) < siteRadius(s) + 6);
+    let ford = near.find(isFord); for (const c of inside) { overruled.push({ site: s.id, id: c.id, type: c.type || 'bridge' }); list = list.filter(q => q !== c); if (!ford) list.push(ford = { ...c, type: 'ford' }); }
+    if (!ford) list.push(ford = { id: s.id + '-ford', type: 'ford', at: { x: s.x, z: s.z } });
+    list[list.indexOf(ford)] = { ...ford, wide: true };
+  }
+  return { list, overruled };
 }
 // a crossing { id, type, at } snapped to the nearest river: centre on the line, axis across it (ax, az), downstream tangent (tx, tz)
 export function snapCrossing(rivers, c, P) {
@@ -45,7 +62,7 @@ export function snapCrossing(rivers, c, P) {
   if (!best) return { ...c, river: null, cx: c.at.x, cz: c.at.z, ax: 1, az: 0, tx: 0, tz: 1, hw: 2, hl: 5.6, level: P.waterBase };
   const { R, q } = best, p = R.line[q.seg], p1 = R.line[q.seg + 1], STONE = P.stoneBridge;
   const hw = lerp(p.w, p1.w, q.t) / 2, ford = (c.type || c.id) === 'ford', stone = c.type === 'stoneBridge';   // hl: half the length of the crossing (bank to bank, with the approaches)
-  return { ...c, type: ford ? 'ford' : stone ? 'stoneBridge' : 'bridge', ...(stone ? { deckHalf: STONE.halfWidth } : {}), river: R, cx: q.x, cz: q.z, ax: -q.tz, az: q.tx, tx: q.tx, tz: q.tz, hw, hl: hw + (ford ? P.ford.widen + 3.5 : stone ? STONE.reach : 3.6), depth: lerp(p.d, p1.d, q.t), level: lerp(R.level[q.seg], R.level[q.seg + 1], q.t) };
+  return { ...c, type: ford ? 'ford' : stone ? 'stoneBridge' : 'bridge', ...(stone ? { deckHalf: STONE.halfWidth } : {}), ...(ford && c.wide ? { wide: hw } : {}), river: R, cx: q.x, cz: q.z, ax: -q.tz, az: q.tx, tx: q.tx, tz: q.tz, hw, hl: hw + (ford ? P.ford.widen + 3.5 : stone ? STONE.reach : 3.6), depth: lerp(p.d, p1.d, q.t), level: lerp(R.level[q.seg], R.level[q.seg + 1], q.t) };
 }
 
 // A reed bed on a lake's shore (generalised from the round lake of the 256 world to any polygon): a shallow shelf `length` long

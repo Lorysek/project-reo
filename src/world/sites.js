@@ -16,7 +16,7 @@ const K = () => ({ ...CONFIG.sites, rocktown: { r: 15 } });   // a rock town wit
 export function siteXZ(id, at = [0, 0]) {
   const s = SITES?.byId[id] || LAYERS.site(id);
   if (!s) { console.warn(`[sites] no site "${id}"`); return { x: at[0], z: at[1] }; }
-  const o = s.at && s.net ? s.at : s;   // a town on both banks is planned round its bridge: the data's points stay at the site's own place
+  const o = s.at && (s.net || s.banks) ? s.at : s;   // a town or village on both banks is planned round its crossing: the data's points stay at the site's own place
   return { x: o.x + at[0], z: o.z + at[1] };
 }
 

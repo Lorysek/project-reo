@@ -94,7 +94,8 @@ export function normalizeVectors(v) {
 }
 
 // Footprint radius of a site in world units: the overlap check and the circle the editor draws (prefabs refine it in step 4).
-// overrides of the automatic crossings; a stoneBridge is the one crossing of a town on both banks (site params riverMode: "bothBanks")
+// overrides of the automatic crossings; a stoneBridge is the one crossing of a town on both banks (site params riverMode: "bothBanks"),
+// a village on both banks always has a ford
 export const CROSSING_TYPES = ['ford', 'bridge', 'stoneBridge', 'none'];
 
 export { isCamp, siteRadius };

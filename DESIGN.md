@@ -49,7 +49,7 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `world/worldData.js` | **The world-data facade** (§2.2): `heightAt`, `coarseHeightAt`, `smoothHeightAt`, `slopeAt`, `groundY`, `onBridge`, `inFordZone`, `waterLevelAt`, `waterBodyLevelAt`, `waterDepthAt`, `WATER_BASE`, `shoreDistAt`, `forestAt`, `pathMaskAt`, `riverDistAt`, `vcolAt`, `rockFaceAt`, `isBlocked`, the world's extent. |
 | `world/landform.js` | The layer set `CONFIG.world.layers` read once at boot (top-level await), the generator's parameters, `guide` and `uplandAt` (0 lowland … 1 upland), the water bodies (`WATER`), the world-data object `Wd`, the river crossings (`CROSSINGS`) (§3.1). |
 | `world/sites.js` | The game's side of the sites (§8): `planWorldSites()` (the probe, then every site's plan: `SITES`, `PROBE`), `siteXZ(id, at)` (a site-relative data position in the world), `sitePlace({ site, at \| anchor })` (the same for an entry that may name a work camp's anchor, §8.0.9), `sitesOf(prefab)`, `inRockTown`; the points the data reserves at each site; `Wd.hooks.siteWater`. |
-| `sites/` | **The prefabs** (§8, pure): `index.js` (`PREFABS`, `planSites`, `combine`: the hooks of all sites, `roadsAt`, `accessRoads`), `village.js`, `town.js`, `rocktown.js` (the plans), the work camps (§8.0.9): `lumbercamp.js`, `charcoal.js` and what they share, `camp.js`; `stoneWall.js` (the line of a town's stone wall, §8.0.8), `probe.js`, `ring.js`, `terrace.js`, `moat.js` (a moat joined to a river or lake, §8.0.7), `riverGates.js` (gates that face a river and their bridges, §8.0.10), `siteRadius.js` (a site's footprint radius, shared with the map editor), `place.js` (rects, picking), a town on streets (§8.0.6): `streets.js` (the network), `urban.js` (the market, the court's street), `rows.js` (the rows and yards), `bothBanks.js` (a river through the middle); `style.js` (`resolveStyle`, `resolveBuildingSet`), `slots.js` (the landmark slots); `build/` the meshes (`index.js` `buildSites`, `buildHitchingPost`; `village.js`, `town.js`, `townHouse.js` (the two-storey house, the yard shed and fences, the corner tower), `houseParts.js`, `look.js` (`withLook`, `LOOK`), `court.js`, `hitching.js`, `rocktown.js`, `firePits.js`, `stoneWall.js` with `dryStone.js` (the wall, its gates and towers; the stones), `camps.js` with `campSmoke.js` (the work camps; their smoke)); `landmarks/` (`index.js` `buildLandmarks`, `geo.js` `LANDMARK_GEO`, `stoneTower.js`); `crossings/` (`bridge.js`, `ford.js`, `stoneBridge.js` with `stoneDeck.js` (its curve, pure) and `stoneBridgeGeo.js`, `index.js` `buildCrossings`). |
+| `sites/` | **The prefabs** (§8, pure): `index.js` (`PREFABS`, `planSites`, `combine`: the hooks of all sites, `roadsAt`, `accessRoads`), `village.js`, `town.js`, `rocktown.js` (the plans), the work camps (§8.0.9): `lumbercamp.js`, `charcoal.js` and what they share, `camp.js`; `stoneWall.js` (the line of a town's stone wall, §8.0.8), `probe.js`, `ring.js`, `terrace.js`, `moat.js` (a moat joined to a river or lake, §8.0.7), `riverGates.js` (gates that face a river and their bridges, §8.0.10), `siteRadius.js` (a site's footprint radius, shared with the map editor), `place.js` (rects, picking), a town on streets (§8.0.6): `streets.js` (the network), `urban.js` (the market, the court's street), `rows.js` (the rows and yards), `bothBanks.js` (a river through the middle); `villageBanks.js` (a village on both banks of a river, joined by a ford, §8.0.11); `style.js` (`resolveStyle`, `resolveBuildingSet`), `slots.js` (the landmark slots); `build/` the meshes (`index.js` `buildSites`, `buildHitchingPost`; `village.js`, `town.js`, `townHouse.js` (the two-storey house, the yard shed and fences, the corner tower), `houseParts.js`, `look.js` (`withLook`, `LOOK`), `court.js`, `hitching.js`, `rocktown.js`, `firePits.js`, `stoneWall.js` with `dryStone.js` (the wall, its gates and towers; the stones), `camps.js` with `campSmoke.js` (the work camps; their smoke)); `landmarks/` (`index.js` `buildLandmarks`, `geo.js` `LANDMARK_GEO`, `stoneTower.js`); `crossings/` (`bridge.js`, `ford.js`, `stoneBridge.js` with `stoneDeck.js` (its curve, pure) and `stoneBridgeGeo.js`, `index.js` `buildCrossings`). |
 | `world/waterLevel.js` | The water surface per point (§9): `waterLevelAt(x, z)` (site water such as a town's moat, else the lakes' and rivers'), `waterBodyLevelAt(x, z)` (lakes and rivers only: what the water planes draw), `WATER_BASE` (the lake's level, for the shader constants). |
 | `world/materials.js`, `world/chunks.js` | Shared vertex-colour material `matVC`; **chunks** (`ChunkedInstances` (optional own material), `ChunkedMerge`: static geometries merged into one mesh per chunk, `chunkOf`). |
 | `world/layout.js` | The water and the sites from the layer set in the shapes the builders use: the river line (`RIVER`, `RH`), the lake (`LAKE`, `lakeEdgeDist`) and its reed bed (`reedInfo`, `reedPos`), the crossings (`CROSSING_LIST`, `BRIDGES`, `FORDS`, `FORD` = the first ford; `refreshCrossings()` adds the ones the sites and the roads have laid). The sites are in `world/sites.js`. |
@@ -65,7 +65,7 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `world/vegetation.js`, `world/placing.js` | Every instanced plant from the placement records (`placement().vegetation()`) plus the rock town's plants; `placing.js`: the forest mask with the sites' clearings (`computeForest`), the one placement object of the boot (`placement()`) with the sites' exclusion rules, records → chunked instances (`addRecords`). |
 | `world/settlements.js` | Settlements: every village and town site, with what `data/settlements.json` adds (§24): `getSettlements()`, `nearestSettlement(x, z)`, `settlementAt(x, z)`. |
 | `world/sky.js`, `world/lighting.js` | Birds and clouds (they feed the cloud-shadow uniform); sun + hemisphere light, `SUN_DIR`, shadow-frustum follow. |
-| `shaders/` | Shader injections: `cloudShadow.js` (all lit materials), `shore.js` (terrain shore zones; `bakeShoreTextures`), `rock.js` (rock faces; `bakeRockTexture`), `water.js` (waves, ford/reed shallows); `bake.js` (`bakeTexture`: renders a GLSL pattern once into a texture at startup). The reed sway shader stays next to the reeds in `world/reeds.js`. |
+| `shaders/` | Shader injections: `cloudShadow.js` (all lit materials), `shore.js` (terrain shore zones; `bakeShoreTextures`), `rock.js` (rock faces; `bakeRockTexture`), `water.js` (waves, ford/reed shallows), `fords.js` (the distance to the nearest ford for both); `bake.js` (`bakeTexture`: renders a GLSL pattern once into a texture at startup). The reed sway shader stays next to the reeds in `world/reeds.js`. |
 | `world/drawOrder.js` | `sortDrawOrder(scene)`: stores the triangles of static meshes front to back along the fixed view direction (instanced ones top down), so hidden pixels are rejected before shading. |
 | `nav/grid.js`, `nav/ground.js` | Walk grid (`blocked`/`occupied`, `markRect`, `finalizeGrid` (starts from the static walk pass `worldgen/walk.js`, then the sites' own cells), `nearestFree`, `mountFree`: room for a riding animal, §15); walkable height (`groundY`, bridge deck, ford zone). |
 | `nav/astar.js`, `nav/pathfinding.js` | Generic grid A* with a min-heap; hero `findPath` with string pulling. |
@@ -404,6 +404,7 @@ and a new village is a new site entry.
 | | `palisade` | small no, large yes, medium 50 % (seeded) |
 | | `gates`, `gateAt` | 1–3 (seeded); `gateAt` pins them (an override); by a river see §8.0.10 |
 | | `court`, `courtAt` | no; placed first, away from the ways in and the water (§8.0 Fitting); `courtAt` (deg) pins its direction; a small village with a court is planned medium |
+| | `riverMode` | `oneBank`; `bothBanks`: the river through the middle, the banks joined by a ford (§8.0.11) |
 | | `houseMix`, `houses` | the weights of the house kinds (log, wattle, pit, long, workshop, granary, barn); an exact count |
 | | `dummies`, `hitching` | the training dummies outside gate A (§11.3), the hitching post inside beside it (§8.6) |
 | | `waterfront` | a lake waterfront with jetties even where the lake does not reach the ring (the old `style: 'lake'` still works) |
@@ -460,6 +461,8 @@ where the landmark went (by which rule), and the **parts check** of §8.0.4.
 **Towns on streets** (§8.0.6): `urban core` and `river mode`; "Real town" fills in the planned params of Kamenný Brod, Velenov, Dvojhradí,
 Králův Dvůr and Erkendela with the test ground nearest their place; the road field takes several directions ("205, 330, 95"). The plan shows the
 streets, the market's polygon, each house's door side, the yards and the main roads' way in; Result the street checks of §8.0.4.
+**A village on both banks** (§8.0.11): "river mode"; the plan draws its lanes, Result the houses on each bank and the layout check (`checkVillage`, for every village).
+The plan draws **water by the level at the spot** (`waterOf`: a river falls along its way; it used the constant 2 and showed most of a falling river as dry) and a **ford's shallows in their own colour**.
 **Water moats** (§8.0.7): Result says where the moat joins the river or lake, the largest level step and the levels, and lists the flags of the moat check.
 `window.siteResult`, `window.siteErrors` and `window.siteView` (camera, controls and parts of the shown view, for fixed screenshots) are
 there for checks. The plan of the rock town is its sandstone disk only (the builder places the pillars). A failing stage (plan, report, 2D, 3D) does not blank the others; its
@@ -508,6 +511,13 @@ A town on streets also has the **street check** (`checkTown`, §8.0.6); a flag o
 - **the bridge joins the halves**: with it the other bank's gates are reached, without it none of them is;
 - the **roads** from outside come in through a gate and reach the market.
 
+A village also has the **layout check** (`checkVillage`, §8.0.11), on the finished ground against the ground before the site's stamps:
+- **water**: no building, yard, garden, field, pit, well, fire pit or lane lower than 0.4 over the water *there* (a lane in the ford and on the foot of its ways up may); nothing that
+  was dry lies under water now; the bed of the water is as it was;
+- **overlaps**: none among those things, and no lane through one;
+- on both banks: the houses' shares, the green with its well and fire pit on one bank by the ford, a lane from the ford on each, no house far from a lane, the ford as the only crossing.
+A village on one bank fails by what stands too low or is flooded; its overlaps and a changed bed are only counted (open villages on a lake shore have always touched the shore's bed by up to 0.7).
+
 A town with a water moat also has the **moat check** (`checkMoat`, on the finished ground and water, 0.5-unit grid; not the planner's own data):
 - **connected**: walking round outside the wall every direction crosses water (a gate that faces the water and an open lake waterfront are
   let off), and no part of the moat lies within 3 units of the river or lake without flowing into it. A moat of its own far from any water
@@ -539,6 +549,8 @@ Growth, raised sizes and the other problems are listed, not failures.
   banks without `urbanCore`.
 - `--moats [n]`: towns with a water moat by a river (level, and falling 2 %) and by a lake (§8.0.7): Kamenný Brod, Dvojhradí, Velenov and
   Erkendela with their planned params, every size, looser and on streets, both banks, moat river / lake / dug: 310 plans for 10 seeds.
+- `--banks [n]`: villages on both banks (§8.0.11): river level and falling × size × palisade or none × road from 0, 90, 180, 270° × seeds 1…n, and variants on the
+  other grounds, with a court, more gates, three roads, none, and a bridge in `crossings[]`: 660 plans for 10 seeds.
 - `--walls [n]`: towns with `wall: "stone"` on every ground: both sizes, 2–4 gates, with and without a court, a moat, streets and both banks.
 - `--camps [n]`: both work camps in a forest: 7 grounds × seeds 1…n × size × shelter or number of kilns, half of them with a road: 840 plans for 10 seeds.
 - `--no-parts`: without the parts check. `--part i/k`: only every k-th case, to run the parts side by side.
@@ -768,6 +780,29 @@ only a warning in the console. The gates of villages and of towns without street
   Plans without a gate toward water, without a road from the far bank and not on a lake are identical to those before. Of 600 waterside towns with a court 3 find no room for it (1 before): reported as a problem.
 - **In the test world** all 8 roads run exactly as before. Two places changed: the road along the rampart of Radim and the one at the ford had pushed their banks into the river; now it keeps its width.
 
+### 8.0.11 A village on both banks: `riverMode: "bothBanks"` (`sites/villageBanks.js`, `CONFIG.sites.village.bothBanks`)
+The river flows through the middle; **a ford joins the banks, never a bridge** (a town keeps its stone bridge, §8.0.6). Every other village is planned as before, by the same random streams.
+- **The ford** (`worldgen/water.js` `siteCrossings`): at the river nearest the site (within 45), as **wide as the river** (`wide`: the bed, its colours and the light water follow the line across,
+  `fordDist`; a round one leaves a wide river too deep at its edges). A `ford` in `crossings[]` near the site sets its place. A **bridge** set inside such a village is left out, its place and id go to
+  the ford, and the plan, `verify.js` and the map editor warn. The ford lies in the bed: the river goes on through it.
+- **The site moves to the ford**; the ring grows so the land is that of a village of its size without the river's bed (with a court ×1.2). Points of the data files keep the site's own place; a fire
+  pit or respawn point of `settlements.json` in the river, the ford or on a lane moves to the green.
+- **Each bank on its own**: its ground is fitted to that bank (`bankTerraces`, one plane for both would be fitted to the steep river banks), its **hub** lies where the way up from the ford has reached
+  it, and from the hub lanes lead to the bank's ways out and along the river to both sides. The **way to the ford** is cut into the bank, at most ≈ 10° steep, with soft sides; no house, fence or field
+  stands on it.
+- **Water**: a stamp never takes the ground lower than `margin` (0.5) over the water at the spot (or leaves it, where it was lower), and leaves the river's bed alone; the only exception is the way to the ford,
+  which ends just over the water. Pads take their height from the bank they stand on.
+- **Houses** stand along the lanes and face them; the smaller side gets **at least a third** (two in a village of four and more), else the ring grows. The **green** with the well and the **fire pit** is the hub of the
+  bank with more room.
+- **Fields** lie outside, clear of the buildings, lanes and the ways roads come, and dry; roads go round them.
+- **Palisade**: each bank has its part of the ring with a gate at least (so there may be more gates than asked for: a note), its ditch ends before the water, a few stakes run into it; the
+  river side is open.
+- **Roads** come in on the bank they come from and lead by the hub over the ford to the other bank; a road through the village goes out on its side.
+- **Checked**: `checkVillage` (§8.0.4) and in `tools/roadChecks.js` on the walk grid: the banks joined over the ford **on foot and mounted** (the clearance of the largest mount), and only there; the ford
+  free and without a step across its whole width; every house reachable; no road over a building, garden or field. `--banks 10`: 660 plans, no failure (2026-12-22).
+- **What was wrong before**: the planner did not know the param for villages. One plane was fitted to the ground round a centre in the river, that is to the two river banks (35° "slope"): its eased terrace ran well below
+  the water on one side, and the stamp dug a bay there. No check saw it: no mode planned such a village, the ground check does not look at the water, and overlaps were tested in towns only.
+
 ### 8.1 Houses
 - **Houses** (the count by size, §8.0.1), each facing the village centre on a levelled pad; besides the kinds below, workshops (§34.4), granaries and barns:
   - 2 **log houses**: round log walls with interlocking corners.
@@ -836,7 +871,7 @@ An úvazník inside the palisade beside gate A (`CONFIG.sites.village.hitching`:
   - **Calm at the shore:** the vertex shader samples the shoreline distance texture, and the wave amplitude fades to zero within 2.5 units of the edge (and to 10% among the reeds). The water line on the terrain is therefore the smooth zero line of the distance field.
 - **River:** the river `reka` of the layer set, a centripetal Catmull-Rom line from the east map edge to the lake with a width and depth per point (6.4 wide, 1.4 deep). Its level falls from about 2.04 to the lake's 2.0. **Not walkable** except at the bridge and the ford.
 - **Ford** (the crossing `ford` of the layer set, on the road Gate B → Lhota):
-  - **Shape:** wider and shallower (bed 1.6, 0.4 deep), with gentle walkable banks.
+  - **Shape:** wider and shallower (bed 1.6, 0.4 deep), with gentle walkable banks. All fords look so (the shaders take a list of up to 12, `shaders/fords.js`); one in a village on both banks is as wide as its river (§8.0.11).
   - **Water:** the shader blends to lighter, clearer water `#A6EDE0` (opacity about 0.4) within about 11 units, over a light, pebbly gravel bed with 200 pebbles.
   - **Stones:** a natural scatter of **14–20 grey stones** strongly varied in size, height and shape, clustered and isolated, with up to three **just under the surface**. Each has a **darker wet band** at the waterline, two **foam rings**, and **splash particles** on its upstream face.
   - **Wading:** the whole shallow zone (across the full width × ±4.5 along the flow) is walkable. **Stones larger than 0.45** are obstacles; small and submerged ones are ignored.

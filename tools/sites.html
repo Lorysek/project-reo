@@ -49,7 +49,7 @@
   <label>wall (town) <select id="wall" title="params.wall: the palisade, or the dry-stone wall on its rampart"><option value="">palisade</option><option>stone</option></select></label>
   <label>moat (town) <select id="moat"><option value="">(by the ground)</option><option>none</option><option>dug</option><option>river</option><option>lake</option></select></label>
   <label>urban core <input id="urbanCore" type="checkbox" title="params.urbanCore: streets with closed rows of houses (town)"></label>
-  <label>river mode <select id="riverMode"><option value="">one bank</option><option value="bothBanks">both banks (stone bridge)</option></select></label>
+  <label>river mode <select id="riverMode"><option value="">one bank</option><option value="bothBanks">both banks (village: ford, town: stone bridge)</option></select></label>
   <label>shelter (lumber) <select id="shelter" title="params.shelter of a lumber camp"><option value="">(seeded)</option><option>hut</option><option>tent</option><option>both</option></select></label>
   <label>kilns (charcoal) <select id="kilns" title="params.kilns of a charcoal burners' camp"><option value="">(seeded)</option><option>3</option><option>4</option><option>5</option></select></label>
   <h2>Look</h2>
@@ -67,7 +67,7 @@
 </aside>
 <main>
   <div><canvas id="plan"></canvas><span class="tag">Plan (2D)</span>
-    <span class="legend"><i style="background:#3C5A7A"></i>water<i style="background:#2B2118"></i>wall<i style="background:#9B7A55"></i>building<i style="background:#C9B27A"></i>yard<i style="background:#8E6B45"></i>field<i style="background:#B23A2A"></i>gate<i style="background:#D9C79A"></i>street<i style="background:#9AA0A6"></i>stone bridge<i style="background:#8A6440"></i>wood<i style="background:#3A322C;border-radius:50%"></i>kiln<i style="background:#D9622A;border-radius:50%"></i>fire<i style="background:#1F6FB2"></i>anchor<i style="background:#2A1D12;box-shadow:0 0 0 2px #7A5E40 inset"></i>pit</span></div>
+    <span class="legend"><i style="background:#3C5A7A"></i>water<i style="background:#7FC4BB"></i>ford<i style="background:#2B2118"></i>wall<i style="background:#9B7A55"></i>building<i style="background:#C9B27A"></i>yard<i style="background:#8E6B45"></i>field<i style="background:#B23A2A"></i>gate<i style="background:#D9C79A"></i>street, lane<i style="background:#9AA0A6"></i>stone bridge<i style="background:#8A6440"></i>wood<i style="background:#3A322C;border-radius:50%"></i>kiln<i style="background:#D9622A;border-radius:50%"></i>fire<i style="background:#1F6FB2"></i>anchor<i style="background:#2A1D12;box-shadow:0 0 0 2px #7A5E40 inset"></i>pit</span></div>
   <div id="view3d"><span class="tag">3D, as the game builds it (drag to turn, wheel to zoom) <span id="viewstate"></span></span></div>
 </main>
 <script type="module" src="sites.js"></script>

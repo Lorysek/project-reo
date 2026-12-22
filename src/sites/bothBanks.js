@@ -12,9 +12,9 @@ import { makeTerrace } from './terrace.js';
 const TAU = Math.PI * 2, NT = 1440;
 
 // the river at a site: { crossing, cx, cz, clear(x, z): the distance to the water's edge (− in the channel), bank(x, z): 1 | −1,
-// ends: { 1, −1 }: the bridge's ends on the two banks, axis } or null (no stone bridge near the site)
-export function riverAt(water, x, z, reach) {
-  let c = null, bd = reach; for (const q of water?.crossings || []) { if (q.type !== 'stoneBridge' || !q.river) continue; const d = Math.hypot(q.cx - x, q.cz - z); if (d < bd) { bd = d; c = q; } }
+// ends: { 1, −1 }: the crossing's ends on the two banks, axis } or null (no such crossing near the site); type: a village has a ford (villageBanks.js)
+export function riverAt(water, x, z, reach, type = 'stoneBridge') {
+  let c = null, bd = reach; for (const q of water?.crossings || []) { if (q.type !== type || !q.river) continue; const d = Math.hypot(q.cx - x, q.cz - z); if (d < bd) { bd = d; c = q; } }
   if (!c) return null;
   const all = c.river.line; let i0 = all.length, i1 = -1; all.forEach((p, i) => { if (Math.hypot(p.x - c.cx, p.z - c.cz) < 170) { i0 = Math.min(i0, i); i1 = i; } });
   const line = all.slice(Math.max(0, i0 - 1), i1 + 2);

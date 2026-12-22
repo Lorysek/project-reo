@@ -27,12 +27,12 @@ export function makeCrossing(c) {
   if (c.laid) return { id: c.id, type: c.type, laid: true, cx: c.cx, cz: c.cz, ax, az, hl, tx: c.tx, tz: c.tz, level: c.level, depth: c.depth, hw: c.hw, deckHalf: c.deckHalf, off: c.off, span: c.span, yNear: c.yNear, gate: c.gate, near: c.ends[0], far: c.ends[1] };
   let S = null, bd = Infinity; for (const s of SETTLED) { const d = Math.hypot(s.x - c.cx, s.z - c.cz); if (d < bd) { bd = d; S = s; } }
   if (S && Math.hypot(c.cx + ax * hl - S.x, c.cz + az * hl - S.z) > Math.hypot(c.cx - ax * hl - S.x, c.cz - az * hl - S.z)) { ax = -ax; az = -az; }
-  return { id: c.id, type: c.type, cx: c.cx, cz: c.cz, ax, az, hl, tx: c.tx, tz: c.tz, level: c.level, depth: c.depth, hw: c.hw,
+  return { id: c.id, type: c.type, ...(c.wide ? { wide: c.wide } : {}), cx: c.cx, cz: c.cz, ax, az, hl, tx: c.tx, tz: c.tz, level: c.level, depth: c.depth, hw: c.hw,
            near: { x: c.cx + ax * hl, z: c.cz + az * hl }, far: { x: c.cx - ax * hl, z: c.cz - az * hl } };   // (tx,tz) = downstream
 }
 export const isBridge = c => c.type === 'bridge' || c.type === 'stoneBridge';   // wooden or stone: a deck to walk on
 export const CROSSING_LIST = [], BRIDGES = [], FORDS = [];
-// the first ford: the water shaders' single ford uniform (shaders/shore.js, water.js)
+// the first ford (the debug views)
 export let FORD = null;
 // the lists from the world's crossings: at import those of the layer set; again when the sites and the roads have laid theirs (world/heightmap.js, world/paths.js)
 export function refreshCrossings() {

@@ -56,7 +56,7 @@ export function roadsAt(L, water, site) {
         let gate = null; for (let q = i; q >= 0 && q < v.length && own(v[q]); q -= dir) { const m = /\/gate-([a-h])$/.exec(v[q]); if (m) { gate = m[1].charCodeAt(0) - 97; break; } }
         const p = where(v[j]); if (!p) continue;
         // far: it comes from the other bank of a river; crossing: over the crossing it names next
-        const crossing = typeof v[j] === 'string' && v[j].startsWith('crossing:') ? v[j].slice(9) : null; out.push({ gate, a: Math.atan2(p.z - site.z, p.x - site.x), road: r.id, crossing, far: !!crossing || riversBetween(water.rivers || [], site, p).length > 0 }); } }
+        const crossing = typeof v[j] === 'string' && v[j].startsWith('crossing:') ? v[j].slice(9) : null; out.push({ gate, a: Math.atan2(p.z - site.z, p.x - site.x), road: r.id, crossing, far: !!crossing || riversBetween(water.rivers || [], site, p).length > 0, p: { x: p.x, z: p.z } }); } }
   }
   return out;
 }
@@ -111,7 +111,7 @@ export function combine(sites, problems = [], notes = [], where = () => null) {
       if (typeof tok !== 'string') return null; const [id, name = ''] = tok.split('/'), P = byId[id]; if (!P?.anchor) return null;
       const insideFirst = typeof prevTok === 'string' && prevTok.startsWith(id + '/') && !/\/gate-/.test(prevTok) || prevTok === id;
       const of = t => typeof t === 'string' && (t === id || t.startsWith(id + '/'));
-      return P.anchor(name, insideFirst, { prevP, own: of(prevTok), nextP: nextTok == null || of(nextTok) ? null : where(nextTok) });
+      return P.anchor(name, insideFirst, { prevP, own: of(prevTok), nextP: nextTok == null || of(nextTok) ? null : where(nextTok), nextOwn: of(nextTok) ? nextTok : null });
     },
     // the walk grid: 1 blocked, 0 free (overrides the terrain's own rules), −1 no opinion
     walk(x, z) { let r = -1; for (let i = 0; i < sites.length; i++) if (sites[i].walk && inBox(B[i], x, z)) { const w = sites[i].walk(x, z); if (w === 0) return 0; if (w === 1) r = 1; } return r; },

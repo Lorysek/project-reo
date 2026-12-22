@@ -16,9 +16,9 @@ export function settlementDefs() {
   of = SITES; list = null;
   const data = new Map(CONFIG.settlements.map(S => [S.site, S]));
   for (const S of CONFIG.settlements) if (!SITES.byId[S.site]) console.warn(`[settlements] data/settlements.json: no site "${S.site}"`);
-  defs = SITES.settlements.map(P => { const S = data.get(P.id) || {}, O = P.net ? P.at : P, spot = P.net ? P.firePit || P.net.centre : P;   // a town on streets: its fire pit on the market, unless the data says where
-    const at = v => { const p = { x: O.x + (v?.[0] ?? 0), z: O.z + (v?.[1] ?? 0) }; if (!P.net || (v && !(P.river?.clear(p.x, p.z) < 2))) return p;
-      if (v) console.warn(`[settlements] ${P.id}: a point of data/settlements.json lies in the river, the market is used`); return { x: spot.x, z: spot.z }; };
+  defs = SITES.settlements.map(P => { const S = data.get(P.id) || {}, own = P.net || P.banks, O = own ? P.at : P, spot = own ? P.firePit || P.net?.centre || P.banks.C : P;   // a town on streets: its fire pit on the market, a village on both banks: on its green, unless the data says where
+    const at = v => { const p = { x: O.x + (v?.[0] ?? 0), z: O.z + (v?.[1] ?? 0) }; if (!own || (v && !(P.river?.clear(p.x, p.z) < 2) && !P.banks?.onWay(p.x, p.z))) return p;
+      if (v) console.warn(`[settlements] ${P.id}: a point of data/settlements.json lies in the river${P.banks ? ', in the ford or on a lane' : ''}, the ${P.net ? 'market' : 'green'} is used`); return { x: spot.x, z: spot.z }; };
     return { id: P.id, name: S.name || P.name, type: P.prefab, x: P.x, z: P.z, radius: S.radius ?? P.settlement.radius, respawnAt: at(S.respawnPoint), firePit: at(S.firePit) }; });
   return defs;
 }

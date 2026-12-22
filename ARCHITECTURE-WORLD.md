@@ -730,6 +730,7 @@ The names Radim and Lhota are retired. Their code becomes two **parametric gener
 | `palisade` | true / false | Default: false for small (open hamlets), true for large, 50 % for medium |
 | `gates` | 1–3 | Only with a palisade; the first gate faces the main road (from the baked road network), the others spread |
 | `court` | true / false | The princely court; **only where the params say so** (default false). Villages with a court: Brod nad Šumnou (N2) |
+| `riverMode` | `oneBank` (default) / `bothBanks` | `bothBanks`: the river flows through the middle, **a ford joins the banks, never a bridge** (a `ford` in `crossings[]` may set its place; a bridge there is left out and reported). Each bank is planned on its own: at least a third of the houses, its lanes, its part of the palisade with a gate; the green, well and fire pit on one bank (DESIGN.md §8.0.11). The site's point must lie within 45 units of a river |
 | `houseMix` | weights | `house`, `longhouse`, `workshop`, `granary`, `barn` |
 | `waterfront`, `style` | `waterfront` (was `style: 'lake'`, still read); `style`: a look preset (DESIGN.md §8.0.5) | waterfront: the shore villages with Nordic names (Leinela, Hoydal, Feala, Skandela, Orskinde, Elvegen, Ardsjende, Ravelby, Naergra, Akkarde, Lyasne, Govik, Breines). The same houses now, with jetties; a separate building style may come later (N5). Also the island villages of the Hjorteseys (X7). |
 
@@ -804,7 +805,8 @@ training dummies and the fire pit move to **Brod nad Šumnou**:
 
 - **Crossings** are not sites. Today's `bridge.js` and `ford.js` become crossing builders (`src/sites/crossings/`). The baker places
   them where a road meets a river (§2.2 pass 4), with overrides in `crossings[]`. A crossing stamps its terrain (a ford raises and
-  widens the bed, a bridge sets its deck and abutments) and is built at runtime like a small site.
+  widens the bed, a bridge sets its deck and abutments) and is built at runtime like a small site. A site on both banks brings its own:
+  a town a stone bridge, a village a ford as wide as the river (`siteCrossings`, DESIGN.md §8.0.11).
 - **The rock town** prefab (`rocktown`, from `sandstone.js`) goes **between Jívohrad and Hluboká** in the first region (N4): sandstone
   towers, Scots pine forest, the spiders and the Chřestinoh. It is the only sandstone on the map. It also stays in the test world.
 - **Work camps** (DESIGN.md §8.0.9), placed by hand in the forests, with named anchors for quests (`npc`, `npc2`, `questItem`, `campfire`, `entrance`; `npcs.json` and
