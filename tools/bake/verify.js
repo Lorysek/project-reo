@@ -8,6 +8,12 @@
 //                                          river and on both slopes, every size, court and gate count (tools/sitesGround.js checkTown)
 //   node tools/bake/verify.js --moats [n]  towns with a water moat by a river (level and falling) and a lake: Kamenný Brod, Dvojhradí, Velenov
 //                                          and Erkendela with their planned params, and every size, looser and on streets, moat river / lake / dug
+//   node tools/bake/verify.js --walls [n]  towns with a dry-stone wall (params.wall "stone"): every ground, size and gate count (2–4), with a court,
+//                                          on streets and on both banks, water moat and dry ditch (tools/sitesGround.js checkWall)
+//   node tools/bake/verify.js --camps [n]  the work camps (lumbercamp, charcoal): every ground, size, shelter and number of kilns, with a road and
+//                                          without, in a forest (tools/sitesGround.js checkCamp)
+//   node tools/bake/verify.js --roads [n]  roads, rivers and gates (tools/roadChecks.js; every mode runs that check too): villages and towns, palisade and stone,
+//                                          2–4 gates (a village 1–3), and the work camps, by the river, a stream, a falling river and a lake, the road from 0, 90, 180 and 270°
 //   --no-parts                             without the parts check (it needs three.js from the CDN, as the game does)
 //   --part i/k                             only every k-th case, from the i-th (1 … k): long runs side by side
 //   --json <file>                          also write the results
@@ -29,10 +35,10 @@ const ROOT = new URL('../../', import.meta.url), mod = p => import(new URL(p, RO
 const args = process.argv.slice(2), flag = f => args.includes(f), num = (f, d) => { const i = args.indexOf(f); return i >= 0 && /^\d+$/.test(args[i + 1] || '') ? +args[i + 1] : d; };
 const jsonOut = (() => { const i = args.indexOf('--json'); return i >= 0 ? args[i + 1] : null; })();
 const part = (() => { const i = args.indexOf('--part'), m = i >= 0 && /^(\d+)\/(\d+)$/.exec(args[i + 1] || ''); return m ? [m[1] - 1, +m[2]] : [0, 1]; })();
-const out = { mode: flag('--urban') ? 'urban' : flag('--sweep') ? 'sweep' : flag('--slopes') ? 'slopes' : flag('--real') ? 'real' : flag('--moats') ? 'moats' : 'world', runs: [], failures: [] };
+const out = { mode: flag('--urban') ? 'urban' : flag('--sweep') ? 'sweep' : flag('--slopes') ? 'slopes' : flag('--real') ? 'real' : flag('--moats') ? 'moats' : flag('--walls') ? 'walls' : flag('--camps') ? 'camps' : flag('--roads') ? 'roads' : 'world', runs: [], failures: [] };
 
 // one plan's verdict
-function judge(label, params, P, problems, error, ground, town = null, parts = null, moat = null) {
+function judge(label, params, P, problems, error, ground, town = null, parts = null, moat = null, wall = null, camp = null) {
   const fail = [];
   if (error) fail.push('error: ' + error);
   else {
@@ -40,13 +46,15 @@ function judge(label, params, P, problems, error, ground, town = null, parts = n
     if (P?.dropped?.length) fail.push(`left out: ${P.dropped.join(', ')}`);
     for (const f of ground?.flags || []) fail.push('ground: ' + f);
     for (const f of town?.flags || []) fail.push('streets: ' + f);
-    for (const f of moat?.flags || []) fail.push(f);
+    for (const f of [...moat?.flags || [], ...wall?.flags || [], ...camp?.flags || []]) fail.push(f);
     for (const f of parts?.flags || []) fail.push('parts: ' + f);
+    for (const f of parts?.roads?.flags || []) fail.push(f);
     if (params.urbanCore && P && problems.some(p => p.includes('along the streets'))) fail.push('left out: ' + problems.find(p => p.includes('along the streets')));
   }
   const r = { label, asked: params, prefab: P?.prefab, size: P?.size, sizeAsked: P?.sizeAsked, grow: P?.grow ?? 1, court: P?.court ? true : P && 'court' in P ? false : null,
+    ...(parts?.roads ? { roads: { gates: parts.roads.gates, reached: parts.roads.reached, crossings: parts.roads.crossings, wetRoad: parts.roads.wetRoad, dammed: parts.roads.dammed, gateBridges: (P?.crossings || []).length } } : {}),
     ...(parts ? { parts: { n: parts.n, built: parts.built, out: parts.out.length } } : {}), houses: P?.houses?.length, workshops: P?.workshops?.length, stalls: P?.stalls?.length, problems, notes: P?.notes || [], fail,
-    ground: ground && { lane: +ground.lane.toFixed(1), step: +ground.step.toFixed(1), unlevel: ground.unlevel }, natural: P?.terrace?.natural, ...(moat ? { moat: { joined: moat.joined, joins: moat.joins, gaps: moat.gaps, step: +moat.step.toFixed(3), levels: moat.levels.map(v => +v.toFixed(2)) } } : {}), ...(town ? { town: { rows: town.rows, facing: town.facing, coverage: +town.coverage.toFixed(2), type: P.houses.filter(h => h.type === 'town').length } } : {}) };
+    ground: ground && { lane: +ground.lane.toFixed(1), step: +ground.step.toFixed(1), unlevel: ground.unlevel }, natural: P?.terrace?.natural, ...(camp ? { camp: { things: camp.things, tilt: +camp.tilt.toFixed(1), step: +camp.step.toFixed(1), anchors: camp.anchors } } : {}), ...(wall ? { wall: { length: +wall.length.toFixed(1), face: wall.face.map(v => +v.toFixed(2)) } } : {}), ...(moat ? { moat: { joined: moat.joined, joins: moat.joins, gaps: moat.gaps, step: +moat.step.toFixed(3), levels: moat.levels.map(v => +v.toFixed(2)) } } : {}), ...(town ? { town: { rows: town.rows, facing: town.facing, coverage: +town.coverage.toFixed(2), type: P.houses.filter(h => h.type === 'town').length } } : {}) };
   out.runs.push(r); if (fail.length) out.failures.push(r);
   return r;
 }
@@ -58,25 +66,26 @@ const short = p => p.replace(/^site "[^"]+" \(\w+\): /, '');
 if (out.mode === 'world') {
   const t0 = performance.now(), { buildHeightmap } = await mod('src/world/heightmap.js');
   buildHeightmap();
-  const { SITES } = await mod('src/world/sites.js'), { LAYERS, WATER, Wd } = await mod('src/world/landform.js'), { checkGround, checkMoat } = await mod('tools/sitesGround.js');
-  const parts = (await openParts({ test: false }))?.world(SITES);
+  const { SITES } = await mod('src/world/sites.js'), { LAYERS, WATER, Wd } = await mod('src/world/landform.js'), { checkCamp, checkGround, checkMoat, checkWall } = await mod('tools/sitesGround.js');
+  const built = (await openParts({ test: false }))?.world(SITES), parts = built?.sites;
   console.log(`sites of ${LAYERS.project?.name || 'the layer set'} (${Math.round(performance.now() - t0)} ms)`);
+  if (built) { const Q = built.roads; console.log(`  ${Q.flags.length ? 'FAIL' : 'ok  '} roads: ${Q.roads}, ${Q.reached} of ${Q.gates} gates and camps with a road reached by it, ${Q.crossings} crossings`); for (const m of Q.flags) console.log('       ' + m); if (Q.flags.length) out.failures.push({ label: 'roads', fail: Q.flags }); out.roads = Q; }
   for (const P of SITES.sites) {
     const own = q => q.startsWith(`site "${P.id}"`), params = LAYERS.site(P.id)?.params || {};
-    const C = P.prefab === 'rocktown' ? null : checkGround(P, Wd), r = judge(P.id, params, P, SITES.problems.filter(own).map(short), null, C, null, parts?.[P.id], checkMoat({ P, S: SITES, Wd, water: WATER }));
+    const W = { P, S: SITES, Wd, water: WATER }, C = P.prefab === 'rocktown' ? null : checkGround(P, Wd), r = judge(P.id, params, P, SITES.problems.filter(own).map(short), null, C, null, parts?.[P.id], checkMoat(W), checkWall(W), checkCamp({ ...W, params }));
     console.log(`  ${r.fail.length ? 'FAIL' : 'ok  '} ${P.id} (${P.prefab}${P.size ? ' ' + P.size : ''}): R ${P.R?.toFixed(1)}${r.grow > 1 ? `, grown ×${r.grow.toFixed(2)}` : ''}`
       + `${P.houses ? `, ${P.houses.length} houses` : ''}${P.court ? ', court' : ''}${C ? `; lanes ≤ ${C.lane.toFixed(1)}°, steepest ${C.step.toFixed(0)}° inside, ${C.unlevel} not level` : ''}${parts?.[P.id].n ? `; ${parts[P.id].built} of ${parts[P.id].n} buildings and props built, ${parts[P.id].out.length} with a part outside its footprint` : ''}`);
     for (const m of [...r.fail, ...r.problems, ...SITES.notes.filter(own).map(short)]) console.log('       ' + m);
   }
 } else {
-  const { planOn, checkGround, checkMoat, checkTown, GROUNDS, REAL_TOWNS } = await mod('tools/sitesGround.js'), n = num('--' + out.mode, 10), seeds = Array.from({ length: n }, (_, i) => i + 1);
+  const { planOn, checkCamp, checkGround, checkMoat, checkTown, checkWall, GROUNDS, REAL_TOWNS } = await mod('tools/sitesGround.js'), n = num('--' + out.mode, 10), seeds = Array.from({ length: n }, (_, i) => i + 1);
   const cases = [];
   if (out.mode === 'sweep' || out.mode === 'slopes') {
     for (const ground of out.mode === 'slopes' ? ['slope', 'steep'] : GROUNDS) for (const seed of seeds) {
       for (const size of ['small', 'medium', 'large']) for (const court of [false, true])
         for (const pal of [[false], [true, 1], [true, 2], [true, 3]]) cases.push({ prefab: 'village', ground, seed, params: { size, court, palisade: pal[0], ...(pal[0] ? { gates: pal[1] } : {}) } });
       for (const size of ['medium', 'large']) for (const court of [false, true]) for (const gates of [2, 3, 4]) cases.push({ prefab: 'town', ground, seed, params: { size, court, gates } });
-      if (out.mode === 'sweep') cases.push({ prefab: 'rocktown', ground, seed, params: {} });
+      if (out.mode === 'sweep') { cases.push({ prefab: 'rocktown', ground, seed, params: {} }); for (const prefab of ['lumbercamp', 'charcoal']) cases.push({ prefab, ground, seed, forest: true, params: {} }); }
     }
   } else if (out.mode === 'moats') {
     const real = { 'Kamenný Brod': ['river', 'falls'], 'Dvojhradí': ['river', 'falls'], Velenov: ['river', 'falls'], Erkendela: ['lake'] };
@@ -86,6 +95,24 @@ if (out.mode === 'world') {
         cases.push({ prefab: 'town', ground, seed, road: urbanCore ? [200, 330, 270] : 270, params: { size, gates: 3, court: size === 'large', moat, urbanCore } });
       for (const size of ['medium', 'large']) for (const ground of ['river', 'falls']) cases.push({ prefab: 'town', ground, seed, road: [90, 200, 330], params: { size, gates: 3, moat: 'river', court: size === 'large', urbanCore: true, riverMode: 'bothBanks' } });
     }
+  } else if (out.mode === 'camps') {
+    for (const ground of [...GROUNDS, 'falls']) for (const seed of seeds) for (const size of ['small', 'medium']) for (const [prefab, key, vs] of [['lumbercamp', 'shelter', ['hut', 'tent', 'both']], ['charcoal', 'kilns', [3, 4, 5]]])
+      for (const v of vs) cases.push({ prefab, ground, seed, forest: true, road: seed % 2 ? seed * 77 % 360 : '', params: { size, [key]: v } });
+  } else if (out.mode === 'walls') {
+    for (const ground of [...GROUNDS, 'falls']) for (const seed of seeds) for (const size of ['medium', 'large']) for (const gates of [2, 3, 4]) { const wet = ['river', 'falls'].includes(ground) ? 'river' : ground === 'lake' ? 'lake' : null, i = seed + gates + (size === 'large' ? 1 : 0);
+      cases.push({ prefab: 'town', ground, seed, road: [90, 200, 330], params: { wall: 'stone', size, gates, court: i % 2 === 0, ...(i % 4 === 3 ? {} : { moat: [wet || 'dug', wet || 'dug', 'none'][i % 4] }), urbanCore: i % 3 === 0 && ground !== 'lake' } });
+      if (ground !== 'lake' && ground !== 'hill') cases.push({ prefab: 'town', ground, seed, road: [90, 200, 330], params: { wall: 'stone', size, gates, court: i % 2 === 1, moat: wet || (i % 2 ? 'dug' : 'none'), urbanCore: i % 3 !== 1, riverMode: 'bothBanks' } }); }
+  } else if (out.mode === 'roads') {
+    for (const ground of ['river', 'lake', 'stream', 'falls']) for (const seed of seeds) for (const road of [0, 90, 180, 270]) {
+      for (const gates of [1, 2, 3]) cases.push({ prefab: 'village', ground, seed, road, params: { size: ['small', 'medium', 'large'][(seed + gates) % 3], palisade: true, gates } }); cases.push({ prefab: 'village', ground, seed, road, params: { palisade: false } });
+      for (const gates of [2, 3, 4]) for (const wall of ['palisade', 'stone']) cases.push({ prefab: 'town', ground, seed, road: (seed + gates) % 2 ? road : [road], params: { size: seed % 2 ? 'medium' : 'large', gates, wall, moat: ['none', 'dug', ground === 'lake' ? 'lake' : 'river'][(seed + gates) % 3], urbanCore: (seed + gates) % 2 === 0 } });
+      for (const prefab of ['lumbercamp', 'charcoal']) cases.push({ prefab, ground, seed, road, forest: true, params: {} }); }
+    // what the layer set may say about the crossing before a gate, and a camp with nothing to join on its bank: expect(R, parts) → what is wrong, or null
+    const at = { x: 0, z: 30 }, gateBridge = R => R.P.crossings?.[0], kind = t => (R, Q) => gateBridge(R)?.type === t && gateBridge(R).id === 'own' ? null : `the crossing in the layer set (${t}) is not the gate's`;
+    for (const seed of seeds) { const T = { prefab: 'town', ground: 'river', seed, road: 90 };
+      cases.push({ ...T, params: { size: 'medium', gates: 3, wall: 'stone', moat: 'none' }, crossings: [{ id: 'own', type: 'bridge', at }], expect: kind('bridge') }, { ...T, params: { size: 'medium', gates: 3, moat: 'none' }, crossings: [{ id: 'own', type: 'stoneBridge', at }], expect: kind('stoneBridge') },
+        { ...T, params: { size: 'medium', gates: 2, wall: 'stone', moat: 'none' }, crossings: [{ id: 'own', type: 'none', at }], expect: (R, Q) => gateBridge(R) && Math.hypot(gateBridge(R).cx - at.x, gateBridge(R).cz - at.z) < 10 ? 'a bridge where none is allowed' : null },
+        ...['river', 'falls'].flatMap(ground => ['lumbercamp', 'charcoal'].map(prefab => ({ prefab, ground, seed, road: 90, country: false, forest: true, params: {}, expect: (R, Q) => { const i = Q.roads.flags.findIndex(f => f.includes('no road or settlement can be reached')); if (i < 0) return 'a camp with nothing to join is not reported'; Q.roads.flags.splice(i, 1); return null; } })))); }
   } else if (out.mode === 'urban') {
     for (const ground of ['flat', 'river', 'slope', 'steep']) for (const seed of seeds) for (const riverMode of ['oneBank', 'bothBanks']) for (const size of ['medium', 'large']) for (const court of [false, true])
       cases.push({ prefab: 'town', ground, seed, road: [90, 200, 330], params: { size, court, gates: 2 + (seed + (court ? 1 : 0)) % 3, urbanCore: true, riverMode } });
@@ -99,7 +126,7 @@ if (out.mode === 'world') {
   const parts = await openParts(), t0 = performance.now();
   for (const c of cases.filter((_, i) => i % part[1] === part[0])) {
     const label = `${c.name ? c.name + ' · ' : ''}${c.prefab} ${c.ground} seed ${c.seed} ${JSON.stringify(c.params)}`;
-    try { const R = planOn({ ...c, road: c.road ?? 90 }), C = c.prefab === 'rocktown' ? null : checkGround(R.P, R.Wd); judge(label, c.params, R.P, R.S.problems.map(short), null, C, R.P?.net ? checkTown(R) : null, c.prefab === 'rocktown' ? null : parts?.plan(R), checkMoat(R)).ms = R.ms; }
+    try { const R = planOn({ ...c, road: c.road ?? 90 }), Q = c.prefab === 'rocktown' ? null : parts?.plan(R), odd = Q && c.expect?.(R, Q); if (odd) Q.roads.flags.push('road: ' + odd); const C = c.prefab === 'rocktown' ? null : checkGround(R.P, R.Wd); judge(label, c.params, R.P, R.S.problems.map(short), null, C, R.P?.net ? checkTown(R) : null, Q, checkMoat(R), checkWall(R), checkCamp(R)).ms = R.ms; }
     catch (e) { judge(label, c.params, null, [], e.stack || String(e)); }
   }
   // the summary: failures, growth per prefab and size, the other problems by kind
@@ -109,6 +136,9 @@ if (out.mode === 'world') {
     + `buildings left out ${out.failures.filter(r => r.fail.some(f => f.startsWith('left out'))).length}, errors ${out.failures.filter(r => r.fail.some(f => f.startsWith('error'))).length}, `
     + `ground ${out.failures.filter(r => r.fail.some(f => f.startsWith('ground'))).length}, parts ${out.failures.filter(r => r.fail.some(f => f.startsWith('parts'))).length}, moats ${out.failures.filter(r => r.fail.some(f => f.startsWith('moat'))).length})`);
   { const M = runs.filter(r => r.moat), J = M.filter(r => r.moat.joined); if (M.length) console.log(`moats: ${M.length} with water, ${J.length} joined to a river or lake (${J.reduce((s, r) => s + r.moat.joins, 0)} joins); dry gaps ${M.reduce((s, r) => s + r.moat.gaps, 0)}, the largest level step ${Math.max(...M.map(r => r.moat.step)).toFixed(3)}`); }
+  { const M = runs.filter(r => r.camp); if (M.length) console.log(`camps: ${M.length}, ${M.reduce((s, r) => s + r.camp.things, 0)} things, ${M.reduce((s, r) => s + r.camp.anchors, 0)} of ${M.length * 5} anchors; the steepest a thing lies ${Math.max(...M.map(r => r.camp.tilt))}°, plans with a camp failure ${M.filter(r => r.fail.some(f => f.startsWith('camp'))).length}`); }
+  { const M = runs.filter(r => r.wall); if (M.length) console.log(`stone walls: ${M.length}, ${M.reduce((s, r) => s + r.wall.length, 0).toFixed(0)} units of face, standing ${Math.min(...M.map(r => r.wall.face[0]))} … ${Math.max(...M.map(r => r.wall.face[1]))} clear of the ground; plans with a wall failure ${M.filter(r => r.fail.some(f => f.startsWith('wall'))).length}`); }
+  { const M = runs.filter(r => r.roads), n = k => M.reduce((s, r) => s + r.roads[k], 0); if (M.length) console.log(`roads: ${n('reached')} of ${n('gates')} gates and camps with a road reached by it; ${n('crossings')} crossings, ${M.filter(r => r.roads.gateBridges).length} plans with a bridge at a gate; road points on water ${n('wetRoad')}, places where a river is raised ${n('dammed')}`); }
   { const B = runs.filter(r => r.parts), sum = k => B.reduce((s, r) => s + r.parts[k], 0); if (B.length) console.log(`parts: ${sum('built')} of ${sum('n')} buildings and props built, ${sum('out')} with a part outside its footprint`); }
   // the ground check per ground: the steepest lane and step, the buildings not level (in all), the plans on the natural slope
   const byG = {}; for (const r of runs) { if (!r.ground) continue; const g = r.label.split(' ')[r.label.includes(' · ') ? r.label.split(' ').indexOf('·') + 2 : 1], G = byG[g] ||= { n: 0, lane: 0, step: 0, unlevel: 0, natural: 0 };
@@ -117,7 +147,7 @@ if (out.mode === 'world') {
   for (const [g, G] of Object.entries(byG)) console.log(`  ${g.padEnd(7)} ${String(G.n).padStart(4)} plans: lanes ≤ ${G.lane.toFixed(1)}°, inside ≤ ${G.step.toFixed(0)}°, not level ${G.unlevel}, natural ${G.natural}`);
   { const T = runs.filter(r => r.town), U = T.filter(r => r.asked.urbanCore); if (T.length) console.log(`streets: ${T.reduce((s, r) => s + r.town.facing, 0)} of ${T.reduce((s, r) => s + r.town.rows, 0)} row houses face their street, ${(T.reduce((s, r) => s + r.town.type, 0) / T.length).toFixed(0)} two-storey houses a town, the core's fronts closed ${Math.round(U.reduce((s, r) => s + r.town.coverage, 0) / U.length * 100)} % (least ${Math.round(Math.min(...U.map(r => r.town.coverage)) * 100)} %; urbanCore only), plans with a street failure ${T.filter(r => r.fail.some(f => f.startsWith('streets'))).length}`); }
   const groups = {};
-  for (const r of runs) { if (!r.prefab || r.prefab === 'rocktown') continue; const k = `${r.label.split(' · ').length > 1 ? r.label.split(' · ')[0] + ' ' : ''}${r.prefab} ${r.sizeAsked || r.size}${r.asked?.court ? ' +court' : ''}`;
+  for (const r of runs) { if (!r.prefab || r.prefab === 'rocktown' || r.camp) continue; const k = `${r.label.split(' · ').length > 1 ? r.label.split(' · ')[0] + ' ' : ''}${r.prefab} ${r.sizeAsked || r.size}${r.asked?.court ? ' +court' : ''}`;
     const G = groups[k] ||= { n: 0, grown: 0, sum: 0, max: 1, raised: 0 }; G.n++; if (r.grow > 1) { G.grown++; G.sum += r.grow; G.max = Math.max(G.max, r.grow); } if (r.size !== r.sizeAsked) G.raised++; }
   console.log('ring growth (plans grown / all, mean and largest factor of the grown):');
   for (const [k, G] of Object.entries(groups).sort()) console.log(`  ${k.padEnd(34)} ${String(G.grown).padStart(4)} / ${String(G.n).padEnd(4)} ${G.grown ? `mean ×${(G.sum / G.grown).toFixed(2)}, max ×${G.max.toFixed(2)}` : ''}${G.raised ? `  (size raised: ${G.raised})` : ''}`);

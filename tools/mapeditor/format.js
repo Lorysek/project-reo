@@ -1,5 +1,6 @@
 // The authored map layer format (ARCHITECTURE-WORLD.md §3, layers/README.md).
 // Pure data and helpers, no DOM: the map editor uses it now, the baker (tools/bake/, step 5) will import it too.
+import { isCamp, siteRadius } from '../../src/sites/siteRadius.js';
 
 export const WORLD = [2048, 1472];          // world units, origin at the top-left corner of mapa.jpg, x east, z south
 export const PX_PER_UNIT = 0.5;             // a layer pixel covers 2 × 2 units
@@ -70,7 +71,9 @@ export const VECTOR_KINDS = {
 
 export const RIVER_DEFAULTS = { major: { width: 8, depth: 2.5 }, stream: { width: 3, depth: 0.8 } };
 export const RIDGE_DEFAULTS = { height: 30, width: 24 };
-export const SITE_PREFABS = ['village', 'town', 'rocktown'];
+export const SITE_PREFABS = ['village', 'town', 'rocktown', 'lumbercamp', 'charcoal'];
+export const PREFAB_LABELS = { village: 'village (small circle)', town: 'town (black dot)', rocktown: 'rock town', lumbercamp: 'lumber camp (Dřevorubecký tábor)', charcoal: "charcoal burners' camp (Milířiště)" };
+export const SHELTERS = ['hut', 'tent', 'both'], KILNS = [3, 4, 5];
 export const LABEL_KINDS = ['region', 'mountains', 'forest', 'river', 'lake', 'place'];
 
 export function emptyVectors() {
@@ -94,12 +97,7 @@ export function normalizeVectors(v) {
 // overrides of the automatic crossings; a stoneBridge is the one crossing of a town on both banks (site params riverMode: "bothBanks")
 export const CROSSING_TYPES = ['ford', 'bridge', 'stoneBridge', 'none'];
 
-export function siteRadius(site) {
-  const size = site.params?.size;
-  if (site.prefab === 'town') return Math.round((size === 'medium' ? 40 : 52) * (site.params?.riverMode === 'bothBanks' ? 1.24 : site.params?.urbanCore ? 1.1 : 1));   // CONFIG.sites.town: bothBanks.ring, urban.ring
-  if (site.prefab === 'rocktown') return 40;
-  return size === 'small' ? 14 : size === 'large' ? 32 : 22;
-}
+export { isCamp, siteRadius };
 
 // A stable id from a name: lower case ASCII, diacritics removed, words joined by '-' (Brod nad Šumnou → brod-nad-sumnou).
 export function slug(name) {

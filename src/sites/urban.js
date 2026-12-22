@@ -48,10 +48,10 @@ export function finishNet(net, { ring, cx, cz, foot, court, taken }) {
 }
 
 // Which gate a road uses that comes from (or goes to) p: the shortest way to `to` through it (a gate on the river's other side of p
-// costs a detour)
+// costs a detour; so does a gate on its own bridge for a road of the town's bank, and a land gate for one from the far bank)
 export function gateFor(net, gates, p, to, C) {
   let best = null; for (const G of gates) { const R = net.route(G.inner, to); if (!R) continue; let L = 0; for (let i = 1; i < R.length; i++) L += Math.hypot(R[i].x - R[i - 1].x, R[i].z - R[i - 1].z);
-    const far = net.river && net.river.bank(p.x, p.z) !== G.bank ? 80 : 0, turn = angDist(G.a, Math.atan2(p.z - C.z, p.x - C.x));
+    const far = net.river ? net.river.bank(p.x, p.z) !== G.bank ? 80 : 0 : net.farBank && net.farBank(p) !== !!G.span ? 200 : 0, turn = angDist(G.a, Math.atan2(p.z - C.z, p.x - C.x));
     const q = Math.hypot(p.x - G.outer.x, p.z - G.outer.z) + L * .5 + far + turn * 2; if (!best || q < best.q) best = { q, G, route: R }; }
   return best;
 }

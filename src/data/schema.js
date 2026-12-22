@@ -161,6 +161,9 @@ export const TABLES = {
   ] },
 };
 export const TABLE_ORDER = ['weapons', 'armor', 'enemies', 'foods', 'items', 'loot', 'merchants', 'mounts'];
+// npcs.json, spawners.json anchor: the named points of a work camp (site prefabs lumbercamp, charcoal; src/sites/camp.js ANCHORS)
+export const SITE_ANCHORS = ['npc', 'npc2', 'questItem', 'campfire', 'entrance'];
+
 export const JSON_FILES = ['config', 'quests', 'dialogues', 'spawners', 'settlements', 'npcs'];
 
 /* ---------- data/config.json ----------

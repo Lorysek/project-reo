@@ -20,6 +20,8 @@ export function recordBuild(target, ChunkedMerge) {
 const EAVES = {
   house: [.74, 1.05, 1.05], pit: [.74, .96, 1.2], townHouse: [.5, .9, 1.25], workshop: [.74, .9, .9], granary: [.38, .26, .86], stall: [.7, .32, .38], shed: [.24, .34, .34],
 };
+// the things of the work camps (their roofs, the shafts and branches that lean out; those without a pad tilt with the ground)
+const CAMP = { hut: [.32, .35, .4], tent: [.2, .3, .3], stack: [.2, .3, .3], felled: [.25, .3, .3], cart: [.2, .2, .25], wood: [.25, .35, .35], sawhorse: [.2, .2, .2], kiln: [.45], stump: [.3], block: [.25], tools: [.2, .3, .25], barrel: [.2], sacks: [.15, .15, .15] };
 // every footprint of a plan: { kind, name, x, z, ry, boxes: [[x0, x1, z0, z1]] in its own frame (door toward +z), or r: a round one }
 export function footprints(P, K) {
   const F = [], box = (w, d, [s, b, f]) => [-w / 2 - s, w / 2 + s, -d / 2 - b, d / 2 + f], add = (kind, q, w, d, e, ry = q.ry) => F.push({ kind, x: q.x, z: q.z, ry, w, d, boxes: [box(w, d, e)] });
@@ -37,9 +39,11 @@ export function footprints(P, K) {
     add('court granary', C.granaryP, 2.6, 2.6, EAVES.granary); add('court shed', C.shedP, 4, 2.8, [.34, .34, .32]);
     if (gate && C.gateIn) add('court gate', { ...C.gateIn, ry: C.ry }, 2 * gate.gateHalf + .6, .3, [.05, gate.gateHalf + .1, .1]); }
   // the gate towers, their gallery and roof, their open leaves and steps before them
-  const R = P.K?.ring; if (P.palisade || P.prefab === 'town') for (const g of P.gates || []) { const p = P.prefab === 'town' ? g.tower : g.crest, B = R.towerHalf, eave = .45 + .8 / Math.SQRT2 + .1;
+  // a stone wall's gate: its cheeks of dry stone, the tower's roof over them
+  if (P.wall === 'stone') { const KG = P.K.stone.gate, off = P.K.ring.towerHalf - P.K.ring.bridge.from; for (const g of P.gates) F.push({ kind: 'stone gate', x: g.tower.x, z: g.tower.z, ry: Math.atan2(g.dx, g.dz), w: 2 * KG.outer, d: KG.to - KG.from, boxes: [[-KG.outer - .2, KG.outer + .2, KG.from + off - .8, KG.to + off + .7]] }); }   // (.7 at the front: the battered foot goes down with the ground there)
+  const R = P.K?.ring; if (P.wall !== 'stone') if (P.palisade || P.prefab === 'town') for (const g of P.gates || []) { const p = P.prefab === 'town' ? g.tower : g.crest, B = R.towerHalf, eave = .45 + .8 / Math.SQRT2 + .1;
     add('gate tower', { x: p.x, z: p.z }, 2 * B, 2 * B, [eave, eave, Math.max(eave, R.passageHalf + .3, (P.prefab === 'town' ? 0 : R.steps ?? K.sites.village.ring.steps) * K.sites.village.ring.stepRun + .25)], Math.atan2(g.dx, g.dz)); }
-  for (const q of P.corners || []) add('corner tower', q, 2 * P.K.bothBanks.corner.half, 2 * P.K.bothBanks.corner.half, [.68, .68, .68]);
+  for (const q of P.corners || []) { const e = P.wall === 'stone' ? .74 : .68; add('corner tower', q, 2 * P.K.bothBanks.corner.half, 2 * P.K.bothBanks.corner.half, [e, e, e]); }
   for (const B of P.bridges || []) F.push({ kind: 'moat bridge', x: B.x0, z: B.z0, ry: Math.atan2(-B.az, B.ax), w: B.len, d: 2 * B.hw, boxes: [[-.15, B.len + .15, -B.hw - .45, B.hw + .45]] });
   for (const J of P.jetties || []) F.push({ kind: 'jetty', x: J.x0, z: J.z0, ry: Math.atan2(-J.dz, J.dx), w: J.len, d: J.w, boxes: [[-.1, J.len + .3, -J.w / 2 - .15, J.w / 2 + .15]] });
   if (P.river) { const c = P.river.crossing, S = K.layout.stoneBridge; F.push({ kind: 'stone bridge', x: c.cx, z: c.cz, ry: Math.atan2(-c.az, c.ax), w: 2 * c.hl, d: 2 * S.halfWidth, boxes: [[-c.hl - .6, c.hl + .6, -S.halfWidth - S.parapet.width - S.pier * 1.2, S.halfWidth + S.parapet.width + S.pier * 1.2]] }); }
@@ -47,6 +51,7 @@ export function footprints(P, K) {
   for (const w of P.woodpiles || []) add('woodpile', w, 1.8, 1.42, [.88, .03, .03]);
   if (P.cart) add('cart', P.cart, 2, 3.6, [.15, .15, 1.6]);
   for (const q of P.pits || []) F.push({ kind: 'storage pit', x: q.x, z: q.z, r: 1.35 });
+  if (P.camp) for (const q of [{ ...P.fire, r: P.fire.r + .15 }, ...P.items]) { const e = CAMP[q.kind] || [.15, .15, .15]; if (q.r) F.push({ kind: q.kind, x: q.x, z: q.z, r: q.r + e[0] }); else add(q.kind, q, q.w, q.d, e); }
   if (P.well) F.push({ kind: 'well', x: P.well.x, z: P.well.z, r: 1.45 });
   return F;
 }

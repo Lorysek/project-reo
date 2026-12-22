@@ -7,9 +7,9 @@ import { M4, merge, paint } from '../../utils/geometry.js';
 import { C } from '../../world/constants.js';
 import { stoneArches, stoneDeckY } from './stoneDeck.js';
 
-// B: { hl, hNear, hFar, rise, level (the water), depth (the bed below it), water (the river's half-width) }; K: CONFIG.layout.stoneBridge
+// B: { hl, hNear, hFar, rise, level (the water), depth (the bed below it), water (the river's half-width), off (the river's middle along the bridge, 0: its own) }; K: CONFIG.layout.stoneBridge
 export function stoneBridgeGeometry(B, K) {
-  const parts = [], L = B.hl, y = x => stoneDeckY(B, x), { n, a, xs } = stoneArches(B.water, K), pw = K.parapet.width, out = K.halfWidth + pw, bed = B.level - B.depth - .5, ys = B.level + K.springing;
+  const parts = [], L = B.hl, y = x => stoneDeckY(B, x), { n, a, xs } = stoneArches(B.water, K, B.off), pw = K.parapet.width, out = K.halfWidth + pw, bed = B.level - B.depth - .5, ys = B.level + K.springing;
   const stones = [C.greyA, C.rkWarm, C.greyB, C.rkB], st = (i, j) => stones[Math.floor(hash2(i, j) * 3.99)], crownAt = x => y(x) - K.crown, box = (w, h, d, col, x, yy, z, rz = 0, ry = 0, v = .1) => paint(new THREE.BoxGeometry(w, h, d), col, M4(x, yy, z, 0, ry, rz), v);
   // the body: its side's outline with the arches cut out, through the whole width
   const S = new THREE.Shape(); S.moveTo(-L, y(-L) - .06); for (let i = 1; i <= 24; i++) { const x = -L + 2 * L * i / 24; S.lineTo(x, y(x) - .06); }

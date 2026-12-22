@@ -62,7 +62,7 @@ export function buildMapImage() {
     if (onBridge(x, z) && bridgeAt(x, z).type === 'stoneBridge') { mix(c, K.rock, 1); if ((Math.floor(px / ppu * 1.6) + Math.floor(py / ppu * 1.6)) & 1) mix(c, K.buildingEdge, .12); }   // grey paving
     else if (onBridge(x, z) || SITES.deckAt(x, z) !== null) { mix(c, K.bridge, 1); if ((Math.floor(px / ppu * 2.2) & 1) === 0) mix(c, K.buildingEdge, .25); }
     // the palisades (a dark line along each ring, open at the gates)
-    if (SITES.wallAt(x, z)) mix(c, K.palisade, 1);
+    if (SITES.stoneAt(x, z)) mix(c, K.stoneWall, 1); else if (SITES.wallAt(x, z)) mix(c, K.palisade, 1);   // a stone wall: grey and broader
     // hillshading: the slope's light against flat ground, kept subtle
     const gx = (hAt(x + TC * .5, z) - hAt(x - TC * .5, z)) / TC, gz = (hAt(x, z + TC * .5) - hAt(x, z - TC * .5)) / TC;
     const nl = Math.hypot(gx, 1, gz), lit = (-gx * L[0] + L[1] - gz * L[2]) / nl / L[1];
@@ -79,14 +79,16 @@ export function buildMapImage() {
     g.save(); g.translate(x, z); g.rotate(-rot); g.fillStyle = fill; g.fillRect(-w / 2, -dd / 2, w, dd);
     if (edge) { g.strokeStyle = edge; g.lineWidth = .35; g.strokeRect(-w / 2, -dd / 2, w, dd); } g.restore();
   };
-  // every site's shapes (sites/*.js mapShapes): fields and gardens, yards, a court's enclosure (open at its gate), buildings, gate towers, decks
+  // every site's shapes (sites/*.js mapShapes): fields and gardens, yards, a court's enclosure (open at its gate), buildings, gate towers, decks, a work camp's tents, wood and kilns
   const fill = { field: ['rgba(142, 107, 69, .35)'], garden: ['rgba(110, 84, 52, .45)'], yard: [M.colors.yard, 'rgba(78, 53, 34, .5)'], building: [M.colors.building, M.colors.buildingEdge],
-    tower: [M.colors.palisade, M.colors.buildingEdge], deck: [null] };
+    tower: [M.colors.palisade, M.colors.buildingEdge], deck: [null], tent: [M.colors.tent, M.colors.buildingEdge], wood: [M.colors.wood] };
+  const round = { kiln: [M.colors.kiln, M.colors.buildingEdge], fire: [M.colors.fire] };   // a work camp's kilns and its fire
   for (const P of SITES.sites) for (const S of P.mapShapes?.() || []) {
     if (S.kind === 'fence') { const K2 = S.court; g.strokeStyle = M.colors.palisade; g.lineWidth = .45; g.beginPath(); let pen = false;
       for (let i = 0; i <= 160; i++) { const p = K2.fenceAt(i / 160 * Math.PI * 2), gap = Math.hypot(p.x - K2.gateIn.x, p.z - K2.gateIn.z) < 1.8;
         if (gap) { pen = false; continue; } if (pen) g.lineTo(p.x, p.z); else g.moveTo(p.x, p.z); pen = true; }
       g.stroke(); continue; }
+    const o = round[S.kind]; if (o) { g.beginPath(); g.arc(S.x, S.z, S.r, 0, Math.PI * 2); g.fillStyle = o[0]; g.fill(); if (o[1]) { g.strokeStyle = o[1]; g.lineWidth = .35; g.stroke(); } continue; }
     const f = fill[S.kind]; if (f?.[0]) rect(S.x, S.z, S.w, S.d, S.ry, f[0], f[1]);
   }
 

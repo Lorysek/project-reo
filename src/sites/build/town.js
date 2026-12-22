@@ -21,6 +21,7 @@ import { buildCourt } from './court.js';
 import { buildFirePit } from './firePits.js';
 import { palisadePostGeo } from './look.js';
 import { buildLandmarks } from '../landmarks/index.js';
+import { buildStoneGate, buildStoneWall, stoneCornerGeometry } from './stoneWall.js';
 import { cattailGeo, reedMaterial, reedTuftGeo } from '../../world/reeds.js';
 
 const TAU = Math.PI * 2;
@@ -38,10 +39,11 @@ export function buildTown(scene, plan) {
   wallAt = a => T.sideAt(a).wall > .5;
   const smoke0 = smokeSources.length, statics = new ChunkedMerge();
   const posts = new ChunkedInstances(palisadePostGeo());   // the look's posts (look.js), for the ring and the court's enclosure
-  buildPalisade(posts, statics);
+  const stone = T.wall === 'stone';   // params.wall: the dry-stone wall on its rampart (stoneWall.js), else the palisade
+  if (stone) buildStoneWall(T, posts, statics); else buildPalisade(posts, statics);
   if (T.court) buildCourtEnclosure(scene, posts, statics);
   posts.build(scene);
-  for (const G of T.gates) buildGateTower(scene, { crest: G.tower, dx: G.dx, dz: G.dz }, { B: LR.towerHalf, P: LR.passageHalf, wallH: LR.wallH, passH: LR.passH, steps: 0, footing: LR.footing });
+  for (const G of T.gates) if (stone) buildStoneGate(scene, G, T); else buildGateTower(scene, { crest: G.tower, dx: G.dx, dz: G.dz }, { B: LR.towerHalf, P: LR.passageHalf, wallH: LR.wallH, passH: LR.passH, steps: 0, footing: LR.footing });
   for (const Bd of T.bridges) buildMoatBridge(statics, Bd);
   if (T.wet) buildMoat(scene);
   if (T.net) buildRows(statics);
@@ -81,7 +83,7 @@ function buildRows(statics) {
     statics.add(inStream(['site', T.id, 'closer', i], () => closerGeometry(Q, i, lx => heightAt(Q.x + lx * c, Q.z - lx * s) - y0)), Q.x, Q.z, M4(Q.x, y0, Q.z, 0, Q.ry, 0)); for (let t = -.5; t <= .5; t += .1) markBlocked(Q.x + t * Q.w * c, Q.z - t * Q.w * s, .15); });
   const K = T.K.bothBanks.corner;
   for (const [i, q] of T.corners.entries()) { let lo = Infinity; for (const a of [-1, 1]) for (const b of [-1, 1]) lo = Math.min(lo, heightAt(q.x + a * K.half, q.z + b * K.half));
-    const y = heightAt(q.x, q.z); statics.add(inStream(['site', T.id, 'corner', i], () => cornerTowerGeometry({ ...K, footing: Math.max(K.footing, y - lo + .8) })), q.x, q.z, M4(q.x, y, q.z, 0, q.ry, 0)); markRect(q.x, q.z, K.half + .15, K.half + .15, q.ry); }
+    const y = heightAt(q.x, q.z); statics.add(inStream(['site', T.id, 'corner', i], () => T.wall === 'stone' ? stoneCornerGeometry(K.half, T.K.stone, Math.max(1, y - lo + .7)) : cornerTowerGeometry({ ...K, footing: Math.max(K.footing, y - lo + .8) })), q.x, q.z, M4(q.x, y, q.z, 0, q.ry, 0)); markRect(q.x, q.z, K.half + .15, K.half + .15, q.ry); }
 }
 
 /* ---------- town wall: sharpened logs on the rampart crest, the wall-walk on posts behind them, stairs and ladders ---------- */

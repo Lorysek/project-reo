@@ -1,6 +1,6 @@
 // The Selection panel of the map editor: a form for the selected feature (and its selected vertex).
 // Every change goes through ctx.edit(fn), one undo step each.
-import { VECTOR_KINDS, RIVER_DEFAULTS, LABEL_KINDS, SITE_PREFABS, CROSSING_TYPES, MILES_PER_UNIT, siteRadius, round1 } from './format.js';
+import { VECTOR_KINDS, RIVER_DEFAULTS, LABEL_KINDS, SITE_PREFABS, PREFAB_LABELS, SHELTERS, KILNS, isCamp, CROSSING_TYPES, MILES_PER_UNIT, siteRadius, round1 } from './format.js';
 import { featurePoints, pointPos, setPointPos, geomOf, idFollowsName } from './model.js';
 import { polylineLength, polygonArea } from './geom.js';
 
@@ -109,7 +109,7 @@ export function renderProps(box, s, ctx) {
     vertexBox(box, s, ctx, []);
   } else if (kind === 'site') {
     nameRow(); idRow();
-    box.append(row('Prefab', sel(SITE_PREFABS, o.prefab, val => edit(() => { o.prefab = val; }))));
+    box.append(row('Prefab', sel(SITE_PREFABS.map(q => [q, PREFAB_LABELS[q]]), o.prefab, val => edit(() => { o.prefab = val; }))));
     position(box, kind, o, v, edit);
     box.append(row('Rotation °', num(o.rot, val => set('rot', val ?? 0), 5)));
     const p = o.params || (o.params = {});
@@ -124,6 +124,7 @@ export function renderProps(box, s, ctx) {
     } else if (o.prefab === 'town') {
       box.append(row('Size', sel(['medium', 'large'], p.size || 'large', val => setP('size', val))));
       box.append(row('Gates', num(p.gates, val => setP('gates', val))));
+      box.append(row('Wall', sel([['', 'palisade'], ['stone', 'stone (dry stone on a rampart)']], p.wall === 'stone' ? 'stone' : '', val => setP('wall', val))));
       box.append(row('Moat', sel(['none', 'dug', 'river', 'lake'], p.moat || 'none', val => setP('moat', val))));
       box.append(row('River', sel([['', 'one bank'], ['bothBanks', 'both banks']], p.riverMode === 'bothBanks' ? 'bothBanks' : '', val => setP('riverMode', val))));
       box.append(row('Urban core', check(p.urbanCore, val => setP('urbanCore', val || undefined))));
@@ -131,6 +132,12 @@ export function renderProps(box, s, ctx) {
       box.append(row('Market', tri(p.market, val => setP('market', val))));
       box.append(row('Twin', check(p.twin, val => setP('twin', val || undefined))));
       box.append(...lookRows(p, setP, row));
+    }
+    if (isCamp(o)) {
+      box.append(row('Size', sel([['', '(by seed)'], 'small', 'medium'], p.size || '', val => setP('size', val))));
+      if (o.prefab === 'lumbercamp') box.append(row('Shelter', sel([['', '(by seed)'], ...SHELTERS], p.shelter || '', val => setP('shelter', val))));
+      else box.append(row('Kilns', sel([['', '(by seed)'], ...KILNS.map(n => [String(n), String(n)])], String(p.kilns ?? ''), val => setP('kilns', val ? +val : undefined))));
+      box.append(el('div', { className: 'help', textContent: `Clears its own place in the forest. Quest anchors for npcs.json and spawners.json: { "site": "${o.id}", "anchor": "npc" } (npc, npc2, questItem, campfire, entrance).` }));
     }
     if (o.prefab === 'village' || o.prefab === 'town') box.append(el('div', { className: 'help', textContent: 'Landmarks: in Params, e.g. "landmarks": [{ "kind": "stoneTower", "name": "Hláska", "at": "hilltop" }] (at: hilltop, riverbank, centre, gate).' }));
     box.append(row('Params', jsonBox(p, val => edit(() => { o.params = val; }), 3)));

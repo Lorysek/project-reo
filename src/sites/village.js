@@ -13,6 +13,7 @@ import { clamp, lerp, smooth } from '../utils/math.js';
 import { angDist, ellipseShape, fitScore, makeRing, ringLimits } from './ring.js';
 import { makeTerrace, padGap } from './terrace.js';
 import { setFor } from './style.js';
+import { byGates, gateBridge, riverSide, settleGates } from './riverGates.js';
 import { placeLandmark, wantLandmarks } from './slots.js';
 import { corners, facingTo, inRect, pickWeighted, rectSegDist, rectsOverlap } from './place.js';
 
@@ -75,7 +76,7 @@ function layoutVillage(S, K, size, g, drop) {
   const P = S.params || {}, probe = S.probe, cx = S.x, cz = S.z, C = { x: cx, z: cz }, KR = K.ring, problems = [], notes = [], Z = K.sizes[size];
   const palisade = P.palisade ?? (Z.ring > 0 && streamOf(S, 'palisade').rand() < K.palisadeChance[size]);
   const gs = streamOf(S, 'gates'), nGates = palisade ? clamp(Math.round(P.gateAt?.length || (P.gates ?? (gs.rand() < .2 ? 1 : gs.rand() < .8 ? 2 : 3))), 1, 3) : 0;
-  const gA = gateAngles(S, Math.max(1, nGates), S.rot + gs.rr(0, TAU), gs, KR.minGateGap * Math.PI / 180);
+  let gA = gateAngles(S, Math.max(1, nGates), S.rot + gs.rr(0, TAU), gs, KR.minGateGap * Math.PI / 180);
   // the ring (or, for an open village, the circle the houses keep inside)
   const rg = streamOf(S, 'ring'), R = (palisade ? Math.max(14, Z.ring || 22) * rg.rr(.96, 1.04) : Z.reach * rg.rr(.92, 1.08)) * g;
   // the ring keeps off the shore's fade into the natural bank (KS) by a lake, and an open village also by a river (its road ends,
@@ -85,9 +86,12 @@ function layoutVillage(S, K, size, g, drop) {
     : k === 1 ? KR.bankGap : Math.max(KR.shoreGap, KS.lake + 1));
   const roomFor = P.court && P.courtAt == null ? widestGap(palisade ? gA.slice(0, nGates) : S.roads.map(r => r.a), S.rot + Math.PI) : null;
   const fit = fitRing(S, R, palisade ? KR.aspect : [1, 1.1], KR.wobble, lim, rg, roomFor);
+  // no gate onto the water: a bridge for a road from the far bank, else the gate moves to a land side (riverGates.js)
+  const KG = S.riverGateK, rside = palisade ? riverSide(S, makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind }), KG, { start: KR.towerHalf + .1, outer: KR.outerReach, half: Math.max(KG.timberHalf, KR.passageHalf) }) : null;
+  const settled = palisade ? settleGates(S, rside, gA, KR.minGateGap * Math.PI / 180) : null; if (settled) { gA = settled.angles; notes.push(...settled.notes); }
   const ring = makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind, gates: palisade ? gA : [], gateReach: 14 });
   const wallW = a => 1 - ring.side(a).lake, ditchW = a => 1 - Math.max(ring.side(a).water, ring.side(a).lake);
-  const gates = ring.gates.map(G => ({ ...G, R: Math.hypot(G.P.x - cx, G.P.z - cz), crest: G.P, inner: G.at(KR.innerReach), outer: G.at(KR.outerReach) }));
+  const gates = ring.gates.map(G => ({ ...G, R: Math.hypot(G.P.x - cx, G.P.z - cz), crest: G.P, inner: G.at(KR.innerReach), ...(q => q ? { outer: { x: q.to.x + G.dx * KG.past, z: q.to.z + G.dz * KG.past }, span: q } : { outer: G.at(KR.outerReach) })(settled.spans[G.i]) }));
   const meanR = Math.sqrt(ring.area / Math.PI);
   // the ground: one tilted terrace on gentle ground, the natural slope (smoothed, eased) with a pad per building on steeper ground
   const Rt = ring.reach + (palisade ? KR.outerReach : 3), terrace = makeTerrace(probe.plane(cx, cz, Rt), cx, cz, Rt, K.terrace, probe);
@@ -247,8 +251,9 @@ function layoutVillage(S, K, size, g, drop) {
   const sOf = (x, z) => ring.s(x, z);
   const nearSite = (x, z, pad) => { const dx = x - cx, dz = z - cz; return dx * dx + dz * dz < (ring.reach + pad) ** 2; };
 
+  const crossings = gates.filter(G => G.span).map(G => gateBridge(S, G, G.span, rside.half, terrace.level(G.P.x, G.P.z) + KR.crest + .12));   // a river gate's bridge is a crossing of the world
   return {
-    prefab: 'village', id: S.id, name: S.name, x: cx, z: cz, size, palisade, ring, gates, R: meanR, reach: far, terrace, K, problems, notes, fit: fitted, want: wanted,
+    crossings, prefab: 'village', id: S.id, name: S.name, x: cx, z: cz, size, palisade, ring, gates, R: meanR, reach: far, terrace, K, problems, notes, fit: fitted, want: wanted,
     houses, court, well, gardens, logStacks, hitch, dummies, fields, jetties, puddles: palisade ? KR.puddles : 0, landmarks, look: S.look,
     settlement: { radius: (palisade ? meanR : R) + 7 },
     sideAt: a => ({ wall: wallW(a), ditch: ditchW(a) }),
@@ -296,9 +301,10 @@ function layoutVillage(S, K, size, g, drop) {
     treeOut: (x, z) => nearSite(x, z, KF.to + 4) && (sOf(x, z) <= (palisade ? 8 : 4) || fieldAt(x, z, 1.5)),
     bushOut: (x, z) => nearSite(x, z, KF.to + 4) && fieldAt(x, z, 1),
     // roads: the anchors; keep off the buildings and the earthworks (the gates are their only way in)
-    anchor(name, inside) {
-      if (name === '' || name === 'market') return [{ p: C }];
-      if (name === 'court' && court) return [{ p: court.toW(0, court.yard1 + 1.2) }];
+    anchor(name, inside, way = {}) {
+      const to = p => palisade ? byGates(S, gates, p, way) : [{ p }];
+      if (name === '' || name === 'market') return to(C);
+      if (name === 'court' && court) return to(court.toW(0, court.yard1 + 1.2));
       const m = /^gate-([a-h])$/.exec(name); if (!m) return null;
       const i = m[1].charCodeAt(0) - 97;
       if (!palisade) return [{ p: roadEnd(gA[i] ?? gA[0]) }];

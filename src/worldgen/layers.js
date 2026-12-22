@@ -6,6 +6,7 @@
 // way; widths, depths and heights are not scaled.
 import { decodePng, toChannels } from './png.js';
 import { clamp, lerp } from '../utils/math.js';
+import { siteRadius } from '../sites/siteRadius.js';
 
 export const RASTERS = [
   { id: 'elevation', file: 'elevation.png', channels: 1 }, { id: 'relief', file: 'relief.png', channels: 1 },
@@ -66,6 +67,9 @@ export function makeLayerSet(project, vectors, rasters, { worldSize = null, prob
     spawnZones: arr(V.spawnZones).map(s => ({ ...s, poly: arr(s.polygon).map(P) })),
     navRules: arr(V.navRules),
   };
+  // a drawn road (its points are places, not names) that ends on a settlement or a work camp is that site's road: it comes in by its gate or its way in
+  for (const r of [...norm.roads, ...norm.mainRoads]) for (const i of [0, r.via.length - 1]) { const p = r.via[i]; if (!p || typeof p === 'string') continue;
+    const s = norm.sites.find(s => s.prefab !== 'rocktown' && Math.hypot(s.x - p.x, s.z - p.z) < siteRadius(s)); if (s && typeof r.via[i ? i - 1 : 1] !== 'string') r.via[i] = s.id; }
   return { project, vectors, rasters, problems, scale, origin: [ox, oz], size: [W * scale, H * scale], upp, value, classWeight, classAt, V: norm,
     site: id => norm.sites.find(s => s.id === id) || null, crossing: id => norm.crossings.find(c => c.id === id) || null };
 }

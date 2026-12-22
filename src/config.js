@@ -42,6 +42,8 @@ const CODE = {
     daub: '#E4D5B0', straw: '#DCC06E', metal: '#BAC1C9', tunic: '#A8442E', pants: '#5A4A3A', wraps: '#CDB88E',
     skin: '#E8B58E', hair: '#6A4428', shield: '#8E5A32', shieldPaint: '#B8402A', cloud: '#FFFFFF', bird: '#33404A',
     flameOuter: '#FF7F24', flameInner: '#FFD45A', fireLight: '#FF9A48', sun: '#FFE4BC', hemiGround: '#7A9A4A', silhouette: '#5A9AFF',
+    stoneWall: ['#A08E74', '#8B7A62', '#AC9B80', '#7A6B58', '#957F62', '#9F907A'], stoneWallJoint: '#463A2D',   // a town's dry-stone wall: grey-brown field stones, the dark joints
+    bark: '#5B4634', cutWood: '#D9B27E', woodChip: '#CDA670', hideTent: '#B99C74', charGround: '#2E2925', charcoal: '#1F1C1B', ash: '#8C867E', kilnEarth: '#5A4634', turf: '#6F8A3C',   // the work camps: bark, fresh cuts and chips, hides, the kilns
     greyA: '#8E949B', greyB: '#6F757C', greyC: '#A9AEB3', moss: '#6E8B4E', mud: '#7A5E40', pitHole: '#2A1D12',          // grey rock (everywhere but the rock town)
     gravel: '#B3AEA2', bedLight: '#9A968A', bedDark: '#6C685F', fordWater: '#A6EDE0', foam: '#FFFFFF', shingle: '#4A4540',
     palisade: ['#7A6A58', '#5E5044', '#8C7D6A'],
@@ -97,6 +99,9 @@ const CODE = {
                 neighborDiff: 2.6, neighborRadius: 7, clusterChance: .55, layerThick: [1.0, 1.6],
                 chasm: [.25, .5], groupGap: 1.9, lean: .05, leanChance: .3, fallenBlocks: 14, topPlants: .45, ledgePlants: .3 },
     bridge: { halfWidth: 1.25 },   // a bridge deck's half-width (src/sites/crossings/bridge.js)
+    // a crossing laid where a road needs one (worldgen/roads.js): tried every step units along the river, tries times to each side; a ford's banks at most fordBank high;
+    // detour: a way round the water this many times longer than the straight line gives way to one over a crossing, if that is as many times shorter
+    roadCrossing: { step: 4, tries: 10, fordBank: 3, detour: 2.5 },
     // a stone bridge (crossing type "stoneBridge", src/sites/crossings/stoneBridge.js): the roadway's half-width (a cart passes), how far
     // each end reaches beyond the water, the roadway's height over the water in the middle, 2 arches up to twoArches wide water, then 3
     stoneBridge: { halfWidth: 1.7, reach: 5, clearance: 2.5, twoArches: 9, parapet: { width: .42, height: .85 }, crown: .5, rib: .34, springing: .1, pier: 1.3 },
@@ -114,6 +119,31 @@ const CODE = {
     // at least minBank wide; on sloped sites two pads at different heights stay gapBase + their banks' run apart (sites/terrace.js
     // padGap), and the lanes are eased to rampGrade (≈ 11°) over rampHalf each side of their line, rampRounds times over
     pads: { bankSlope: .7, minBank: 2.2, rampGrade: .19, rampHalf: 1.4, rampRounds: 6, gapBase: 1 },
+    // a gate by a river (sites/riverGates.js, DESIGN.md §8.0.10): ahead: water this near beyond a gate's own way out: it faces the water; its bridge: length at
+    // most, turn (deg) it may turn from its road's direction, override: a crossing of the layer set this near says its type, stoneHalf and
+    // timberHalf: the deck's half-width (a town's timber one: its passage's), stoneFrom: the stone one starts beyond the gate's cheeks;
+    // past: its road starts this far beyond the deck; land: firm ground at its end (dry: over the water, side: to both sides, grade: at most, reach: searched this far)
+    riverGate: { ahead: 6, length: 44, turn: 50, override: 16, stoneHalf: 1.7, timberHalf: 1.25, stoneFrom: .5, past: 1.2, land: { dry: .7, side: 1.6, grade: .36, reach: 26 } },
+    // the work camps in the forest (sites/camp.js, sites/lumbercamp.js, sites/charcoal.js, DESIGN.md §8.0.9): a clearing without a wall. sizes: the clearing's radius r (seeded
+    // within it) and how many of the optional things; maxR, grow: where they do not fit it grows by step up to maxR, tries layouts at
+    // each size; things: their footprints (w along local x, d along z, or a radius r; [a, b]: seeded); fire: the fire's radius, the room kept
+    // round it (level: on a slope, the level ground round it with the seats); lane: the half width kept free on the way in; gap: between two things; bank: from a level pad on a slope (slopePads: what gets a pad of its own there; padBank: the steepest ground between two pads, sets their distance); shore: how far the clearing keeps from water; back:
+    // the side (deg, x → z) the shelter likes: away from the isometric camera; terrace: the ground evened out (as the villages'), blended
+    // out over blend; forest: how far past its edge the trees start and are dense again; map: the things drawn on the map
+    campSmoke: 6,   // puffs in each of a camp's columns of smoke
+    lumbercamp: {
+      sizes: { small: { r: [12, 13.5], stacks: 2, felled: 2, wood: 1, stumps: 7 }, medium: { r: [15, 16.5], stacks: 3, felled: 3, wood: 2, stumps: 11 } }, maxR: 18, grow: { step: 1.08, tries: 3 },
+      things: { hut: { w: 3.8, d: 3 }, tent: { w: 2.8, d: 3.4 }, seat: { w: 1.6, d: .5 }, block: { r: .5 }, sawhorse: { w: 2.3, d: 1.1 }, stack: { w: [3.8, 5], d: 2 }, felled: { w: [6, 7.6], d: 2.6 }, wood: { w: 2, d: .9 }, cart: { w: 1.5, d: 3 }, stump: { r: [.28, .45] } },
+      fire: { r: .8, room: 1.7, level: 1.8 }, lane: 1.1, gap: .75, bank: 1.9, shore: 6, back: -135, forest: [1.5, 8], chips: { block: 2.6, sawhorse: 2.2, felled: .9, stump: .8 },
+      terrace: { blend: 7, maxTilt: .114, flatSlope: .114, maxGrade: .16, smoothR: 4 }, padBank: .55, slopePads: ['wood', 'sawhorse'], map: { hut: 'building', tent: 'tent', stack: 'wood', felled: 'wood', cart: 'wood' },
+    },
+    // kilns: how many (params.kilns), kilnGap: the way kept round each; soot: how far the black ground reaches from them
+    charcoal: {
+      sizes: { small: { r: [12, 13], kilns: [3, 4], wood: 2, stumps: 4 }, medium: { r: [14, 15.2], kilns: [4, 5], wood: 3, stumps: 6 } }, maxR: 16, grow: { step: 1.07, tries: 4 }, kilns: [3, 5], kilnGap: 1.1, soot: 3.4,
+      things: { hut: { w: 3.6, d: 3 }, seat: { w: 1.6, d: .5 }, kiln: { r: [1.95, 2.35] }, sacks: { w: 2.2, d: 1.3 }, wood: { w: 2.6, d: 1.1 }, tools: { w: 1.7, d: .7 }, barrel: { r: .42 }, stump: { r: [.28, .42] } },
+      fire: { r: .8, room: 1.5, level: 1.8 }, lane: 1.1, gap: .7, bank: 2.3, shore: 6, back: -135, forest: [1.5, 8],
+      terrace: { blend: 7, maxTilt: .114, flatSlope: .114, maxGrade: .16, smoothR: 4 }, padBank: .55, slopePads: ['wood', 'sacks', 'tools'], map: { hut: 'building', kiln: 'kiln', wood: 'wood' },
+    },
     // a settlement's look (params.style; sites/style.js, DESIGN.md §8.0.5): a preset's name, or { "base": name, …the fields to change }.
     // palette: CONFIG.colors keys its builders use instead (wood, woodLight, palisade, courtWood, daub, banner, bannerTrim, siteShield,
     // siteShieldRim …); roof: a key of roofs; palisade: its posts' height (× the prefab's) and shape (pointed | flat | square); house:
@@ -209,6 +239,20 @@ const CODE = {
       court: { r: .62, len: 19, wid: 7, porch: 2.2, porchLen: .7, yardDepth: 3.6, yardHalf: 6.5, yardGate: 1.3, raise: .3,
                granary: [6.5, -5.8], stable: [-11.8, 3.9],
                fence: { cz: 1.2, rx: 15.5, rz: 10.5, gateHalf: 1.6, posts: { spacing: .5, height: .8, girth: .9 } } },
+      // params.wall "stone" (sites/stoneWall.js, sites/build/stoneWall.js): an earth-and-timber rampart behind a dry-stone front wall, a log
+      // breastwork and a wall-walk on it, gates cut through the rampart under a timber tower. ring: what replaces the ring's values above
+      // (crest: the rampart's height; front: where its earth falls to the berm behind the stone face; cut: lat over which the rampart
+      // rises beside a gate's passage). Distances s from the ring's line (+ outward), heights from the crest
+      stone: {
+        ring: { crest: 3, rampart: [-6, -1.6], front: [-.4, .8], cut: [2.9, 3.7], passH: 3 },
+        face: { foot: 1.25, top: .74, bury: .4, rise: .22, minHeight: 1.9, smooth: 3 },   // the stone face: s at its foot and its top (the batter), how deep its foot is buried, its top above the crest, its least height, the crest's line smoothed over ± this
+        courses: { height: .33, length: [.55, 1.5], depth: [.02, .13], moss: .1 },       // the dry stones: a course's height, their lengths, how far they stand out, the share with moss
+        coping: { depth: .95, height: .15 }, ties: { step: 2.6, out: .16 },               // the flat stones on top; the ends of the rampart's cross timbers in the face
+        parapet: { s: .3, height: 1.2, logs: 5, step: 2.1 },                               // the breastwork of horizontal logs between posts
+        walk: { from: .12, to: -1.5, stairs: 6, run: 4.4 },                                // the wall-walk's planks, the log steps up the rampart's inner side
+        gate: { inner: 2.02, outer: 3.95, from: -4.6, to: 1.25, height: 3.16, storey: 1.55 },   // the passage's stone cheeks: lat inner … outer, s from … to; the tower's log storey over them
+        riverEnd: .9, tower: { stone: 2.5, storey: 1.25 },                                 // the face goes this near the water beyond a corner tower (stakes from there); a corner tower's stone base and log storey
+      },
       cart: { at: 3.5, side: 4.2 },   // outside the last gate, beside its road
       // params.riverMode "bothBanks" (sites/bothBanks.js): the river runs through the middle, a stone bridge at the centre joins the
       // halves. reach: how far the bridge may lie from the site's point; ring: × the size's radius; corner: the towers where the wall meets the river (at: from the water, half: half their
@@ -520,7 +564,7 @@ const CODE = {
     hillshade: .6, tint: .1,   // hillshading strength; how far the colours lean toward the parchment
     colors: { parchment: '#EFE4C8', parchmentDark: '#D9C9A2', ink: '#4A3520', water: '#6FB7C4', waterDeep: '#4E8FA6', ford: '#A9D8D0',
               forest: '#4C7F36', pine: '#3D6638', sandstone: '#CDBB98', sandstoneEdge: '#8F7C5E', rock: '#8E949B', path: '#A8875C',
-              palisade: '#5A4532', building: '#9A6B3E', buildingEdge: '#4E3522', yard: '#B79E74', bridge: '#7A5636',
+              palisade: '#5A4532', stoneWall: '#8B8375', tent: '#C4A67C', wood: '#7E5A36', kiln: '#3B332C', fire: '#D9622A', building: '#9A6B3E', buildingEdge: '#4E3522', yard: '#B79E74', bridge: '#7A5636',
               hero: '#C8321E', enemy: '#D9311E', loot: '#E3B23C', label: '#3E2B18' },
   },
   loot: { sinkDepth: .7 },   // how deep a body sinks before it is removed (corpse and sink times: data/config.json `loot`)

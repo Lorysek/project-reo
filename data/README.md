@@ -239,7 +239,8 @@ entry, and decimals use a point. Keys starting with `_` are comments.
   `wander` (patrol radius) and optionally `habitat`: where in the search square the point goes. `edge` (default: the
   forest edge), `meadow` (open flat lowland), `forest`, `deepForest` (forest all round), `upland` (on the ridge), `ravine`
   (a dark, damp hollow in deep forest, far from any path: the Chřestinoh's),
-  `rocks` (in the sandstone rock town).
+  `rocks` (in the sandstone rock town). At a work camp `"anchor"` can stand in place of `at` (see **Put a quest at a work camp**
+  below); `search` may then be left out (0: exactly there).
 - **settlements.json**: every village and town site of the layer set (`vectors.json` sites with prefab `village` / `town`)
   is a settlement; an entry here adds to one, by its `site` id: `name` (default: the site's name), `radius` (default: the
   ring's radius + 7, from the plan), `respawnPoint` and `firePit` ([x, z], units from the site's centre; default: the
@@ -251,7 +252,7 @@ entry, and decimals use a point. Keys starting with `_` are comments.
   The buildings, walls and moat are not data: the prefabs generate them (`src/sites/`, `CONFIG.sites` in `src/config.js`)
   from the site's params and seed.
 - **npcs.json**: friendly NPCs (role `merchant` / `elder`, `shop`, `dialogue`, `site` and `at` (units from that site's
-  centre), `face` (the point it faces, also from the site's centre), look; `look.pouch`
+  centre) or, at a work camp, `anchor`, `face` (the point it faces, also from the site's centre; optional with an `anchor`), look; `look.pouch`
   colours a merchant's coin pouch). `buys`: what a merchant buys from the hero, `"all"` or a list of item types (e.g.
   `["food", "trophy"]`); without it the NPC buys nothing. Both merchants buy everything. `"flag": "testMerchant"` shows the NPC only while that config.json key is `true`.
 
@@ -278,6 +279,26 @@ and mail_shirt → iron_mail.
    ```
 
 To give the kind more gear variants, add more rows with the same kind.
+
+**Put a quest at a work camp**: a lumber camp (site prefab `lumbercamp`) and a charcoal burners' camp (`charcoal`) are placed in the
+map editor. Their plans offer named points, always free and reachable, so nothing has to be measured:
+
+| anchor | where |
+| --- | --- |
+| `npc` | by the fire, facing it |
+| `npc2` | at the workplace (the chopping block; a kiln), facing it |
+| `questItem` | beside the shelter |
+| `campfire` | the fire itself (people and enemies stand as near as they can) |
+| `entrance` | where the path comes into the clearing |
+
+In `npcs.json` and `spawners.json` name the site's id and the anchor in place of `at`:
+
+```json
+{ "site": "<id>", "anchor": "npc" }
+```
+
+`at` may be added to an anchor: then it is an offset from it. A quest itself holds no place: it reaches a camp through its giver (an NPC at
+an anchor) and its targets (a spawner at an anchor). An anchor the site does not have gives a warning in the browser's console.
 
 **Add an animal**: a row in `enemies.csv` whose `look` is an animal look and whose `weapon` is a natural attack (a
 `weapons.csv` row with `natural` 1), with `naturalAR`, `toughness`, `runSpeedMult` and a loot table of meat and hides;

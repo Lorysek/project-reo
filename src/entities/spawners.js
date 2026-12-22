@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { CONFIG, enemyDef } from '../config.js';
 import { forestAt, groundY, heightAt, pathMaskAt, riverDistAt, slopeAt, waterLevelAt } from '../world/worldData.js';
-import { inRockTown, siteXZ } from '../world/sites.js';
+import { inRockTown, sitePlace } from '../world/sites.js';
 import { uplandAt } from '../world/worldData.js';
 import { getSettlements } from '../world/settlements.js';
 import { cellCenter, cellOf, isFree, nearestFree } from '../nav/grid.js';
@@ -53,7 +53,7 @@ export function createSpawners({ scene, camera, entities }) {
   const points = CONFIG.spawners.map(S => {
     const T = enemyDef(S.type), dangerous = !!T?.animal && T.behavior !== 'defensive';
     const keepOut = dangerous ? getSettlements().map(s => ({ x: s.x, z: s.z, r: s.radius + CONFIG.spawning.safeDistance + (S.wander || 0) })) : [];
-    const p = siteXZ(S.site, S.at), { at: c, unsafe } = habitatNear(p.x, p.z, S.search, S.habitat, keepOut), slots = [];
+    const p = sitePlace(S), { at: c, unsafe } = habitatNear(p.x, p.z, S.search ?? 0, S.habitat, keepOut), slots = [];
     if (unsafe) console.warn(`spawners.json: "${S.id}" (${S.type}) has no place within its search square that keeps spawning.safeDistance from a settlement`);
     for (let i = 0; i < S.count; i++) {
       const a = i * 2.39996, r = S.spread * Math.sqrt(i + .5);   // golden-angle spiral

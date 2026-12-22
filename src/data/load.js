@@ -7,7 +7,7 @@
 // row when the reference is required). Every problem is { file, where, msg, text } with the row and column (letter too).
 // fatal: data/config.json is missing or not valid JSON, so the game cannot start.
 import { parseCsv, parseNumber, columnLetter } from './csv.js';
-import { TABLES, TABLE_ORDER, JSON_FILES, CONFIG_SHAPE, NPC_ROLES, DIALOGUE_ACTIONS, QUEST_STATES, ITEM_TYPES, ITEM_SLOTS, SHOP_SORTS, HABITATS } from './schema.js';
+import { TABLES, TABLE_ORDER, JSON_FILES, CONFIG_SHAPE, NPC_ROLES, DIALOGUE_ACTIONS, QUEST_STATES, ITEM_TYPES, ITEM_SLOTS, SHOP_SORTS, HABITATS, SITE_ANCHORS } from './schema.js';
 
 export const DATA_FILES = [...TABLE_ORDER.map(k => TABLES[k].file), ...JSON_FILES.map(k => `${k}.json`)];
 
@@ -148,8 +148,9 @@ export function readGameData(texts, failed = {}) {
     if (n.dialogue != null && !json.dialogues?.[n.dialogue]) J('npcs.json', `${p}.dialogue`, `unknown dialogue "${n.dialogue}"`);
     if (n.buys != null && n.buys !== 'all' && !(Array.isArray(n.buys) && n.buys.every(t => ITEM_TYPES.includes(t)))) { J('npcs.json', `${p}.buys`, `must be "all" or a list of item types (${ITEM_TYPES.join(', ')}) – the NPC buys nothing`); delete n.buys; }
     if (typeof n.site !== 'string' || !n.site) J('npcs.json', `${p}.site`, 'needs the id of the site it stands at (vectors.json sites)');
-    if (!isPair(n.at)) J('npcs.json', `${p}.at`, 'must be [x, z] (units from the site\'s centre)');
-    if (!isPair(n.face)) J('npcs.json', `${p}.face`, 'must be [x, z]');
+    if (n.anchor != null && !SITE_ANCHORS.includes(n.anchor)) J('npcs.json', `${p}.anchor`, `"${n.anchor}" is not one of ${SITE_ANCHORS.join(', ')}`);
+    if (!isPair(n.at) && (n.anchor == null || n.at != null)) J('npcs.json', `${p}.at`, 'must be [x, z] (units from the site\'s centre; with an "anchor", from the anchor, and optional)');
+    if (!isPair(n.face) && (n.anchor == null || n.face != null)) J('npcs.json', `${p}.face`, 'must be [x, z]');
     return true;
   });
   const npcShops = new Set(json.npcs.map(n => n.shop).filter(Boolean));
@@ -207,8 +208,9 @@ export function readGameData(texts, failed = {}) {
     if (!kinds.has(S.type)) return bad('type', `no enemy of kind "${S.type}" in enemies.csv – skipped`), false;
     if (!Number.isInteger(S.count) || S.count < 1) return bad('count', 'must be a whole number ≥ 1 – skipped'), false;
     if (typeof S.site !== 'string' || !S.site) return bad('site', 'needs the id of a site (vectors.json sites) – skipped'), false;
-    if (!isPair(S.at)) return bad('at', 'must be [x, z] (units from the site\'s centre) – skipped'), false;
-    for (const key of ['search', 'spread', 'wander']) if (!(S[key] >= 0)) bad(key, 'must be a number ≥ 0');
+    if (S.anchor != null && !SITE_ANCHORS.includes(S.anchor)) return bad('anchor', `"${S.anchor}" is not one of ${SITE_ANCHORS.join(', ')} – skipped`), false;
+    if (!isPair(S.at) && (S.anchor == null || S.at != null)) return bad('at', 'must be [x, z] (units from the site\'s centre; with an "anchor", from the anchor, and optional) – skipped'), false;
+    for (const key of ['search', 'spread', 'wander']) if (!(S[key] >= 0) && !(key === 'search' && S.anchor != null && S.search == null)) bad(key, 'must be a number ≥ 0');
     if (S.habitat != null && !HABITATS.includes(S.habitat)) { bad('habitat', `"${S.habitat}" is not one of ${HABITATS.join(', ')} – edge used`); delete S.habitat; }
     return true;
   });

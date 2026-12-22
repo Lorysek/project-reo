@@ -17,6 +17,9 @@ export async function openTestWorld(seed = 1) {
   try { return { CONFIG, LF: await import('../src/world/landform.js'), sites: await import('../src/world/sites.js') }; } finally { globalThis.fetch = real; }
 }
 
+// The game's road pass on the installed plan, the ground before it kept for the checks (tools/roadChecks.js) → { bed }
+export function layRoads({ LF }, { planPaths }) { const bed = LF.Wd.TH.slice(); planPaths(); return { bed }; }
+
 // R: planOn's result. Fills the game's arrays (its world is 256 units, the test ground 220: the ground goes on past the edge).
 export function installPlan({ CONFIG, LF, sites }, R) {
   const { Wd, WATER, LAYERS, CROSSINGS } = LF, src = R.Wd, G = R.G.river ? makeGround(R.G.kind, R.G.seed, R.G.through, 40) : R.G;
@@ -25,12 +28,15 @@ export function installPlan({ CONFIG, LF, sites }, R) {
   Wd.TRS.fill(.5);
   for (let j = 0; j < Wd.VNZ; j++) for (let i = 0; i < Wd.VNX; i++) { const x = Wd.vx(i), z = Wd.vz(j), k = j * Wd.VNX + i, in_ = Math.abs(x) <= HALFN && Math.abs(z) <= HALFN, q = (z + HALFN) * VN + (x + HALFN);
     Wd.TH[k] = in_ ? src.TH[q] : G.h(x, z); Wd.TRD[k] = in_ ? src.TRD[q] : G.rd(x, z); Wd.WLV[k] = in_ ? src.WLV[q] : G.wl(x); Wd.TRH[k] = G.river?.hw || 0; }
+  // a forest over the whole ground, on request (the camps' clearings need one round them): spruce, broadleaves, some pine and birch, thinner in places
+  const value = LAYERS.plainValue ||= LAYERS.value;
+  LAYERS.value = !R.forest ? value : (name, x, z, c = 0) => name === 'forest' ? [.3, .5, .1, .1][c] * (.72 + .28 * Math.sin(x * .11 + 1) * Math.cos(z * .09)) : value.call(LAYERS, name, x, z, c);
   const put = (to, list) => { to.length = 0; to.push(...list); };
   // the river through the middle with its bridge, and the lake (as worldgen/water.js would make them)
   put(WATER.rivers, G.river?.pts ? [{ id: 'test-river', cls: 'minor', line: G.river.pts, level: G.river.pts.map(p => G.wl(p.x)) }] : []);
   put(WATER.crossings, R.water.crossings.map(c => ({ ...c, river: WATER.rivers[0] })));
   put(WATER.lakes, G.lake ? [{ id: 'test-lake', level: WL, poly: { cx: G.lake.x, cz: G.lake.z, length: 2 * Math.PI * G.lake.r }, islands: [], reeds: [], edgeDist: G.lake.edgeDist }] : []);
-  put(CROSSINGS, WATER.crossings);
+  WATER.none = R.water.none || []; put(CROSSINGS, WATER.crossings);
   Object.assign(LAYERS.V, { sites: R.L.V.sites, roads: R.L.V.roads, mainRoads: [], crossings: [] });
   sites.useSites(R.S);
 }

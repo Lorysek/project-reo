@@ -5,15 +5,20 @@ import { CONFIG } from '../src/config.js';
 import { NOISE } from '../src/utils/noise.js';
 import { clamp, lerp, smooth } from '../src/utils/math.js';
 import { makeProbe } from '../src/sites/probe.js';
-import { planSites } from '../src/sites/index.js';
+import { SMALL_PREFABS, accessRoads, planSites } from '../src/sites/index.js';
 import { applyStamps, flattenPads } from '../src/worldgen/elevation.js';
 import { nearestOnLine } from '../src/worldgen/geom.js';
 import { corners, inRect, rectsOverlap } from '../src/sites/place.js';
+import { stoneLine, runFace } from '../src/sites/stoneWall.js';
 import { createWorldData } from '../src/worldgen/world.js';
-import { planRoads } from '../src/worldgen/roads.js';
+import { planRoads, roadOpts } from '../src/worldgen/roads.js';
+import { addCrossings, inCrossing } from '../src/worldgen/crossings.js';
+import { snapCrossing } from '../src/worldgen/water.js';
 
 export const N = 220, HALFN = N / 2, VN = N + 1, WL = 2;   // the test ground: N × N units, 1-unit cells, the water level
 export const GROUNDS = ['flat', 'slope', 'steep', 'river', 'lake', 'hill'];
+// two more, not among GROUNDS: 'falls', and 'stream': a brook 4 wide in the river's place (a minor river: a road crosses it by a ford)
+export const FORD_BED = { widen: CONFIG.layout.ford.widen, depth: CONFIG.terrain.fordDepth, bankWiden: CONFIG.layout.ford.bankWiden };
 export const FALL = .02;   // the ground 'falls': the river bank with a river (and its valley) that falls this much per unit toward +x
 
 // the towns with streets (ARCHITECTURE-WORLD.md §9.2, their planned params): the test grounds nearest their places, the directions
@@ -32,11 +37,11 @@ export const REAL_TOWNS = {
 // ext: how far past the ground's edge that river's line runs on (tools/siteWorld.js draws the ground beyond it)
 export function makeGround(kind, seed, through = false, ext = 10) {
   const n = (x, z) => NOISE.fbm(x * .03 + seed * 1.7, z * .03 - seed) * 1.2;
-  const river = through ? { hw: 4 + seed % 3, line: x => Math.sin(x / (34 + seed % 5 * 6) + seed * 1.3) * (3 + seed % 4 * 2) } : kind === 'river' || kind === 'falls' ? { hw: 6, line: x => 30 + Math.sin(x / 45) * 5 } : null;   // close enough that a ring meets the bank
+  const river = through ? { hw: 4 + seed % 3, line: x => Math.sin(x / (34 + seed % 5 * 6) + seed * 1.3) * (3 + seed % 4 * 2) } : ['river', 'falls', 'stream'].includes(kind) ? { hw: kind === 'stream' ? 2 : 6, line: x => 30 + Math.sin(x / 45) * 5 } : null;   // close enough that a ring meets the bank
   const lake = kind === 'lake' ? { x: 0, z: 52, r: 32 } : null;
   if (lake) lake.edgeDist = (x, z) => Math.hypot(x - lake.x, z - lake.z) - lake.r * (1 + .08 * Math.sin(Math.atan2(z - lake.z, x - lake.x) * 3));
   const wl = kind === 'falls' ? x => WL + .8 + (HALFN - clamp(x, -HALFN, HALFN)) * FALL : () => WL;   // the water level
-  if (river) river.pts = Array.from({ length: N + 1 + 2 * ext }, (_, i) => { const x = -HALFN - ext + i; return { x, z: river.line(x), w: river.hw * 2, d: 1.6 }; });
+  if (river) river.pts = Array.from({ length: N + 1 + 2 * ext }, (_, i) => { const x = -HALFN - ext + i; return { x, z: river.line(x), w: river.hw * 2, d: kind === 'stream' ? .9 : 1.6 }; });
   const rd = (x, z) => through ? nearestOnLine(river.pts, x, z).d : river ? Math.abs(z - river.line(x)) : 999;
   const h = (x, z) => {
     let g = 6 + n(x, z);
@@ -44,8 +49,8 @@ export function makeGround(kind, seed, through = false, ext = 10) {
     else if (kind === 'slope') g += 6 + (x + HALFN) * Math.tan(6 * Math.PI / 180);   // above the water level everywhere
     else if (kind === 'steep') g += 6 + (x + HALFN) * Math.tan(14 * Math.PI / 180);
     else if (kind === 'hill') { const r = Math.hypot(x / 1.25, z); g = lerp(3 + n(x, z), 13 + n(x, z) * .4, 1 - smooth(48, 78, r)); }
-    if (kind === 'falls') g += wl(x) - WL;
-    if (river) g = lerp(wl(x) - 1.6, g, smooth(river.hw - 1, river.hw + 7, rd(x, z)));
+    if (kind === 'falls') g += wl(x) - WL; else if (kind === 'stream') g = 4 + (g - 6) * .6;   // low banks: a ford can be made
+    if (river) g = lerp(wl(x) - (kind === 'stream' ? .9 : 1.6), g, smooth(river.hw - 1, river.hw + 7, rd(x, z)));
     if (lake) g = lerp(WL - 2.4, g, smooth(-6, 8, lake.edgeDist(x, z)));
     return Math.max(0, g);
   };
@@ -61,24 +66,27 @@ export function makeWorld(G) {
     return lerp(lerp(TH[a], TH[a + 1], u), lerp(TH[a + VN], TH[a + VN + 1], u), v); };
   const lakes = G.lake ? [{ edgeDist: G.lake.edgeDist }] : [];
   // the river through the middle and its stone bridge (as worldgen/water.js makes them)
-  const rivers = [], crossings = []; if (G.river) rivers.push({ id: 'test-river', line: G.river.pts, cls: 'minor' });
+  const rivers = [], crossings = []; if (G.river) rivers.push({ id: 'test-river', line: G.river.pts, cls: 'minor', level: G.river.pts.map(p => G.wl(p.x)) });
   if (G.through) { const R = rivers[0], q = nearestOnLine(R.line, 0, 0), B = CONFIG.layout.stoneBridge;
     crossings.push({ id: 'test-bridge', type: 'stoneBridge', river: R, cx: q.x, cz: q.z, ax: -q.tz, az: q.tx, tx: q.tx, tz: q.tz, hw: G.river.hw, hl: G.river.hw + B.reach, deckHalf: B.halfWidth, depth: 1.6, level: G.wl(q.x) }); }
   const water = { lakes, rivers, crossings, lakeAt: (x, z, pad = 0) => !!G.lake && G.lake.edgeDist(x, z) < pad };
   return { Wd, water };
 }
+export const COUNTRY = -62;   // z of the country road of a camp's test ground: on the camp's own bank
 
-// plan one site: { prefab, ground, seed, params, road (deg the road comes from, null: none; a list: a road from each) } → { S, P, G, L, seed, Wd, water, ra, roads, ms }
-export function planOn({ prefab, ground = 'flat', seed = 1, params = {}, road = 90 }) {
+// plan one site: { prefab, ground, seed, params, country (a camp's ground has a road on the camp's own bank for its access road to join), crossings (as in vectors.json: [{ id, type, at: { x, z } }]), forest (the ground covered with forest: only the 3D view and the builders see it), road (deg the road comes from, null: none; a list: a road from each) } → { S, P, G, L, seed, Wd, water, ra, roads, ms }
+export function planOn({ prefab, ground = 'flat', seed = 1, params = {}, road = 90, forest = false, country = true, crossings = [] }) {
   const t0 = performance.now(), G = makeGround(ground, seed, params.riverMode === 'bothBanks'), { Wd, water } = makeWorld(G);
   const site = { id: 'test', prefab, name: 'Test', x: 0, z: 0, rot: 0, params };
   const list = (Array.isArray(road) ? road : road == null || road === '' ? [] : [road]).map(d => +d * Math.PI / 180), ra = list[0] ?? null, far = a => ({ x: Math.cos(a) * 100, z: Math.sin(a) * 100 });
-  const L = { V: { sites: [site], roads: Array.isArray(road) ? list.map((a, i) => ({ id: 'road-' + i, via: [far(a), 'test'] })) : ra == null ? [] : [{ id: 'road', via: ['test', 'test/gate-a', { x: Math.cos(ra) * 100, z: Math.sin(ra) * 100 }] }], mainRoads: [] },
+  const L = { V: { sites: [site], roads: Array.isArray(road) ? list.map((a, i) => ({ id: 'road-' + i, via: [far(a), 'test'] })) : ra == null ? [] : [...(country && SMALL_PREFABS.includes(prefab) ? [{ id: 'country', via: [{ x: -96, z: COUNTRY }, { x: 0, z: COUNTRY - 4 }, { x: 96, z: COUNTRY }] }] : []), { id: 'road', via: ['test', 'test/gate-a', { x: Math.cos(ra) * 100, z: Math.sin(ra) * 100 }] }], mainRoads: [] },
     site: id => id === 'test' ? site : null };
+  for (const c of crossings) if (c.type === 'none') (water.none ||= []).push(c.at); else if (water.rivers.length) water.crossings.push(snapCrossing(water.rivers, c, { ford: FORD_BED, stoneBridge: CONFIG.layout.stoneBridge }));
   const probe = makeProbe(Wd, water);
   const S = planSites({ L, probe, noise: NOISE, seed, K: { ...CONFIG.sites, rocktown: { r: 15 } }, water, reserve: {} });
+  addCrossings(water, S.crossings);   // the bridges of gates that face the river
   applyStamps(Wd, water, S.stamps, 60); flattenPads(Wd, S.pads, CONFIG.sites.pads, S.ramps);
-  return { S, P: S.byId.test, G, L, seed, Wd, water, ra, roads: list, ms: performance.now() - t0 };
+  return { S, P: S.byId.test, G, L, seed, params, forest, Wd, water, ra, roads: list, ms: performance.now() - t0 };
 }
 
 // The ground check of a planned site on the finished terrain (after the stamps and pads): the lanes (each gate's inner end, or an
@@ -87,7 +95,7 @@ export function planOn({ prefab, ground = 'flat', seed = 1, params = {}, road = 
 // ground under its footprint within levelTol). → { lane, step, unlevel, flags: [text] } (lane, step in degrees)
 export function checkGround(P, Wd, { laneMax = 12, stepMax = 40, levelTol = .15 } = {}) {
   const H = (x, z) => Wd.coarseHeightAt(x, z), deg = t => Math.atan(t) * 180 / Math.PI, out = { lane: 0, step: 0, unlevel: 0, flags: [] };
-  if (!P || !P.ring || !P.anchor) return out;
+  if (!P || !P.ring || !P.anchor || P.camp) return out;   // (a camp: checkCamp)
   const KR = P.K.ring, centre = P.anchor('', true)?.[0]?.p, lanes = [];
   const nWays = P.prefab === 'village' && !P.palisade ? 1 : P.gates.length;
   const end = p => P.streetEnd ? P.streetEnd(p) : centre;   // a town's streets end at the market's edge
@@ -106,7 +114,7 @@ export function checkGround(P, Wd, { laneMax = 12, stepMax = 40, levelTol = .15 
   const sIn = P.prefab === 'town' ? KR.rampart[0] - .5 : P.palisade ? KR.innerReach : -1, c = Wd.cell || 1, reach = P.ring.reach;
   let worst = null;
   for (let z = P.z - reach; z <= P.z + reach; z += c) for (let x = P.x - reach; x <= P.x + reach; x += c) {
-    if (P.ring.s(x, z) > sIn || (P.river && P.river.clear(x, z) < 8)) continue;   // the river's own banks
+    if ((P.s || P.ring.s)(x, z) > sIn || (P.river && P.river.clear(x, z) < 8)) continue;   // the river's own banks
     const g = Math.hypot(H(x + c, z) - H(x - c, z), H(x, z + c) - H(x, z - c)) / (2 * c);
     if (deg(g) > out.step) { out.step = deg(g); worst = { x, z }; } }
   if (out.step > stepMax) out.flags.push(`a step inside the footprint: ${out.step.toFixed(0)}° at ${(worst.x - P.x).toFixed(0)}, ${(worst.z - P.z).toFixed(0)}`);
@@ -184,6 +192,74 @@ export function checkMoat(R, { gapMax = 3, levelTol = .05 } = {}) {
   return out;
 }
 
+// The check of a town's stone wall (params.wall "stone", src/sites/stoneWall.js) on the finished ground:
+// - all along it the face's foot lies in the ground, at least minFace of it stands clear, the rampart's earth does not come through the
+//   face above its foot, and the wall-walk behind it is neither under the earth nor, at its inner edge, more than walkGap above it (its posts reach that far);
+// - it is closed: every direction meets the stone face, a gate's cheeks, a corner tower, the stakes in the river's shallows or a waterfront;
+// - every gate's passage is level enough for a cart and as wide as the plan says, from its inner to its outer end.
+// → { length, runs, face: [least, greatest visible height], flags: [text] } or null (no stone wall)
+export function checkWall(R, { minFace = 1.1, walkGap = 2.2 } = {}) {
+  const { P, S, Wd } = R; if (P?.wall !== 'stone') return null;
+  const K = P.K.stone, KF = K.face, H = Wd.coarseHeightAt, line = stoneLine(P, H), out = { length: 0, runs: line.runs.length, face: [Infinity, -Infinity], flags: [] }, seen = {};
+  const at = p => `${(p.x - P.x).toFixed(0)}, ${(p.z - P.z).toFixed(0)}`, worst = (k, v, text) => { if (!(k in seen) || v > seen[k].v) seen[k] = { v, text, n: (seen[k]?.n || 0) + 1 }; else seen[k].n++; };
+  for (const run of line.runs) { const F = runFace(run, KF); out.length += F.L;
+    for (let u = .3; u <= F.L - .3; u += .4) { const y0 = F.y0(u), y1 = F.y1(u), p = F.point(u, 0), h = s => { const q = F.point(u, s); return H(q.x, q.z); }, g = h(KF.foot + .1); let face = 0, clear = false;
+      for (let t = 0; t < .96; t += .05) { const y = lerp(y0, y1, t), e = h(lerp(KF.foot, KF.top, t)) - y; if (!clear) { if (e < -.02) { clear = true; face = y1 - y; } } else if (e > .05) worst('earth', e, `the earth comes ${e.toFixed(2)} through its face at ${at(p)}`); }
+      out.face[0] = Math.min(out.face[0], face); out.face[1] = Math.max(out.face[1], face);
+      if (g < y0 - .02) worst('foot', y0 - g, `its foot hangs ${(y0 - g).toFixed(2)} above the ground at ${at(p)}`);
+      if (face < minFace && P.sideAt(F.angle(u)).wall > .9) worst('low', -face, `only ${face.toFixed(2)} of it stands clear at ${at(p)}`);
+      if (F.walk(u)) for (const s of [(K.walk.from + K.walk.to) / 2, K.walk.to]) { const e = h(s) - y1; if (e > .16) worst('walk', e, `the wall-walk lies ${e.toFixed(2)} under the earth at ${at(p)}`); else if (s === K.walk.to && -e > walkGap && u > 1.6 && u < F.L - 1.6) worst('gap', -e, `the wall-walk hangs ${(-e).toFixed(2)} over the rampart at ${at(p)}`); } } }
+  for (const q of line.samples) { if (q.on || q.stakes || q.lat <= K.gate.outer + .1 || P.sideAt(q.a).wall <= .5) continue; const p = q.F.P;
+    if (!(P.corners || []).some(c => Math.hypot(c.x - p.x, c.z - p.z) < P.K.bothBanks.corner.half + .3)) worst('open', 1, `a hole in the wall at ${at(p)}`); }
+  for (const [i, G] of P.gates.entries()) { const PH = P.K.ring.passageHalf, from = K.gate.from, to = G.ditch ? .4 : -.5, x = (s, l) => [G.P.x + G.dx * s - G.dz * l, G.P.z + G.dz * s + G.dx * l], name = 'gate ' + String.fromCharCode(65 + i); let step = 0, shut = null;
+    for (let s = from; s <= to - .5; s += .25) for (const l of [-PH + .3, 0, PH - .3]) { const a = x(s, l), b = x(s + .5, l); step = Math.max(step, Math.abs(H(...b) - H(...a)) / .5); if (S.walk(...a) === 1) shut = s; }
+    if (step > Math.tan((P.terrace.natural ? 22 : 14) * Math.PI / 180)) out.flags.push(`wall: ${name}: ${(Math.atan(step) * 180 / Math.PI).toFixed(0)}° in its passage`); if (shut != null) out.flags.push(`wall: ${name}: its passage is blocked at ${shut.toFixed(1)}`); }
+  for (const { text, n } of Object.values(seen)) out.flags.push(`wall: ${text}${n > 1 ? ` (${n} places)` : ''}`);
+  return out;
+}
+
+// The checks of a work camp (the prefabs lumbercamp and charcoal, src/sites/camp.js) on the finished ground, independent of the planner's own tests:
+// - everything it planned stands on dry ground in its clearing, no two things overlap (their footprints sampled every .2); what has a level
+//   pad is level, what has none lies on even ground no steeper than tilt (a stump, a barrel, the block: they stand upright, 35°); the clearing itself nowhere steeper than stepMax;
+// - all its anchors are there, dry, clear of every thing, and can be walked to from the way in, which leads on out of the clearing;
+// - it is what the params asked for: the shelter, the number of kilns, of which one is being built and one opened;
+// - the forest is kept out of the clearing and left alone beyond it.
+// → { things, overlaps, tilt (the steepest a thing lies, deg), step, anchors, flags: [text] } or null (not a camp)
+export function checkCamp(R, { tilt = 20, stepMax = 40, levelTol = .17 } = {}) {
+  const { P, S, Wd } = R, par = R.params || {}; if (!P?.camp) return null;
+  const H = Wd.coarseHeightAt, out = { things: 0, overlaps: 0, tilt: 0, step: 0, anchors: 0, flags: [] }, flag = t => { if (out.flags.length < 12) out.flags.push('camp: ' + t); }, at = q => `${(q.x - P.x).toFixed(0)}, ${(q.z - P.z).toFixed(0)}`, deg = t => Math.atan(t) * 180 / Math.PI;
+  const T = [P.fire, ...P.items], half = q => q.r ? [q.r, q.r] : [q.w / 2, q.d / 2], toW = (q, lx, lz) => { const c = Math.cos(q.ry || 0), s = Math.sin(q.ry || 0); return [q.x + lx * c + lz * s, q.z - lx * s + lz * c]; };
+  const inside = (q, x, z, pad = 0) => { if (q.r) return Math.hypot(x - q.x, z - q.z) < q.r + pad; const c = Math.cos(q.ry), s = Math.sin(q.ry), dx = x - q.x, dz = z - q.z; return Math.abs(dx * c - dz * s) < q.w / 2 + pad && Math.abs(dx * s + dz * c) < q.d / 2 + pad; };
+  const cells = q => { const [a, b] = half(q), o = []; for (let x = -a; x <= a + 1e-6; x += Math.min(.2, a / 2)) for (let z = -b; z <= b + 1e-6; z += Math.min(.2, b / 2)) if (!q.r || Math.hypot(x, z) <= q.r) o.push(toW(q, x, z)); return o; };
+  for (const q of T) { out.things++; const C = cells(q), name = `${q.state ? q.state + ' ' : ''}${q.kind} at ${at(q)}`; let lo = Infinity, hi = -Infinity;
+    if (C.some(([x, z]) => H(x, z) < waterOf(R, x, z) + .2)) flag(`${name} stands in the water`);
+    if (C.some(([x, z]) => P.ring.s(x, z) > 3.2)) flag(`${name} stands outside the clearing`);
+    for (const o of T) if (o !== q && T.indexOf(o) > T.indexOf(q) && Math.hypot(o.x - q.x, o.z - q.z) < 12 && C.some(([x, z]) => inside(o, x, z))) { out.overlaps++; flag(`${name} overlaps the ${o.kind} at ${at(o)}`); }
+    for (const [x, z] of C) { const h = H(x, z); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+    if (q.pad) { if (hi - lo > levelTol) flag(`${name} not level: ${(hi - lo).toFixed(2)}`); continue; }
+    const [a, b] = half(q), h = (x, z) => H(...toW(q, x, z)), sx = (h(a, 0) - h(-a, 0)) / (2 * a), sz = (h(0, b) - h(0, -b)) / (2 * b), g = deg(Math.hypot(sx, sz)), m = (h(a, 0) + h(-a, 0) + h(0, b) + h(0, -b)) / 4; if (!q.r) out.tilt = Math.max(out.tilt, g); if (g > (q.r ? 35 : tilt)) flag(`${name} lies on a ${g.toFixed(0)}° slope`);
+    const off = Math.max(...C.map(([x, z]) => { const c = Math.cos(q.ry), s = Math.sin(q.ry), dx = x - q.x, dz = z - q.z; return Math.abs(H(x, z) - m - (dx * c - dz * s) * sx - (dx * s + dz * c) * sz); })); if (off > (q.kind === 'felled' ? .4 : .3)) flag(`${name}: uneven ground, ${off.toFixed(2)} off its bed`); }
+  // the clearing's ground, and the forest
+  const rch = P.ring.reach + 2; for (let z = P.z - rch; z <= P.z + rch; z += 1) for (let x = P.x - rch; x <= P.x + rch; x += 1) { if (P.ring.s(x, z) > 0) continue; const g = deg(Math.hypot(H(x + 1, z) - H(x - 1, z), H(x, z + 1) - H(x, z - 1)) / 2); if (g > out.step) out.step = g; }
+  if (out.step > stepMax) flag(`${out.step.toFixed(0)}° steep inside the clearing`);
+  for (let a = 0; a < 6.28; a += .35) { const F = P.ring.frame(a), i = F.at(-1.5), o = F.at(P.K.forest[1] + 3); if (S.forest(i.x, i.z) > .02 || !S.treeOut(i.x, i.z)) { flag('the forest grows into the clearing'); break; } if (P.forest(o.x, o.z) < .98 && Math.hypot(o.x - P.x, o.z - P.z) > P.ring.reach + P.K.forest[1]) { flag('the clearing reaches past its edge'); break; } }
+  // the anchors
+  const c = .5, n = Math.ceil(rch * 2 / c) + 24, x0 = P.x - n * c / 2, z0 = P.z - n * c / 2, idx = (x, z) => Math.floor((z - z0) / c) * n + Math.floor((x - x0) / c), st = new Uint8Array(n * n);
+  for (let k = 0; k < n * n; k++) { const x = x0 + (k % n + .5) * c, z = z0 + (Math.floor(k / n) + .5) * c; st[k] = T.some(q => inside(q, x, z, .35)) || S.walk(x, z) === 1 || H(x, z) < waterOf(R, x, z) + .1 || Math.hypot(H(x + c, z) - H(x - c, z), H(x, z + c) - H(x, z - c)) / (2 * c) > Math.tan(35 * Math.PI / 180) || k % n === 0 || k % n === n - 1 || k < n || k >= n * n - n ? 1 : 0; }
+  const E = P.anchors?.entrance, seen = new Uint8Array(n * n); if (E) { const q = [idx(E.x, E.z)]; seen[q[0]] = 1; while (q.length) { const k = q.pop(); for (const d of [1, -1, n, -n]) if (!st[k + d] && !seen[k + d]) { seen[k + d] = 1; q.push(k + d); } } }
+  for (const name of ['npc', 'npc2', 'questItem', 'campfire', 'entrance']) { const A = P.anchors?.[name]; if (!A || ![A.x, A.z, A.ry].every(Number.isFinite)) { flag(`no anchor "${name}"`); continue; } out.anchors++;
+    if (H(A.x, A.z) < waterOf(R, A.x, A.z) + .2) flag(`anchor "${name}" is in the water`);
+    if (name === 'campfire') { if (!Array.from({ length: 16 }, (_, i) => i / 16 * 6.283).some(a => seen[idx(A.x + Math.cos(a) * (P.fire.r + .8), A.z + Math.sin(a) * (P.fire.r + .8))])) flag('the fire cannot be reached'); continue; }
+    const hit = T.find(q => inside(q, A.x, A.z, .3)); if (hit) flag(`anchor "${name}" stands in the ${hit.kind}`); else if (!seen[idx(A.x, A.z)]) flag(`anchor "${name}" cannot be reached from the way in`); }
+  if (E) { const F = P.ring.frame(Math.atan2(E.z - P.z, E.x - P.x)), o = F.at(5); if (!seen[idx(o.x, o.z)]) flag('the way in does not lead out of the clearing'); }
+  // what the params asked for
+  const K = P.items.filter(q => q.kind === 'kiln'), has = k => P.items.some(q => q.kind === k);
+  if (P.prefab === 'charcoal') { const want = par.kilns ?? K.length, no = s => K.filter(q => q.state === s).length; if (K.length !== want || K.length < 3 || K.length > 5) flag(`${K.length} kilns, asked for ${want}`); if (no('built') !== 1 || no('opened') !== 1 || no('burning') !== K.length - 2) flag('the kilns are not one built, one opened and the rest burning'); if (!has('hut')) flag('no hut'); }
+  else { const sh = has('hut') ? has('tent') ? 'both' : 'hut' : has('tent') ? 'tent' : 'none'; if (sh !== (par.shelter ?? P.shelter)) flag(`shelter: ${sh}, asked for ${par.shelter ?? P.shelter}`); for (const k of ['stack', 'felled', 'block', 'sawhorse', 'cart']) if (!has(k)) flag(`no ${k}`); }
+  if (par.size && par.size !== P.size) flag(`size ${P.size}, asked for ${par.size}`);
+  return out;
+}
+
 // The checks of a town built along streets (params.urbanCore, riverMode "bothBanks"), independent of the planner's own tests:
 // - no building (houses, sheds, workshops, landmarks, the court's, the corner towers) reaches onto a street or square: its footprint
 //   sampled every .25 against the streets' centre lines and widths; no two buildings overlap;
@@ -219,7 +295,7 @@ export function checkTown(R) {
   // walking
   const c = .5, n = Math.round(N / c), grid = new Uint8Array(n * n), idx = (x, z) => { const i = Math.floor((x + HALFN) / c), j = Math.floor((z + HALFN) / c); return i < 0 || j < 0 || i >= n || j >= n ? -1 : j * n + i; };
   const solid = [...B.map(([, q]) => ({ ...q, w: q.w + .7, d: q.d + .7 })), ...P.closers.map(q => ({ ...q, w: q.w + .3, d: .6 })), ...P.stalls.map(q => ({ ...q, w: q.w + .6, d: q.d + .6 }))], fence = P.court && Array.from({ length: 240 }, (_, i) => P.court.fenceAt(i / 240 * Math.PI * 2)).filter(p => Math.hypot(p.x - P.court.gateIn.x, p.z - P.court.gateIn.z) > 1.6);
-  const bridge = net.bridge, onBridge = (x, z) => { if (!bridge) return false; const [a, b] = bridge.ends, l = Math.hypot(b.x - a.x, b.z - a.z), t = ((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / l; return t > -.3 && t < l + .3 && Math.abs(-(x - a.x) * (b.z - a.z) + (z - a.z) * (b.x - a.x)) / l < bridge.hw; };
+  const bridge = net.bridge, onBridge = (x, z) => { if ((P.crossings || []).some(q => inCrossing(q, x, z, .3))) return true; if (!bridge) return false; const [a, b] = bridge.ends, l = Math.hypot(b.x - a.x, b.z - a.z), t = ((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / l; return t > -.3 && t < l + .3 && Math.abs(-(x - a.x) * (b.z - a.z) + (z - a.z) * (b.x - a.x)) / l < bridge.hw; };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = -HALFN + (i + .5) * c, z = -HALFN + (j + .5) * c, k = j * n + i, w = S.walk(x, z); let b = H(x, z) < waterOf(R, x, z) + .05 || Math.hypot(H(x + c, z) - H(x - c, z), H(x, z + c) - H(x, z - c)) / (2 * c) > Math.tan(35 * Math.PI / 180); if (w >= 0) b = !!w; grid[k] = b ? 1 : onBridge(x, z) ? 0 : 0; if (b && onBridge(x, z)) grid[k] = 2; else if (onBridge(x, z)) grid[k] = 3; }
   for (const q of solid) { const r = Math.hypot(q.w, q.d) / 2; for (let z = q.z - r; z <= q.z + r; z += c / 2) for (let x = q.x - r; x <= q.x + r; x += c / 2) { const k = idx(x, z); if (k >= 0 && inRect(-HALFN + (k % n + .5) * c, -HALFN + (Math.floor(k / n) + .5) * c, q)) grid[k] = 1; } }
   for (const p of fence || []) { const k = idx(p.x, p.z); if (k >= 0) grid[k] = 1; }
@@ -235,10 +311,10 @@ export function checkTown(R) {
   const shut = m => { const x = -HALFN + (m % n + .5) * c, z = -HALFN + (Math.floor(m / n) + .5) * c; return P.gates.some(G => Math.hypot(x - G.tower.x, z - G.tower.z) < 3.4); }, inside = flood(start, v => v !== 1, shut);
   { let leak = null; for (let a = 0; a < 360 && !leak; a++) { const F = P.ring.frame(a * Math.PI / 180), p = F.at(P.K.ring.lip + 1), k = idx(p.x, p.z); if (k >= 0 && inside[k]) leak = a; } if (leak != null) flag(`the wall leaks: a way out beside the gates near ${leak}°`); }
   // the roads
-  if (R.roads?.length) { const W2 = createWorldData({ size: [N, N], origin: [-HALFN, -HALFN], cell: 1, refine: 1 }), L = CONFIG.layout; W2.TH.set(Wd.TH.subarray(0, W2.TH.length)); W2.WLV.set(Wd.WLV.subarray(0, W2.WLV.length)); W2.TRD.set(Wd.TRD.subarray(0, W2.TRD.length)); W2.hooks && (W2.hooks.siteWater = (x, z) => S.water(x, z));
-    const Rd = planRoads(W2, R.roads.map((a, i) => ({ id: 'r' + i, via: [{ x: Math.cos(a) * 100, z: Math.sin(a) * 100 }, 'test'] })), { cell: 2, halfWidth: L.pathHalfWidth, maxGrade: L.pathMaxGrade, gradeCost: L.pathGradeCost, reuse: L.pathReuse, water, resolve: (t, p, pt, nt) => S.anchor(t, pt, p, nt), bad: S.roadBad, keep: S.roadKeep });
-    out.roadPaths = Rd.paths; for (const m of Rd.problems) flag('road: ' + m); for (const f of R.G.through ? Rd.found : []) flag(`road ${f.road} wades the river at ${at(f)}`);
-    R.roads.forEach((_, i) => { const mine = Rd.paths.filter(p => p.road === 'r' + i), pts = mine.flatMap(p => p.pts); if (!pts.length) { flag(`road ${i}: not planned`); return; } const end = pts.at(-1); if (Math.hypot(end.x - net.centre.x, end.z - net.centre.z) > .5) flag(`road ${i} does not end on the market`);
+  if (R.roads?.length) { const W2 = createWorldData({ size: [N, N], origin: [-HALFN, -HALFN], cell: 1, refine: 1 }), mid = net.centre; W2.TH.set(Wd.TH.subarray(0, W2.TH.length)); W2.WLV.set(Wd.WLV.subarray(0, W2.WLV.length)); W2.TRD.set(Wd.TRD.subarray(0, W2.TRD.length)); W2.hooks && (W2.hooks.siteWater = (x, z) => S.water(x, z));
+    const Rd = planRoads(W2, R.roads.map((a, i) => ({ id: 'r' + i, via: [{ x: Math.cos(a) * 100, z: Math.sin(a) * 100 }, 'test'] })), { ...roadOpts(CONFIG), water: { ...water, crossings: water.crossings.slice() }, ford: FORD_BED, resolve: (t, p, pt, nt) => S.anchor(t, pt, p, nt), bad: S.roadBad, keep: S.roadKeep });
+    out.roadPaths = Rd.paths; for (const m of Rd.problems) flag('road: ' + m); if (R.G.through) for (const c of Rd.placed) flag(`a road needs one more crossing of the river at ${at({ x: c.cx, z: c.cz })}`);
+    R.roads.forEach((_, i) => { const mine = Rd.paths.filter(p => p.road === 'r' + i), pts = mine.flatMap(p => p.pts); if (!pts.length) { flag(`road ${i}: not planned`); return; } const end = pts.at(-1); if (Math.hypot(end.x - mid.x, end.z - mid.z) > .5) flag(`road ${i} does not end on the market`);
       if (!P.gates.some(G => pts.some(p => Math.hypot(p.x - G.inner.x, p.z - G.inner.z) < .1))) flag(`road ${i} does not come in through a gate`);
       for (const p of mine) for (let q = 0; q + 1 < p.pts.length; q++) for (let t = 0; t <= 1; t += .25) { const x = lerp(p.pts[q].x, p.pts[q + 1].x, t), z = lerp(p.pts[q].z, p.pts[q + 1].z, t), k = idx(x, z); if (k >= 0 && P.houses.some(h => inRect(x, z, h))) { flag(`road ${i} runs through a house at ${at({ x, z })}`); return; } } }); }
   return out;

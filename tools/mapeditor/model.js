@@ -71,8 +71,9 @@ export function newFeature(v, kind, pts, opts = {}) {
     case 'barrier': return { id: id('barrier'), type: 'barrier', polygon: pts.map(p => [round1(p[0]), round1(p[1])]), minHeight: 14, gates: [] };
     case 'site': {
       const prefab = opts.sitePrefab || 'village';
-      const params = prefab === 'village' ? { size: opts.siteSize || 'medium' } : prefab === 'town' ? { size: 'large', gates: 2, moat: 'none' } : {};
-      return { id: id(prefab === 'rocktown' ? 'rocktown' : 'site'), prefab, name: '', x: round1(pts[0][0]), z: round1(pts[0][1]), rot: 0, params };
+      const params = prefab === 'village' ? { size: opts.siteSize || 'medium' } : prefab === 'town' ? { size: 'large', gates: 2, moat: 'none', ...(opts.townWall === 'stone' ? { wall: 'stone' } : {}) }
+        : prefab === 'rocktown' ? {} : { ...(opts.campSize ? { size: opts.campSize } : {}), ...(prefab === 'lumbercamp' && opts.campShelter ? { shelter: opts.campShelter } : {}), ...(prefab === 'charcoal' && opts.campKilns ? { kilns: +opts.campKilns } : {}) };
+      return { id: id(prefab === 'village' || prefab === 'town' ? 'site' : prefab), prefab, name: '', x: round1(pts[0][0]), z: round1(pts[0][1]), rot: 0, params };
     }
     case 'spawner': return { id: id('spawner'), type: 'bandit', count: 3, x: round1(pts[0][0]), z: round1(pts[0][1]) };
     case 'label': return { text: 'Name', x: round1(pts[0][0]), z: round1(pts[0][1]), kind: opts.labelKind || 'region' };
@@ -85,7 +86,7 @@ export function newFeature(v, kind, pts, opts = {}) {
 // When a feature is renamed and its id is still a placeholder or came from the old name, the id follows the new name.
 export function idFollowsName(v, f, oldName, newName) {
   if (!('id' in f) || !newName) return;
-  const placeholder = /^(river|ridge|road|lake|island|zone|barrier|site|rocktown|spawner)(-\d+)?$/.test(f.id);
+  const placeholder = /^(river|ridge|road|lake|island|zone|barrier|site|rocktown|lumbercamp|charcoal|spawner)(-\d+)?$/.test(f.id);
   const fromName = oldName && (f.id === slug(oldName) || f.id.startsWith(slug(oldName) + '-'));
   if (!placeholder && !fromName) return;
   const ids = new Set(allIds(v)); ids.delete(f.id);

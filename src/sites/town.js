@@ -10,11 +10,14 @@
 // params.urbanCore: the town is built along a street network (streets.js, urban.js) with closed rows of houses (rows.js) that loosen
 // toward the wall. params.riverMode "bothBanks": the river runs through the middle (bothBanks.js), a stone bridge joins the halves;
 // its ways follow the network too. Without them the plan is the looser layout, bit for bit as before.
+// params.wall "stone": a higher rampart behind a dry-stone front wall (K.stone, stoneWall.js); the layout itself stays the same.
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { angDist, ellipseShape, makeRing, ringLimits } from './ring.js';
 import { makeTerrace, padGap } from './terrace.js';
-import { corners, facingTo, inRect, pickWeighted, rectSegDist, rectsOverlap } from './place.js';
+import { corners, facingTo, inRect, pickWeighted, rectSegDist, rectsOverlap, segDist } from './place.js';
 import { setFor } from './style.js';
+import { riversBetween } from '../worldgen/crossings.js';
+import { byGates, gateBridge, riverSide, settleGates } from './riverGates.js';
 import { placeLandmark, wantLandmarks } from './slots.js';
 import { fitRing, gateAngles, streamOf, widestGap } from './village.js';
 import { streetGates, bankTerraces, overRiver, riverAt, wallEnds } from './bothBanks.js';
@@ -34,6 +37,10 @@ export function planTown(S, K) {
   // on a slope the pads need room between them, by a lake the ring keeps off the shore's bank: the ring may grow further
   if (L.terrace.natural || Array.from({ length: 36 }, (_, i) => L.ring.side(i / 36 * TAU).lake).some(v => v > .5)) gMax *= KG.slope;
   while (!L.fit.ok && g < gMax - 1e-6) { g = Math.min(gMax, +(g + KG.step).toFixed(4)); L = layoutTown(S, K, size, g, plan); }
+  // on streets, a gate on its own bridge may leave the court no room between the gate streets: a gate no road names keeps off
+  // the middle of the land side (every other try), the bridge's gate moves along the river a little, the other gates are spread another way
+  if (P.urbanCore && P.court && !L.court && L.gates.some(G => G.span)) for (let t = 1; t <= 25; t++) { const Q = layoutTown(S, K, size, g, { ...plan, spread: t }); if (Q.court && !Q.fit.left) { L = Q; break; } }
+  if (!P.urbanCore && P.court && !L.court && L.moved) { const Q = layoutTown(S, K, size, g, { ...plan, room: true }); if (Q.court) L = Q; }   // a gate moved off the water took the court's place
   if (P.urbanCore) { if (L.fit.left) L.problems.push(`only ${L.houses.length} houses along the streets at the largest ring (×${gMax}; wanted ${K.urban.minHouses[size]})`); }
   else while (L.fit.left > 0) {   // at the largest ring: leave out the lowest-priority buildings until the rest fit
     const all = [...plan.specs.houses.map((T, i) => ({ key: 'houses' + i, p: K.priority[T.type] ?? 0, area: T.w * T.d })),
@@ -51,8 +58,9 @@ export function planTown(S, K) {
 function layoutTown(S0, K, size, g, plan) {
   const P = S0.params || {}, KB = K.bothBanks, urban = !!P.urbanCore, river = P.riverMode === 'bothBanks' ? riverAt(S0.water, S0.x, S0.z, KB.reach) : null;
   const S = river ? { ...S0, x: river.cx, z: river.cz } : S0;   // a town on both banks: its centre is its bridge
-  const probe = S.probe, cx = S.x, cz = S.z, C0 = { x: cx, z: cz }, KR = K.ring, LM = KR.moat, problems = [], notes = [], noise = S.noise, Z = K.sizes[size];
+  const probe = S.probe, cx = S.x, cz = S.z, C0 = { x: cx, z: cz }, stone = P.wall === 'stone', KR = stone ? { ...K.ring, ...K.stone.ring } : K.ring, LM = KR.moat, problems = [], notes = [], noise = S.noise, Z = K.sizes[size];
   if (P.riverMode && !['bothBanks', 'oneBank'].includes(P.riverMode)) problems.push(`no riverMode "${P.riverMode}" (oneBank, bothBanks): oneBank`);
+  if (P.wall && !['palisade', 'stone'].includes(P.wall)) problems.push(`no wall "${P.wall}" (palisade, stone): palisade`);
   if (P.riverMode === 'bothBanks' && !river) problems.push('riverMode "bothBanks": no river at the site: laid out on one bank');
   const gs = streamOf(S, 'gates'), nGates = clamp(Math.round(P.gateAt?.length || (P.gates ?? gs.int(2, 3))), 2, 4);
   let gA = river || urban ? [] : gateAngles(S, nGates, S.rot + gs.rr(0, TAU), gs, K.minGateGap * Math.PI / 180);
@@ -60,9 +68,20 @@ function layoutTown(S0, K, size, g, plan) {
   // by a lake the ring keeps off the shore's fade into the natural bank (KS.lake); on a river the wall runs on the bank (bankGap)
   const KS = K.terrace.shore;
   const lim = ringLimits(river ? overRiver(probe) : probe, cx, cz, R * 1.9, k => k === 1 ? KR.bankGap : k === 2 ? Math.max(KR.shoreGap, KS.lake + 1) : KR.lip + 6);
+  const KG = S.riverGateK, sideOf = R0 => riverSide(S, R0, KG, { start: stone ? KR.bridge.from + KG.stoneFrom : KR.bridge.from, outer: KR.lip + 1.2, stone, half: stone ? KG.stoneHalf : KR.passageHalf });
+  let moved = false, spans = [], half = KR.passageHalf;   // the gates' own bridges over the river (riverGates.js)
   const asp = river ? KB.aspect : K.aspect, fit = fitRing(S, R, [asp[0], (asp[0] + asp[1]) / 2, asp[1]], K.wobble, lim, rg, !river && !urban && P.court && P.courtAt == null ? widestGap(gA, S.rot) : null);
-  if (river || urban) { const R0 = makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind }), dry = a => { const s = R0.side(a); if (s.water + s.lake > .02) return false; const q = R0.frame(a).at(KR.lip + 1.2); return !probe.obstacle(q.x, q.z) && probe.clearance(q.x, q.z, 3) > 2; };   // its way out too
-    gA = streetGates(S, nGates, gs, { minGap: K.minGateGap * Math.PI / 180, ...(river ? { okAt: a => { const p = R0.point(a); return dry(a) && river.clear(p.x, p.z) >= KB.gate; }, bankAt: a => { const p = R0.point(a); return river.bank(p.x, p.z); } } : { okAt: dry }) }); }
+  const wayOut = R0 => a => { const s = R0.side(a); if (s.water + s.lake > .02) return false; const q = R0.frame(a).at(KR.lip + 1.2); return !probe.obstacle(q.x, q.z) && probe.clearance(q.x, q.z, 3) > 2; };   // no water at the wall there, nor at the gate's way out
+  if (urban && !river) {   // on streets: a road from the far bank gets a gate with a bridge where one fits, every other gate stands on a land side
+    const R0 = makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind }), side = sideOf(R0), got = [], turn = (plan.spread || 0) >> 1, lean = Math.ceil(turn / 2) * (turn % 2 ? 6 : -6) * Math.PI / 180, roads = S.roads.map(r => { const q = side.spanFor({ ...r, a: r.a + lean }); if (!q || (r.gate != null && S.roads.some(o => o.gate === r.gate && !o.far)) || got.some(p => angDist(p.a, q.a) < K.minGateGap * Math.PI / 180)) return r; got.push(q); return { ...r, a: q.a }; });
+    const pinned = (A, Q) => { const o = A.map(d => d * Math.PI / 180); for (const q of Q) { let i = 0; o.forEach((a, k) => { if (angDist(a, q.a) < angDist(o[i], q.a)) i = k; }); o[i] = q.a; } return o.map(a => a * 180 / Math.PI); };   // params.gateAt: the pinned gate nearest a bridge goes to it
+    const S1 = { ...S, roads, params: P.gateAt?.length ? { ...P, gateAt: pinned(P.gateAt, got) } : P }, on = a => got.find(q => angDist(q.a, a) < 1e-6);
+    const pick = (Q, ok) => streetGates(Q, nGates, gs, { minGap: K.minGateGap * Math.PI / 180, okAt: ok }); gA = pick(S, wayOut(R0));
+    for (let t = 0; t < 5 * (plan.spread || 0); t++) gs.rand();
+    if (got.length || gA.some(a => side.faces(a) || (R0.side(a + .22).lake + R0.side(a - .22).lake > .02 && !side.roomy(a)))) gA = pick(S1, a => !!on(a) || (side.roomy(a) && !(plan.spread % 2 && got.length && angDist(a, got[0].a + Math.PI) < .7))); spans = gA.map(a => on(a) || null); half = side.half; }
+  else if (!river) { const side = sideOf(makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind })), Q = settleGates(S, side, gA, K.minGateGap * Math.PI / 180, !!plan.room); moved = Q.notes.length > 0; gA = Q.angles; spans = Q.spans; half = side.half; notes.push(...Q.notes); }
+  else { const R0 = makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind }), dry = wayOut(R0);
+    gA = streetGates(S, nGates, gs, { minGap: K.minGateGap * Math.PI / 180, okAt: a => { const p = R0.point(a); return dry(a) && river.clear(p.x, p.z) >= KB.gate; }, bankAt: a => { const p = R0.point(a); return river.bank(p.x, p.z); } }); }
   const ring = makeRing({ cx, cz, shape: fit.shape, limit: lim.limit, kind: lim.kind, gates: gA, gateReach: 14 });
   const ends = river ? wallEnds(river, ring, KB) : null;   // where the wall meets the river that runs through
   const wallW = a => ends ? ends.wall(a) : 1 - ring.side(a).lake,   // a town on both banks is closed all round: no open waterfront on a lake
@@ -84,13 +103,14 @@ function layoutTown(S0, K, size, g, plan) {
   const ditchW = join ? join.presence : ownDitch;
 
   // the gates: tower (its outer face meets the moat), inner and outer ends of the passage
-  const gates = ring.gates.map(G => ({ ...G, tower: G.at(KR.bridge.from - KR.towerHalf), inner: G.at(KR.rampart[0] - 1.6), outer: G.at(KR.lip + 1.2), ditch: ditchW(G.a) > .5 }));
+  const gates = ring.gates.map(G => { const q = spans[G.i]; return { ...G, tower: G.at(KR.bridge.from - KR.towerHalf), inner: G.at(KR.rampart[0] - 1.6), outer: q ? { x: q.to.x + G.dx * KG.past, z: q.to.z + G.dz * KG.past } : G.at(KR.lip + 1.2), ditch: !q && ditchW(G.a) > .5, ...(q ? { span: q } : {}) }; });
   // silted stretches of a wet moat (never by the gates)
   const siltAt = a => { if (!wet) return 0; const n = noise.vnoise(Math.cos(a) * LM.silt.scale + 31.3 + S.salt, Math.sin(a) * LM.silt.scale + 7.7);
     let g = 1; for (const G of gates) g = Math.min(g, smooth(.12, .22, angDist(a, G.a))); return smooth(1 - LM.silt.share - .07, 1 - LM.silt.share + .07, n) * g * (join ? join.silt(a) : 1); };
 
   // a town on streets (streets.js): the market and the main streets come first, the court keeps off them
   const net = urban || river ? startNet(S, K, { cx, cz, gates, river, r: Z.market, meanR }) : null;
+  if (net && spans.some(Boolean)) net.farBank = p => riversBetween(S.water.rivers || [], C0, p).length > 0;   // roads from there come over the gate's bridge
 
   // the court on the highest natural ground in the arcs between the gates; a gentle mound (the dome) under it
   const KC = K.court; let court = null, dome = null;
@@ -225,10 +245,11 @@ function layoutTown(S0, K, size, g, plan) {
   const fitted = { ok: !nLeft && (!P.court || !!court) && !lmLeft.length, left: nLeft, court: P.court ? !!court : null,
     why: [nLeft && `${nLeft} building${nLeft > 1 ? 's' : ''}`, P.court && !court && 'the court', ...lmLeft].filter(Boolean).join(', ') };
   // the cart: outside the last gate, beside its road
-  const cart = (() => { const G = gates[gates.length - 1], q = G.at(KR.lip + K.cart.at), sx = -G.dz, sz = G.dx;
+  const cart = (() => { const G = gates.filter(q => !q.span).at(-1); if (!G) return null; const q = G.at(KR.lip + K.cart.at), sx = -G.dz, sz = G.dx;
     for (const side of [K.cart.side, -K.cart.side]) { const p = { x: q.x + sx * side, z: q.z + sz * side }; if (probe.clearance(p.x, p.z, 3) > 2) return { ...p, ry: Math.atan2(G.dx, G.dz) + .35 }; }
     return null; })();
   // the moat bridges: from the tower's outer face to the counterscarp (only where the moat is dug)
+  const crossings = gates.filter(G => G.span).map(G => gateBridge(S, G, G.span, half, plateauAt(G.span.from.x, G.span.from.z) + .12));   // a river gate's bridge is a crossing of the world
   const bridges = gates.filter(G => G.ditch).map(G => { const B = KR.bridge, a = G.at(B.from), b = G.at(B.to);
     return { g: G.i, x0: a.x, z0: a.z, ax: G.dx, az: G.dz, len: B.to - B.from, hw: KR.passageHalf, cx: (a.x + b.x) / 2, cz: (a.z + b.z) / 2, y0: plateauAt(a.x, a.z) + .12, y1: plateauAt(b.x, b.z) + .12 }; });
   const deckAt = (x, z) => { for (const Bd of bridges) { const ox = x - Bd.x0, oz = z - Bd.z0, t = ox * Bd.ax + oz * Bd.az, l = -ox * Bd.az + oz * Bd.ax;
@@ -239,6 +260,11 @@ function layoutTown(S0, K, size, g, plan) {
     const Cr = KR.crest, [r0, r1] = KR.rampart, silt = siltAt(a), Dp = lerp(depth, LM.silt.depth, silt), dw = ditchW(a);
     let h, ditch;
     if (s < r0) h = 0; else if (s < r1) h = Cr * smooth(r0, r1, s); else h = Cr;
+    if (stone) {   // the earth falls to the berm behind the stone face; from the berm at its foot the ditch goes down as before
+      if (s < LM.inner[0]) return h * (1 - smooth(KR.front[0], KR.front[1], s)) * smooth(KR.cut[0], KR.cut[1], lat) * wallW(a);
+      if (join) return 0;
+      const d = s < LM.inner[1] ? -Dp * smooth(LM.inner[0], LM.inner[1], s) : s < LM.outer[0] ? -Dp - (wet ? .25 * Math.sin(Math.PI * (s - LM.inner[1]) / (LM.outer[0] - LM.inner[1])) * (1 - silt) : 0) : -Dp * (1 - smooth(LM.outer[0], LM.outer[1], s));
+      return d * dw * wallW(a); }
     if (s < LM.inner[0]) ditch = h;
     else if (s < LM.inner[1]) ditch = lerp(Cr, -Dp, smooth(LM.inner[0], LM.inner[1], s));
     else if (s < LM.outer[0]) ditch = -Dp - (wet ? .25 * Math.sin(Math.PI * (s - LM.inner[1]) / (LM.outer[0] - LM.inner[1])) * (1 - silt) : 0);
@@ -251,7 +277,13 @@ function layoutTown(S0, K, size, g, plan) {
     for (const G of gates) w = lerp(w, K.flank.gentle.width, 1 - smooth(0, K.flank.gentle.spread / ring.R(G.a), angDist(a, G.a))); return w; };
   const far = Rt + K.flank.gentle.width + 6;
   const near = (x, z, pad) => { const dx = x - cx, dz = z - cz; return dx * dx + dz * dz < (ring.reach + pad) ** 2; };
-  const info = (x, z) => ring.info(x, z, far);
+  // the stone wall's face stands at true distances from the ring's line (stoneWall.js), so its rampart is measured the same way: ring.s is only
+  // an estimate where the ring is pulled in steeply (a lake's shore), and there it would raise a bank far inside the town. I: ring.info's answer,
+  // corrected: s, and a: the direction of the nearest point of the line (whether a wall stands there)
+  const line = stone ? Array.from({ length: 720 }, (_, i) => ring.point(i / 720 * TAU)) : null, onLine = (x, z, I) => { let k = 0, d = Infinity; const D = i => { const p = line[(i + 720) % 720]; return (p.x - x) ** 2 + (p.z - z) ** 2; };
+    for (let i = 0; i < 720; i += 8) { const q = D(i); if (q < d) { d = q; k = i; } } for (let i = k - 8, m = k; i <= m + 8; i++) { const q = D(i); if (q < d) { d = q; k = i; } }
+    const p = line[(k + 720) % 720]; let e = Math.sqrt(d); for (const o of [line[(k + 719) % 720], line[(k + 721) % 720]]) e = Math.min(e, segDist(x, z, p, o)); I.s = I.s < 0 ? -e : e; I.a = k / 720 * TAU; return I; };
+  const info = (x, z) => { const I = ring.info(x, z, far); return stone && I.s < LM.inner[0] ? onLine(x, z, I) : I; };
   const rect = (o, pad = .6) => ({ x: o.x, z: o.z, hw: o.w / 2 + pad, hd: o.d / 2 + pad, rot: o.ry });
   // where a street from p meets the market: its edge (the square inside is open ground), or the centre without a market
   const streetEnd = p => { if (!market) return centre; const d = Math.hypot(p.x - market.x, p.z - market.z) || 1, k = Math.min(1, market.r * .5 / d); return { x: market.x + (p.x - market.x) * k, z: market.z + (p.z - market.z) * k }; };
@@ -278,8 +310,8 @@ function layoutTown(S0, K, size, g, plan) {
   };
 
   return {
-    prefab: 'town', id: S.id, name: S.name, x: cx, z: cz, size, ring, gates, R: meanR, reach: far, terrace, K, problems, notes, fit: fitted, specs, counts, moat, wet, WM, depth,
-    market, stalls, well, houses, workshops, gardens, pits, woodpiles, court, cart, bridges, siltAt, plateauAt, fields: fieldsNone, landmarks, look: S.look,
+    prefab: 'town', id: S.id, name: S.name, x: cx, z: cz, size, ring, gates, moved, R: meanR, reach: far, terrace, K: stone ? { ...K, ring: KR } : K, wall: stone ? 'stone' : 'palisade', problems, notes, fit: fitted, specs, counts, moat, wet, WM, depth,
+    market, stalls, well, houses, workshops, gardens, pits, woodpiles, court, cart, bridges, crossings, siltAt, plateauAt, fields: fieldsNone, landmarks, look: S.look,
     settlement: { radius: meanR + 7 },
     ...(net ? { at: { x: S0.x, z: S0.z }, urban, river, net, corners: ends?.corners || [], sheds, closers, yards, firePit, waterAt } : {}),
     sideAt: a => ({ wall: wallW(a), ditch: ditchW(a) }),
@@ -330,8 +362,8 @@ function layoutTown(S0, K, size, g, plan) {
     // point), in and out by the gate nearest its way, over the bridge when that gate is on the other bank
     anchor(name, insideFirst, { prevP = null, nextP = null, own = false } = {}) {
       if (net) return streetAnchor(name, own, prevP, nextP);
-      if (name === '' || name === 'market') return [{ p: centre }];
-      if (name === 'court') return court ? [{ p: court.gate }] : null;
+      if (name === '' || name === 'market') return byGates(S, gates, centre, { prevP, nextP, own });
+      if (name === 'court') return court ? byGates(S, gates, court.gate, { prevP, nextP, own }) : null;
       const m = /^gate-([a-h])$/.exec(name); if (!m) return null; const G = gates[m[1].charCodeAt(0) - 97]; if (!G) return null;
       return insideFirst ? [{ p: G.inner, cross: true }, { p: G.outer }] : [{ p: G.outer, cross: true }, { p: G.inner }];
     },
@@ -353,6 +385,8 @@ function layoutTown(S0, K, size, g, plan) {
     },
     roomy(x, z) { if (!near(x, z, KR.lip + 2)) return false; if (net && net.edge(x, z) < -.5) return true; const I = info(x, z); return I.lat < KR.passageHalf + .4 && I.s > KR.rampart[0] - 3 && I.s < KR.lip + 2; },
     wallAt(x, z) { if (!near(x, z, 2)) return false; const I = info(x, z); return Math.abs(I.s) < .5 && I.lat > KR.passageHalf + .2 && wallW(I.a) > .5; },
+    ...(stone ? { s: (x, z) => info(x, z).s } : {}),   // the true distance from the wall's line near it (ring.s is an estimate)
+    stoneAt(x, z) { if (!stone || !near(x, z, 3)) return false; const I = info(x, z); return I.s > -.4 && I.s < 1.3 && I.lat > KR.passageHalf + .2 && wallW(I.a) > .5; },
     mapShapes() {
       const out = [];
       if (market) out.push({ kind: 'market', x: market.x, z: market.z, r: market.r, ...(net ? { poly: market.poly } : {}) });

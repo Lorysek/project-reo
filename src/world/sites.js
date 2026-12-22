@@ -20,11 +20,19 @@ export function siteXZ(id, at = [0, 0]) {
   return { x: o.x + at[0], z: o.z + at[1] };
 }
 
-// the points the data puts at each site: the buildings keep clear of them
+// the place an entry of the data names (npcs.json, spawners.json): { site, at } (units from the site's centre) or { site, anchor }, one of the named
+// points a work camp's plan offers (sites/camp.js ANCHORS; `at` then: units from the anchor) → { x, z, ry: which way the anchor faces, else null }
+export function sitePlace({ site, at, anchor }) {
+  if (anchor == null) return { ...siteXZ(site, at), ry: null };
+  const A = SITES?.byId[site]?.anchors?.[anchor]; if (!A) { console.warn(`[sites] site "${site}" has no anchor "${anchor}"`); return { ...siteXZ(site, at), ry: null }; }
+  return { x: A.x + (at?.[0] || 0), z: A.z + (at?.[1] || 0), ry: A.ry };
+}
+
+// the points the data puts at each site (an anchor is kept clear by the plan itself): the buildings keep clear of them
 function dataReserve() {
   const R = {}, add = (id, at, r) => { if (!id || !Array.isArray(at)) return; const s = LAYERS.site(id); if (!s) return; (R[id] ||= []).push({ x: s.x + at[0], z: s.z + at[1], r }); };
   for (const S of CONFIG.settlements) { add(S.site, S.firePit, 2.6); add(S.site, S.respawnPoint, 1.2); }
-  for (const N of CONFIG.npcs) add(N.site, N.at, 1.4);
+  for (const N of CONFIG.npcs) if (N.anchor == null) add(N.site, N.at, 1.4);
   if (CONFIG.world.start) add(CONFIG.world.start.site, CONFIG.world.start.at, 1.2);
   return R;
 }

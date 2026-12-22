@@ -24,14 +24,14 @@ const RING = CONFIG.sites.village.ring;   // the gate towers' defaults
 /* =====================================================================
    VILLAGE — houses on levelled pads, palisade, well, fire, gardens, fields, jetties, dummies
    ===================================================================== */
-export const smokeSources = [], smokePuffs = [];
+export const smokeSources = [], smokePuffs = [], smokeTime = { value: 0 };   // smokeTime: the clock of the camps' smoke (campSmoke.js)
 export function buildSmoke(scene, from = 0) {   // faint thin wisps of low-poly puffs rising through the roof ridge (sources from index `from`)
   const geo = new THREE.IcosahedronGeometry(1, 0);
   for (const src of smokeSources.slice(from)) for (let i = 0; i < 8; i++) {
     const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: C.smoke, transparent: true, opacity: 0, depthWrite: false, flatShading: true }));
     m.renderOrder = 6; scene.add(m); smokePuffs.push({ m, src, ph: i / 8, sp: rr(.9, 1.1) }); }
 }
-export function updateSmoke(t) {
+export function updateSmoke(t) { smokeTime.value = t;
   for (const s of smokePuffs) { const p = (t * .1 * s.sp + s.ph) % 1;
     s.m.position.set(s.src.x + p * 1.6 + Math.sin(t * .8 + s.ph * 9) * .15, s.src.y + p * 3.4, s.src.z + p * .7);
     s.m.scale.setScalar(.12 + p * .45); s.m.rotation.set(p * 3, p * 2, 0); s.m.material.opacity = Math.sin(Math.PI * p) * .2; }
@@ -76,7 +76,7 @@ export function buildGateTower(scene, g, T = {}) {
   for (const t of [-1, 1]) { const dx = .17 * t, dz = .985;                     // two heavy door leaves standing open (outward)
     parts.push(paint(new THREE.BoxGeometry(P, passH - .15, .13), C.wood, M4(t * P + dx * P / 2, (passH - .15) / 2, B + .1 + dz * P / 2, 0, Math.atan2(-dz, dx), 0)));
     parts.push(paint(new THREE.BoxGeometry(P * .9, .12, .16), C.greyB, M4(t * P + dx * P / 2, passH * .7, B + .1 + dz * P / 2, 0, Math.atan2(-dz, dx), 0))); }
-  const nSteps = T.steps ?? RING.steps, rise = RING.crest / RING.steps, run = RING.stepRun;   // steps from the causeway up the bank to the gate
+  const nSteps = g.span ? 0 : T.steps ?? RING.steps, rise = RING.crest / RING.steps, run = RING.stepRun;   // steps from the causeway up the bank to the gate
   for (let i = 0; i < nSteps; i++) { const top = -(i + .5) * rise; parts.push(paint(new THREE.BoxGeometry(2 * P + .5, top + 1.4, run), i % 2 ? C.wood : C.woodLight, M4(0, (top - 1.4) / 2, B + .15 + i * run + run / 2))); }
   const mesh = new THREE.Mesh(merge(parts), matVC); mesh.castShadow = mesh.receiveShadow = true;
   mesh.position.set(g.crest.x, heightAt(g.crest.x, g.crest.z), g.crest.z); mesh.rotation.y = Math.atan2(g.dx, g.dz); scene.add(mesh);

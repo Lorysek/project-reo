@@ -1,6 +1,6 @@
 // The editor's checks of the vectors against each other and the guide height (ARCHITECTURE-WORLD.md §3.5).
 // Each issue: { level: 'error' | 'warning' | 'info', text, at: [x, z], arrow?: [[x, z], [x, z]], ref?: { kind, id } }.
-import { WORLD, siteRadius, RIVER_DEFAULTS, round1 } from './format.js';
+import { WORLD, siteRadius, isCamp, RIVER_DEFAULTS, round1 } from './format.js';
 import { pointInPolygon, nearestSegment, segIntersect } from './geom.js';
 import { fieldHeightAt } from './preview.js';
 
@@ -75,7 +75,7 @@ export function runChecks(v, field) {
   const sl = v.sites || [];
   for (const s of sl) {
     if (!(s.x >= 0 && s.z >= 0 && s.x <= WORLD[0] && s.z <= WORLD[1])) add('error', `Site ${name(s)} is outside the world`, [s.x, s.z], { ref: { kind: 'site', obj: s } });
-    if (!s.name && s.prefab !== 'rocktown') add('warning', `Site ${s.id} has no name`, [s.x, s.z], { ref: { kind: 'site', obj: s } });
+    if (!s.name && s.prefab !== 'rocktown' && !isCamp(s)) add('warning', `Site ${s.id} has no name`, [s.x, s.z], { ref: { kind: 'site', obj: s } });
   }
   for (let i = 0; i < sl.length; i++) for (let j = i + 1; j < sl.length; j++) {
     const a = sl[i], b = sl[j], d = Math.hypot(a.x - b.x, a.z - b.z), need = siteRadius(a) + siteRadius(b);
@@ -93,15 +93,32 @@ export function runChecks(v, field) {
       if (!atSite && !onRoad) add('warning', `Road ${name(r)} ends away from any site or road`, e, { ref: { kind: 'road', obj: r } });
     }
   }
-  // crossings the baker will place where a drawn road meets a river (generated village links are not known yet)
+  // the access roads of the work camps: they stay on the camp's own bank of every major river (src/sites/index.js accessRoads); where the drawn way
+  // would cross one, the road joins the nearest road or settlement of that bank
+  const isMajor = (river, j) => river.class === 'major' || (river.points[j]?.[2] ?? RIVER_DEFAULTS[river.class || 'stream'].width) >= 6;   // as src/worldgen/crossings.js
+  const majorsBetween = (p, q) => (v.rivers || []).filter(R => { let n = 0, big = false; const b = R.points || []; for (let j = 0; j + 1 < b.length; j++) if (segIntersect(p, q, b[j], b[j + 1])) { n++; big ||= isMajor(R, j); } return n % 2 && big; });
+  const access = new Map();   // road → its camp
+  for (const r of roads) { const p = r.via || []; if (p.length < 2) continue; const own = e => sl.find(s => isCamp(s) && Math.hypot(s.x - e[0], s.z - e[1]) < siteRadius(s)), s = own(p[0]) || own(p[p.length - 1]); if (s) access.set(r, s); }
+  for (const [r, s] of access) { const via = own => own ? r.via : r.via.slice().reverse(), p = via(Math.hypot(r.via[0][0] - s.x, r.via[0][1] - s.z) < siteRadius(s)), c = [s.x, s.z], ref = { ref: { kind: 'site', obj: s } };
+    const over = p.slice(1).find(q => majorsBetween(c, q).length); if (!over) continue; const river = majorsBetween(c, over)[0];
+    let best = null; const take = (q, what) => { const d = Math.hypot(q[0] - s.x, q[1] - s.z); if ((!best || d < best.d) && !majorsBetween(c, q).length) best = { d, q, what }; };
+    for (const o of sl) if (o.prefab === 'village' || o.prefab === 'town') take([o.x, o.z], name(o));
+    for (const o of roads) { if (o === r || access.has(o)) continue; const w = o.via || []; for (let i = 0; i + 1 < w.length; i++) { const n = Math.max(1, Math.ceil(Math.hypot(w[i + 1][0] - w[i][0], w[i + 1][1] - w[i][1]) / 4)); for (let k = 0; k <= n; k++) take([w[i][0] + (w[i + 1][0] - w[i][0]) * k / n, w[i][1] + (w[i + 1][1] - w[i][1]) * k / n], `road ${name(o)}`); } }
+    if (best) add('info', `The access road ${name(r)} of ${name(s)} would cross river ${name(river)}: it stays on the camp's own bank and joins ${best.what}, ${Math.round(best.d)} units away`, c, { ...ref, arrow: [c, best.q.map(round1)] });
+    else add('error', `${name(s)} cannot be reached on its own bank: its road ${name(r)} would cross river ${name(river)}, and there is no road or settlement on the camp's side. Draw a road there, or move the camp`, c, ref); }
+
+  // crossings the roads will get where a drawn road meets a river (generated village links are not known yet)
   for (const r of roads) for (const river of v.rivers || []) {
     const a = r.via || [], b = river.points || [];
     for (let i = 0; i + 1 < a.length; i++) for (let j = 0; j + 1 < b.length; j++) {
       const at = segIntersect(a[i], a[i + 1], b[j], b[j + 1]);
       if (!at) continue;
-      const width = b[j][2] ?? RIVER_DEFAULTS[river.class || 'stream'].width;
+      const major = isMajor(river, j); if (major && access.has(r)) continue;   // (said above)
       const override = (v.crossings || []).find(c => c.at && Math.hypot(c.at[0] - at[0], c.at[1] - at[1]) < 16);
-      const auto = river.class === 'major' && width >= 6 ? 'bridge' : 'ford';
+      // at a gate: the first stretch of a road out of a town or a village, the river right before it (src/sites/riverGates.js)
+      const gate = [i === 0 && a[0], i + 2 === a.length && a[i + 1]].filter(Boolean).map(e => sl.find(s => (s.prefab === 'town' || (s.prefab === 'village' && s.params?.palisade !== false)) && s.params?.riverMode !== 'bothBanks' && Math.hypot(s.x - e[0], s.z - e[1]) < siteRadius(s) && Math.hypot(s.x - at[0], s.z - at[1]) < siteRadius(s) + 30)).find(Boolean);
+      if (override?.type === 'none') { add('warning', `Road ${name(r)} meets river ${name(river)} where no crossing is allowed ("none"): it will look for another way`, at.map(round1), { ref: { kind: 'road', obj: r } }); continue; }
+      const auto = gate ? `${gate.prefab === 'town' && gate.params?.wall === 'stone' ? 'stoneBridge' : 'bridge'} at a gate of ${name(gate)}, where one faces the river, else ${major ? 'bridge' : 'ford'}` : major ? 'bridge' : 'ford';
       add('info', `Crossing: road ${name(r)} × river ${name(river)} → ${override ? `${override.type} (override)` : `${auto} (automatic)`}`, at.map(round1));
     }
   }

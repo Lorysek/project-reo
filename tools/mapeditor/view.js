@@ -1,5 +1,5 @@
 // The map editor's view: the camera (pan / zoom over the world) and drawing everything onto the canvas (Canvas 2D).
-import { WORLD, SCREEN, MILES_PER_UNIT, siteRadius, RIVER_DEFAULTS } from './format.js';
+import { WORLD, SCREEN, MILES_PER_UNIT, siteRadius, isCamp, RIVER_DEFAULTS } from './format.js';
 import { features, featurePoints, pointPos, geomOf } from './model.js';
 import { centroid } from './geom.js';
 
@@ -185,7 +185,11 @@ function drawFeature(view, st, { kind, obj }, sel) {
     if (r > 6) { circle(ctx, x, y, r); ctx.fillStyle = 'rgba(250, 240, 210, .25)'; ctx.fill(); ctx.setLineDash([4, 4]); ctx.strokeStyle = sel ? SEL : 'rgba(58, 42, 26, .6)'; ctx.stroke(); ctx.setLineDash([]); }
     if (obj.prefab === 'town') { circle(ctx, x, y, 6); ctx.fillStyle = sel ? SEL : '#1E140C'; ctx.fill(); }
     else if (obj.prefab === 'rocktown') { ctx.fillStyle = sel ? SEL : '#C08A4A'; ctx.fillRect(x - 5, y - 5, 10, 10); ctx.strokeStyle = '#5A3B22'; ctx.strokeRect(x - 5, y - 5, 10, 10); }
-    else { circle(ctx, x, y, obj.params?.size === 'large' ? 6 : 4.5); ctx.fillStyle = '#FAF6EC'; ctx.fill(); ctx.strokeStyle = sel ? SEL : '#1E140C'; ctx.lineWidth = 2; ctx.stroke(); }
+    else if (isCamp(obj)) {   // the work camps: a tent for the woodcutters, a black mound with a wisp of smoke for the charcoal burners
+      ctx.beginPath(); if (obj.prefab === 'lumbercamp') { ctx.moveTo(x - 7, y + 5); ctx.lineTo(x, y - 7); ctx.lineTo(x + 7, y + 5); } else ctx.arc(x, y + 4, 7, Math.PI, 0);
+      ctx.closePath(); ctx.fillStyle = sel ? SEL : obj.prefab === 'lumbercamp' ? '#8A6440' : '#2B2118'; ctx.fill(); ctx.strokeStyle = '#FAF6EC'; ctx.stroke();
+      if (obj.prefab === 'charcoal') { ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.quadraticCurveTo(x + 4, y - 7, x + 1, y - 10); ctx.strokeStyle = '#6E6A64'; ctx.stroke(); }
+    } else { circle(ctx, x, y, obj.params?.size === 'large' ? 6 : 4.5); ctx.fillStyle = '#FAF6EC'; ctx.fill(); ctx.strokeStyle = sel ? SEL : '#1E140C'; ctx.lineWidth = 2; ctx.stroke(); }
     if (obj.params?.court) { ctx.fillStyle = '#B02A1A'; ctx.fillRect(x + 6, y - 10, 5, 5); }
     if (names) text(ctx, obj.name || `(${obj.id})`, x + 9, y - 6, `${obj.prefab === 'town' || obj.params?.size === 'large' ? 600 : 400} 12px system-ui`, '#2A1C10');
   } else if (kind === 'peak') {

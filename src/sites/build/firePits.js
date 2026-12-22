@@ -19,6 +19,9 @@ import { settlementDefs } from '../../world/settlements.js';
 
 export const firePits = [];   // [{ id (the settlement's), name, x, y, z, group, flames, light, spit, meat: [mesh], meatMat, sparks, smoke }]
 
+export const campFires = [];   // the work camps' fires (camps.js): [{ flames: [mesh] }], only their flames move; no cooking, no light of their own
+const flicker = (flames, dt, t, k = 1) => flames.forEach((f, i) => { f.scale.set(1 + Math.sin(t * 13 + i) * .15, (.75 + Math.abs(Math.sin(t * 9 + i * 2.1)) * .6) * k, 1 + Math.cos(t * 11 + i) * .15); f.rotation.y += dt * (1 + i * .4); });
+
 const SPIT_Y = 1.02, POST_X = .88;
 export function buildFirePit(scene, siteId) {   // the fire pit of the settlement at that site
   for (const S of settlementDefs()) { if (S.id !== siteId) continue;
@@ -65,9 +68,10 @@ const _raw = new THREE.Color(), _done = new THREE.Color();
 // Per frame: flames, light, smoke, and the meat on the spit with its sparks.
 export function updateFirePits(dt, t) {
   const K = CONFIG.cooking;
+  campFires.forEach((F, i) => flicker(F.flames, dt, t + i * 1.7, .8));
   _raw.set(C.meatRaw); _done.set(C.meat);
   for (const P of firePits) {
-    P.flames.forEach((f, i) => { f.scale.set(1 + Math.sin(t * 13 + i) * .15, .75 + Math.abs(Math.sin(t * 9 + i * 2.1)) * .6, 1 + Math.cos(t * 11 + i) * .15); f.rotation.y += dt * (1 + i * .4); });
+    flicker(P.flames, dt, t);
     P.light.intensity = 16 + Math.sin(t * 17) * 3 + Math.sin(t * 7.3) * 3;
     const s = stateOf(P.id), item = s?.item, cooking = !!(item && s.endsAt != null);
     const done = !!item && item.id === K.output, n = item ? Math.min(item.n, P.meat.length) : 0;
