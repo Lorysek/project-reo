@@ -5,15 +5,17 @@
 // follow the smooth field, so the water plane meets the terrain along a smooth curve instead of triangle steps.
 import * as THREE from 'three';
 import { TER } from './constants.js';
-import { WATER, Wd } from './landform.js';
-import { computeShore as shorePass, makeBankEdge } from '../worldgen/shore.js';
+import { BAKED, WORLD, Wd } from './landform.js';
+import { shoreTexture } from '../worldgen/shore.js';
+import { shore } from '../worldgen/pipeline.js';
 
 export const SHO = TER.shore, SNN = Wd.SNX, SDF = Wd.SDF, SREED = Wd.SREED;
 export const sAt = Wd.sAtX, sampleSDF = Wd.shoreDistAt, sampleS = Wd.sampleS;
 // same maths as shoreShader: t = 0 bare brown bank … 1 green; be = border distance, w = blend half-width
-export const bankEdge = makeBankEdge(Wd, SHO);
+export const { bankEdge } = WORLD;
 export let shoreTex = null;
 export function computeShore() {
-  const data = shorePass(Wd, SHO, WATER.lakes.flatMap(l => l.reeds));
+  if (!BAKED) shore(WORLD);
+  const data = shoreTexture(Wd, SHO);
   shoreTex = new THREE.DataTexture(data, Wd.SNX, Wd.SNZ, THREE.RGBAFormat); shoreTex.magFilter = shoreTex.minFilter = THREE.LinearFilter; shoreTex.needsUpdate = true;
 }

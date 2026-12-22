@@ -61,10 +61,10 @@
   .help { color: #7A6A50; font-size: 12px; margin: 4px 0; }
   .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
   .checks label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
-  #issues { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; font-size: 12px; }
-  #issues li { padding: 3px 6px; border-radius: 5px; cursor: pointer; }
-  #issues li:hover { background: #F3EAD3; }
-  #issues li.error { color: #9A2E1E; } #issues li.warning { color: #8A6418; } #issues li.info { color: #2A5A8A; }
+  #issues, .issues { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; font-size: 12px; }
+  #issues li, .issues li { padding: 3px 6px; border-radius: 5px; cursor: pointer; }
+  #issues li:hover, .issues li:hover { background: #F3EAD3; }
+  #issues li.error { color: #9A2E1E; } #issues li.warning, .issues li.warning { color: #8A6418; } #issues li.info { color: #2A5A8A; }
   #issues li::before { margin-right: 4px; font-weight: 700; }
   #issues li.error::before { content: "✖"; } #issues li.warning::before { content: "!"; } #issues li.info::before { content: "i"; }
   #props .none { color: #7A6A50; }
@@ -128,10 +128,17 @@
     <ul id="issues"></ul>
   </section>
   <section>
-    <h2>Roads and nav rules (JSON)</h2>
-    <div class="help">The generated village links (<code>autoRoads</code>), the main roads by site ids (<code>mainRoads</code>) and the nav checks (<code>mustConnect</code>, <code>separate</code>). Barriers are drawn as polygons.</div>
-    <textarea id="extraJson" rows="10" spellcheck="false"></textarea>
-    <div class="help" id="extraErr"></div>
+    <h2>Bake</h2>
+    <div class="help">Makes the world from the saved map into <code>world-map/</code> and shows it here. The game does not play it yet.</div>
+    <div id="bake"></div>
+  </section>
+  <section>
+    <h2>Village links</h2>
+    <div class="help">The baker joins every village to its nearest settlements: how many links each, how long at most. Not over a major river: draw the roads there.</div>
+    <div id="autoRoads"></div>
+    <details><summary>Village links, main roads and nav checks as JSON</summary>
+    <textarea id="extraJson" rows="10" spellcheck="false" style="width: 100%"></textarea>
+    <div class="help" id="extraErr"></div></details>
   </section>
 </aside>
 
@@ -145,7 +152,7 @@
     <tr><td>wheel</td><td>zoom at the cursor</td></tr>
     <tr><td>right / middle drag, Space + drag</td><td>pan (with Select: drag on empty ground)</td></tr>
     <tr><td><kbd>V</kbd> <kbd>H</kbd> <kbd>B</kbd> <kbd>G</kbd> <kbd>I</kbd></td><td>select, pan, brush, fill, pick</td></tr>
-    <tr><td><kbd>R</kbd> <kbd>K</kbd> <kbd>C</kbd> <kbd>L</kbd> <kbd>O</kbd> <kbd>S</kbd></td><td>draw a river, ridge, road (cesta), lake, island, site</td></tr>
+    <tr><td><kbd>R</kbd> <kbd>K</kbd> <kbd>C</kbd> <kbd>L</kbd> <kbd>O</kbd> <kbd>S</kbd> <kbd>M</kbd></td><td>draw a river, ridge, road (cesta), lake, island, site, main road (through settlements)</td></tr>
     <tr><td>click / drag</td><td>while drawing a line or polygon: add a point / trace freehand</td></tr>
     <tr><td><kbd>Enter</kbd>, double-click, right-click</td><td>finish the line or polygon</td></tr>
     <tr><td><kbd>Backspace</kbd></td><td>remove the last drawn point</td></tr>

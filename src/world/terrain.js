@@ -1,14 +1,13 @@
 // Terrain mesh: chunked, faceted, coloured by height & slope; diorama skirt.
 import * as THREE from 'three';
-import { NOISE } from '../utils/noise.js';
 import { merge, paint } from '../utils/geometry.js';
 import { C, HALF, W } from './constants.js';
-import { GEN, LAYERS, WATER, Wd } from './landform.js';
-import { computeTerrainColors as colorsPass, vcolAt as vcolAtWd } from '../worldgen/colors.js';
+import { BAKED, WORLD, Wd } from './landform.js';
+import { vcolAt as vcolAtWd } from '../worldgen/colors.js';
+import { colours } from '../worldgen/pipeline.js';
 import { injectCloudShadow } from '../shaders/cloudShadow.js';
 import { CS, NCH } from './chunks.js';
 import { waterBodyLevelAt } from './waterLevel.js';
-import { SITES } from './sites.js';
 import { FC, FH, FV, SR, TC, TH, TN, TV, shoreCell, vx } from './heightmap.js';
 import { shoreShader } from '../shaders/shore.js';
 import { rockCell } from './rockFaces.js';
@@ -21,9 +20,7 @@ export const terrainChunks = [];
    the forest, the paths and the ground classes of the layer set; the sites paint their own ground here (src/sites/: trampled
    ground, gardens, fields, a town's market, the ramparts, ditches and moats). */
 export const VCOL = Wd.VCOL;
-export function computeTerrainColors() {
-  colorsPass(Wd, LAYERS, GEN, NOISE, C, WATER, { paintSite: (c, x, z) => SITES.paintSite(c, x, z, C, NOISE), earthworks: (c, x, z) => SITES.paintEarthworks(c, x, z, C) });
-}
+export const computeTerrainColors = () => { if (!BAKED) colours(WORLD); };
 export const vcolAt = (x, z, out) => vcolAtWd(Wd, x, z, out);   // bilinear terrain vertex colour (for the finer shore cells)
 export const matTerrain = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
 matTerrain.onBeforeCompile = sh => { shoreShader(sh); injectCloudShadow(sh); };

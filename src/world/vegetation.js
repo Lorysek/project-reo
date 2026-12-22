@@ -6,9 +6,9 @@ import { hash2 } from '../utils/noise.js';
 import { M4, _col, jitter, merge, paint } from '../utils/geometry.js';
 import { C } from './constants.js';
 import { ChunkedInstances } from './chunks.js';
-import { greyFace } from './rocks.js';
+import { greyFace, ledgePlants } from './rocks.js';
 import { TOWN_PLANTS } from '../sites/build/rocktown.js';
-import { addRecords, placement } from './placing.js';
+import { addRecords, place } from './placing.js';
 export { computeForest } from './placing.js';
 
 /* =====================================================================
@@ -63,8 +63,8 @@ export function buildVegetation(scene) {
   const PINE = [pineGeo(61), pineGeo(73), pineGeo(89)].map(g => new ChunkedInstances(g)), BIRCH = [birchGeo(97), birchGeo(103)].map(g => new ChunkedInstances(g));
   const PEB = new ChunkedInstances(paint(jitter(new THREE.DodecahedronGeometry(1, 0), .3, 9), greyFace, null, .1), false);
   const pick = set => set[Math.floor(rand() * set.length)];
-  const P = placement(); P.vegetation();
-  addRecords(P.out, { dec: DEC, con: CON, pine: PINE, birch: BIRCH, bush: BUSH, grass: [GRASS], flower: [FLOW], pebble: [PEB] }, r => r.set === 'flower' ? C.flowers[r.fc].clone() : null);
+  const recs = [...ledgePlants(), ...place('plants'), ...place('scatter')];
+  addRecords(recs, { dec: DEC, con: CON, pine: PINE, birch: BIRCH, bush: BUSH, grass: [GRASS], flower: [FLOW], pebble: [PEB] }, r => r.set === 'flower' ? C.flowers[r.fc].clone() : null);
   for (const p of TOWN_PLANTS) { if (p.pine) pick(PINE).add(p.x, p.y, p.z, rr(0, 6.28), p.s, p.s * rr(.8, 1.2), p.s, .12, null, rr(-.12, .12), rr(-.12, .12));   // pines & bushes on tower tops
     else pick(BUSH).add(p.x, p.y, p.z, rr(0, 6.28), p.s * 1.4, p.s * 1.2, p.s * 1.4, .14); }
   [...DEC, ...CON, ...PINE, ...BIRCH, ...BUSH, GRASS, FLOW, PEB].forEach(c => c.build(scene));

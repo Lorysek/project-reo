@@ -7,7 +7,6 @@ import * as THREE from 'three';
 import { inStream } from '../../utils/random.js';
 import { matVC } from '../../world/materials.js';
 import { heightAt } from '../../world/worldData.js';
-import { markOccupied, markRect } from '../../nav/grid.js';
 import { LANDMARK_GEO } from './geo.js';
 
 export function buildLandmarks(scene, P) {
@@ -15,6 +14,5 @@ export function buildLandmarks(scene, P) {
     const make = LANDMARK_GEO[L.kind]; if (!make) { console.warn(`[sites] ${P.id}: no builder for the landmark kind "${L.kind}"`); continue; }
     const m = new THREE.Mesh(inStream(['site', P.id, 'landmark', L.i], () => make(L)), matVC); m.castShadow = m.receiveShadow = true;
     m.position.set(L.x, heightAt(L.x, L.z) - .05, L.z); m.rotation.y = L.ry; scene.add(m);
-    markRect(L.x, L.z, L.w / 2 + .35, L.d / 2 + .35, L.ry); markOccupied(L.x, L.z, Math.max(L.w, L.d) / 2 + 1.5);
   }
 }

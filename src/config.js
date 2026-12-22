@@ -12,7 +12,8 @@ import { DATA, dataError } from './data/gameData.js';
 const CODE = {
   seed: 9031,
   world: { size: 256, chunkSize: 32, terrainCell: 1.0, gridCell: 1, pathGridCell: 2, waterLevel: 2, skirtBottom: -5,
-           layers: 'layers-test/',   // the layer set the world is generated from (relative to index.html)
+           layers: 'layers-test/',   // the layer set the world is made from (relative to index.html)
+           baked: 'world/',          // the baked world the game loads (made from it by tools/bake/bake.js; never committed)
            start: { site: 'radim', at: [3, 2] } },   // where a new hero starts: units from that site's centre
   terrain: {
     // the generator (worldgen/elevation.js): guide height from elevation.png + detail noise whose amplitude follows relief.png

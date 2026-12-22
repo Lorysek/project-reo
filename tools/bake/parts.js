@@ -21,7 +21,7 @@ export async function openPartsCheck({ test = true } = {}) {
   const pathsMod = await mod('world/paths.js'), LF = game?.LF || await mod('world/landform.js'), sitesMod = await mod('world/sites.js'), { groundY } = await mod('nav/ground.js'), { computeShore } = await mod('world/shoreline.js'), { SMALL_PREFABS } = await mod('sites/index.js');
   // the roads as the game lays them, the shore cells and the walk grid, and the check of roads, water and gates
   const roads = () => { const S = sitesMod.SITES; if (test) { LF.Wd.shoreCell.fill(0); } const { bed } = layRoads({ LF }, pathsMod); computeShore();
-    return () => { grid.finalizeGrid(); return checkRoads({ Wd: LF.Wd, water: LF.WATER, S, paths: pathsMod.PATHS, report: pathsMod.ROAD_REPORT, small: S.sites.filter(P => SMALL_PREFABS.includes(P.prefab)).map(P => P.id), bed, grid, groundY }); }; };
+    return () => { grid.finalizeGrid(); return checkRoads({ Wd: LF.Wd, water: LF.WATER, S, paths: pathsMod.PATHS, report: pathsMod.ROAD_REPORT, small: S.sites.filter(P => SMALL_PREFABS.includes(P.prefab)).map(P => P.id), bed, grid: { ...grid.NAV, mountFree: grid.mountFree }, groundY }); }; };
   const build = inspect => {   // inspect(pieces): sees the pieces before they are measured (for tests of the check itself)
     const rec = recordBuild(new THREE.Group(), ChunkedMerge);
     try { buildSites(rec.scene); buildCrossings(rec.scene); buildHitchingPost(rec.scene); } finally { rec.stop(); }

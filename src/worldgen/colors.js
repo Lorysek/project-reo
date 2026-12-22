@@ -18,11 +18,11 @@ export class RGB {
 // C: the palette (CONFIG.colors as linear colours); P: { dryHeight, rockyHeight, snowLine }; water: worldgen/water.js;
 // hooks: paintSite(c, x, z) after the forest floor (village ground, gardens, a market); earthworks(c, x, z) → weight 0…1 after the
 // paths (it paints ramparts and ditches; no bare dirt or rock is drawn on them).
-export function computeTerrainColors(Wd, L, P, noise, C, water, hooks = {}) {
-  const { TH, TFM, TPM, TRD, TRH, TCUT, VCOL, VNX, VNZ, vx, vz } = Wd;
+export function computeTerrainColors(Wd, L, P, noise, C, water, hooks = {}, [j0, j1] = [0, Wd.VNZ]) {   // rows j0 … j1: the part to do
+  const { TH, TFM, TPM, TRD, TRH, TCUT, VCOL, VNX, vx, vz } = Wd;
   const c = new RGB(), rock = new RGB(), bed = new RGB(), fords = water.crossings.filter(f => f.type === 'ford');
   const cw = (cls, x, z) => L.classWeight('ground', cls, x, z);
-  for (let j = 0; j < VNZ; j++) for (let i = 0; i < VNX; i++) {
+  for (let j = j0; j < j1; j++) for (let i = 0; i < VNX; i++) {
     const k = j * VNX + i, x = vx(i), z = vz(j), h = TH[k], wl = Wd.waterLevelAt(x, z);
     const n1 = noise.fbm(x * .045 + 7, z * .045, 3), wob = noise.vnoise(x * .22 + 3, z * .22 - 5) - .5;
     const slope = Wd.vertexSlope(k, i, j) + wob * .08;

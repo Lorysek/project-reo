@@ -260,7 +260,7 @@ function checkShape(obj, shape, path, err, warn) {
     const p = path ? `${path}.${k}` : k, v = obj[k];
     if (v === undefined) { err(p, 'is missing'); continue; }
     if (typeof t === 'object') { checkShape(v, t, p, err, warn); continue; }
-    const m = checkType(t, v); if (m) err(p, t === 'shopSections' ? m.replace(/^– /, '') : `${JSON.stringify(v)} ${m}`);   // a long list: not repeated
+    const m = checkType(t, v); if (m) err(p, m.startsWith('– ') ? m.replace(/^– /, '') : `${JSON.stringify(v)} ${m}`);   // a long list: not repeated
   }
   for (const k of Object.keys(obj)) if (!(k in shape) && !k.startsWith('_')) warn(path ? `${path}.${k}` : k, 'unknown key (not used by the game)');
 }
@@ -292,6 +292,14 @@ function checkType(t, v) {
         if (S.sort != null && !(Array.isArray(S.sort) && S.sort.every(o => typeof o === 'string' && SHOP_SORTS.includes(o.replace(/^-/, '')))))
           return `${at}: sort must be a list of ${SHOP_SORTS.join(', ')} (a leading - sorts high to low)`;
       }
+      return null;
+    }
+    case 'spawnGroups': {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return 'must be an object { kind: { count, habitat, spread, wander } }';
+      for (const [k, G] of Object.entries(v)) { if (k.startsWith('_')) continue;
+        if (!Array.isArray(G?.count) || G.count.length !== 2 || !G.count.every(n => Number.isInteger(n) && n > 0) || G.count[0] > G.count[1]) return `– "${k}": count must be [min, max], whole numbers > 0`;
+        if (!HABITATS.includes(G.habitat)) return `– "${k}": habitat must be one of ${HABITATS.join(', ')}`;
+        if (!(G.spread >= 0) || !(G.wander >= 0)) return `– "${k}": spread and wander must be numbers ≥ 0`; }
       return null;
     }
     case 'categories': return Array.isArray(v) && v.length && v.every(c => c && ID_RE.test(c.id) && typeof c.name === 'string') ? null : 'must be a list of { "id", "name" }';

@@ -8,6 +8,11 @@ import { buildTown } from './town.js';
 import { buildHitching } from './hitching.js';
 import { buildCamp } from './camps.js';
 import { withLook } from './look.js';
+import { CONFIG } from '../../config.js';
+import { NAV } from '../../nav/grid.js';
+import { BAKED, WORLD } from '../../world/landform.js';
+import { hitchVillage, siteMarks } from '../../worldgen/pipeline.js';
+import { markHitching } from '../marks.js';
 
 export function buildSites(scene) {
   for (const P of SITES.sites) {
@@ -15,9 +20,12 @@ export function buildSites(scene) {
     else if (P.prefab === 'town') inStream(['site', P.id], () => withLook(P.look, () => buildTown(scene, P)));
     else if (P.camp) inStream(['site', P.id], () => withLook(P.look, () => buildCamp(scene, P)));
   }
+  markSites();
 }
+// the cells the sites block or keep clear, from their plans (sites/marks.js); call it before the plants are placed. A baked walk grid has them already
+export function markSites() { if (!BAKED) siteMarks(WORLD); }
 // the hitching post of the first village with params.hitching (the mounts are tied there: entities/Mount.js)
 export function buildHitchingPost(scene) {
-  const V = SITES.sites.find(P => P.prefab === 'village' && P.hitch);
-  return V ? buildHitching(scene, V) : null;
+  const V = hitchVillage(SITES); if (!V) return null;
+  markHitching(NAV, V, CONFIG.hitching); return buildHitching(scene, V);
 }

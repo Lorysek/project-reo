@@ -6,7 +6,7 @@ import { jitter, paint } from '../utils/geometry.js';
 import { C } from './constants.js';
 import { ChunkedInstances } from './chunks.js';
 import { heightAt } from './worldData.js';
-import { addRecords, placement } from './placing.js';
+import { addRecords, place } from './placing.js';
 import { buildRockTown } from '../sites/build/rocktown.js';
 import { sitesOf } from './sites.js';
 import { SUN_DIR } from './lighting.js';
@@ -30,9 +30,11 @@ export const minGround = (x, z, r) => { let m = heightAt(x, z); for (let a = 0; 
 export let SBLOCKS, GBOULDERS, OUTCROPS;
 // grey rocks (grey-rock ground, cliffs, high tops, meadow groups, river banks, loose) and the rock faces' outcrops and scree:
 // worldgen/placement.js, per chunk with derived streams; here they become instances
+let ledges = [];   // the ledge plants: vegetation's (world/vegetation.js)
+export const ledgePlants = () => ledges;
 export function buildGreyRocks() {
-  const P = placement(), n0 = P.out.length; P.greyRocks(); P.rockFaceDecor();
-  addRecords(P.out.slice(n0), { outcrop: OUTCROPS, boulder: GBOULDERS });   // the ledge plants are vegetation's (world/vegetation.js)
+  const recs = [...place('rocks'), ...place('faces')]; ledges = recs;
+  addRecords(recs, { outcrop: OUTCROPS, boulder: GBOULDERS });
 }
 export function buildRocks(scene) {
   inStream(['geometry', 'rocks'], () => { SBLOCKS = [0, 1].map(s => new ChunkedInstances(sandBlockGeo(s)));

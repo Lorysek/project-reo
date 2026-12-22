@@ -1,6 +1,6 @@
 # Deploys the game to GitHub Pages on every push to main (ARCHITECTURE-WORLD.md §2.6).
 # One-time setup in GitHub: Settings → Pages → Source: "GitHub Actions".
-# From migration step 5 on, a bake step (node tools/bake/bake.js) runs before tools/pages.js.
+# The world is not in the repository: it is baked here from layers-test/ and checked; a failed check stops the deploy.
 name: Pages
 
 on:
@@ -27,6 +27,10 @@ jobs:
           node-version: 24
       - name: Check the scripts parse
         run: for f in $(git ls-files 'src/*.js' 'tools/*.js'); do node --check "$f" || exit 1; done
+      - name: Bake the world
+        run: node tools/bake/bake.js
+      - name: Check the baked world
+        run: node tools/bake/verify.js
       - name: Assemble the site
         run: node tools/pages.js _site
       - uses: actions/configure-pages@v6

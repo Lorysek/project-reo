@@ -36,7 +36,7 @@ async function boot(host) {
     inStream(['site', 'reeds'], () => buildReeds(plants)); inStream(['vegetation'], () => buildVegetation(plants)); grid.finalizeGrid(); buildHitchingPost(rec.scene); } finally { rec.stop(); }
   const parts = R.P ? checkParts(R.P, rec.pieces, CONFIG) : null, { groundY } = await src('nav/ground.js'), { SMALL_PREFABS } = await src('sites/index.js');
   // roads, water and gates, on the walk grid as the game has it (tools/roadChecks.js)
-  const roads = checkRoads({ Wd: game.LF.Wd, water: game.LF.WATER, S: R.S, paths: pathsMod.PATHS, report: pathsMod.ROAD_REPORT, small: R.S.sites.filter(P => SMALL_PREFABS.includes(P.prefab)).map(P => P.id), bed, grid, groundY });
+  const roads = checkRoads({ Wd: game.LF.Wd, water: game.LF.WATER, S: R.S, paths: pathsMod.PATHS, report: pathsMod.ROAD_REPORT, small: R.S.sites.filter(P => SMALL_PREFABS.includes(P.prefab)).map(P => P.id), bed, grid: { ...grid.NAV, mountFree: grid.mountFree }, groundY });
 
   const controls = new OrbitControls(camera, renderer.domElement); camera.zoom = CONFIG.view.height / (1.36 * (R.P?.R || R.P?.r || 30) + 14); controls.minZoom = .1; controls.maxZoom = 8;
   const home = { pos: ISO_DIR.clone().multiplyScalar(DIST).toArray(), target: [0, R.Wd.coarseHeightAt(0, 0), 0], zoom: camera.zoom };

@@ -2,7 +2,7 @@
 // point, member i using the i-th row of the kind, and brings dead ones back.
 // The point and its member places are found when the world is built, deterministically without drawing from `rand`: the
 // free cell within `search` of `at` (units from its `site`'s centre) that best fits the spawner's `habitat` (default
-// 'edge': the forest edge; meadow, forest, deepForest, upland, rocks, ravine: see HABITAT below), members on a golden-angle spiral
+// 'edge': the forest edge; meadow, forest, deepForest, upland, rocks, ravine: see worldgen/habitat.js), members on a golden-angle spiral
 // round it. Aggressive and pack animals keep CONFIG.spawning.safeDistance (+ their wander radius) from every settlement's
 // edge: cells closer are never chosen (a warning if the whole search square is too close).
 // Enemies are dynamic entities (saved with their records). The respawn timer of a member starts at its death and lasts its
@@ -17,24 +17,11 @@ import { inRockTown, sitePlace } from '../world/sites.js';
 import { uplandAt } from '../world/worldData.js';
 import { getSettlements } from '../world/settlements.js';
 import { cellCenter, cellOf, isFree, nearestFree } from '../nav/grid.js';
+import { habitatScores } from '../worldgen/habitat.js';
 import { gameState } from '../state/gameState.js';
 import { Enemy } from './Enemy.js';
 
-// Habitat scores (lower fits better) of a free cell; forestAt = forest density 0…1, uplandAt = 0 lowland … 1 on the ridge.
-const ringMin = (fn, x, z, r) => { let m = fn(x, z); for (let a = 0; a < 8; a++) m = Math.min(m, fn(x + Math.cos(a * .785) * r, z + Math.sin(a * .785) * r)); return m; };
-const ringMax = (fn, x, z, r) => -ringMin((a, b) => -fn(a, b), x, z, r);
-const ringMean = (fn, x, z, r) => { let s = 0; for (let a = 0; a < 8; a++) s += fn(x + Math.cos(a * .785) * r, z + Math.sin(a * .785) * r); return s / 8; };
-const HABITAT = {
-  edge:       (x, z) => Math.abs(forestAt(x, z) - .45),                                                 // half forest, half open
-  meadow:     (x, z) => ringMin((a, b) => 1 - forestAt(a, b), x, z, 5) < .8 ? 9 : forestAt(x, z) + slopeAt(x, z) * .6 + uplandAt(x, z),   // open, flat lowland
-  forest:     (x, z) => Math.abs(forestAt(x, z) - .75),
-  deepForest: (x, z) => 1 - ringMin(forestAt, x, z, 6) + uplandAt(x, z) * .1,                          // forest all round
-  upland:     (x, z) => (1 - uplandAt(x, z)) * 3 + Math.abs(forestAt(x, z) - .6) * .5,
-  rocks:      (x, z) => inRockTown(x, z) ? 0 : 9,
-  // a dark, damp hollow in deep forest: forest all round, lower than its surroundings, near water, far from any path
-  ravine:     (x, z) => Math.max(ringMax(pathMaskAt, x, z, 4), ringMax(pathMaskAt, x, z, 8), pathMaskAt(x, z)) > .02 ? 9
-    : (1 - ringMin(forestAt, x, z, 6)) * 2 + (heightAt(x, z) - ringMean(heightAt, x, z, 8)) * .6 + Math.min(riverDistAt(x, z), 40) / 40 * .3,
-};
+const HABITAT = habitatScores({ forestAt, slopeAt, uplandAt, pathMaskAt, heightAt, riverDistAt, inRockTown });   // the scores of a place (worldgen/habitat.js)
 function habitatNear(cx, cz, search, habitat, keepOut) {   // keepOut: [{ x, z, r }] circles the point must stay out of
   const score = HABITAT[habitat] || HABITAT.edge;
   let best = null, bs = Infinity, any = null, as = Infinity;

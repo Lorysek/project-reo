@@ -2,6 +2,7 @@
 import { WORLD, SCREEN, MILES_PER_UNIT, siteRadius, isCamp, RIVER_DEFAULTS } from './format.js';
 import { features, featurePoints, pointPos, geomOf } from './model.js';
 import { centroid } from './geom.js';
+import { drawBakedGround, drawBakedLines, drawRegionPick } from './bakePanel.js';
 
 export class View {
   constructor(canvas) {
@@ -52,6 +53,7 @@ export function render(view, st) {
   ctx.imageSmoothingEnabled = s < 3;   // zoomed in: show the 2-unit layer pixels as they are
   for (const L of st.rasters) if (L.visible) { ctx.globalAlpha = L.opacity; ctx.drawImage(L.canvas, 0, 0, WORLD[0], WORLD[1]); }
   if (st.preview.visible && st.preview.ready) { ctx.globalAlpha = st.preview.opacity; ctx.imageSmoothingEnabled = true; ctx.drawImage(st.preview.canvas, 0, 0, WORLD[0], WORLD[1]); }
+  ctx.globalAlpha = 1; drawBakedGround(ctx, st.baked);
   ctx.restore();
   ctx.globalAlpha = 1;
 
@@ -66,6 +68,7 @@ export function render(view, st) {
 
   const sel = st.selection;
   for (const f of features(st.vectors, st.kindVisible)) drawFeature(view, st, f, sel && sel.obj === f.obj ? sel : null);
+  drawBakedLines(view, st.baked); drawRegionPick(view, st.pickRegion);
   if (sel) drawSelection(view, st, sel);
 
   for (const is of st.issues) drawIssue(view, is, is === st.focusIssue);
@@ -135,7 +138,7 @@ function drawFeature(view, st, { kind, obj }, sel) {
   const { ctx, s } = view, g = geomOf(kind), names = st.showNames;
   ctx.setLineDash([]);
   if (g === 'polygon') {
-    const pts = featurePoints(kind, obj); if (pts.length < 2) return;
+    const pts = featurePoints(kind, obj, st.vectors); if (pts.length < 2) return;
     const k = KIND_STYLE[kind];
     pathOf(view, pts, true);
     ctx.fillStyle = k.fill; ctx.fill();
@@ -148,7 +151,7 @@ function drawFeature(view, st, { kind, obj }, sel) {
     return;
   }
   if (g === 'line') {
-    const pts = featurePoints(kind, obj); if (!pts.length) return;
+    const pts = featurePoints(kind, obj, st.vectors); if (!pts.length) return;
     if (kind === 'river') {
       const major = obj.class === 'major', def = RIVER_DEFAULTS[obj.class || 'stream'];
       ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(47, 111, 176, .42)';
@@ -169,8 +172,13 @@ function drawFeature(view, st, { kind, obj }, sel) {
       pathOf(view, pts); ctx.lineWidth = 2; ctx.strokeStyle = sel ? SEL : '#7A4A22'; ctx.stroke();
       ridgeTicks(view, pts, sel ? SEL : '#7A4A22');
       if (names) { const m = pts[Math.floor(pts.length / 2)], [x, y] = view.toScreen(m[0], m[1]); text(ctx, obj.name || obj.id, x + 6, y + 14, '11px system-ui', '#7A4A22'); }
+    } else if (kind === 'navCheck') {   // a dashed line between the two ends: = must connect, ≠ separate
+      const color = sel ? SEL : obj.type === 'separate' ? '#9A2E1E' : '#2E6E5A', [ax, ay] = view.toScreen(...pts[0]), [bx, by] = view.toScreen(...pts[1]); if (!Number.isFinite(ax + bx)) return;
+      pathOf(view, pts); ctx.setLineDash([2, 6]); ctx.lineCap = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.stroke(); ctx.setLineDash([]);
+      const mx = (ax + bx) / 2, my = (ay + by) / 2; circle(ctx, mx, my, 8); ctx.fillStyle = '#FAF6EC'; ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke(); text(ctx, obj.type === 'separate' ? '≠' : '=', mx, my + 5, '700 14px system-ui', color, 'center', false);
     } else {
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (kind === 'mainRoad') { pathOf(view, pts); ctx.lineWidth = Math.max(3, 4 * s) + 5; ctx.strokeStyle = 'rgba(110, 58, 18, .45)'; ctx.stroke(); }
       pathOf(view, pts); ctx.lineWidth = Math.max(3, (ROAD_WIDTH[obj.class] ?? 3) * s) + 2; ctx.strokeStyle = 'rgba(250, 240, 210, .7)'; ctx.stroke();
       ctx.setLineDash(obj.class === 'road' ? [] : [8, 5]); ctx.lineWidth = Math.max(1.5, (ROAD_WIDTH[obj.class] ?? 3) * s);
       ctx.strokeStyle = sel ? SEL : '#9A6A2A'; ctx.stroke(); ctx.setLineDash([]);
@@ -241,7 +249,7 @@ function ridgeTicks(view, pts, color) {
 function drawSelection(view, st, sel) {
   const { ctx } = view, g = geomOf(sel.kind);
   if (g === 'point') return;
-  const pts = featurePoints(sel.kind, sel.obj);
+  const pts = featurePoints(sel.kind, sel.obj, st.vectors);
   pts.forEach((p, i) => {
     const [x, y] = view.toScreen(p[0], p[1]), on = i === sel.vertex;
     ctx.fillStyle = on ? SEL : '#FAF6EC'; ctx.strokeStyle = on ? '#5A2A00' : SEL; ctx.lineWidth = 1.5;

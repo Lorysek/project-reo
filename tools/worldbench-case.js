@@ -11,6 +11,8 @@
 //    chunk loads and dropped when it unloads, every other object is added to the scene on load and removed on unload with
 //    its GPU buffers (geometries, instance buffers, and materials no loaded object uses any more) disposed. Entities outside
 //    the loaded chunks are frozen (no update, hidden).
+//  Mode C "baked": as A, but the world comes from the files of world/ (tools/bake/bake.js), as in the game: only the 1× world exists baked. The steps
+//    that generate then do nothing; what is left of them is the time of putting the plans in place.
 import * as THREE from 'three';
 import { CONFIG } from '../src/config.js';
 import { mulberry32 } from '../src/utils/random.js';
@@ -35,14 +37,14 @@ import { gridAStar } from '../src/nav/astar.js';
 import { buildRocks } from '../src/world/rocks.js';
 import { buildVillage, dummySpawns, updateSmoke, vanes } from '../src/sites/build/village.js';
 import { updateFirePits } from '../src/sites/build/firePits.js';
-import { buildHitchingPost } from '../src/sites/build/index.js';
+import { buildHitchingPost, markSites } from '../src/sites/build/index.js';
 import { buildTown } from '../src/sites/build/town.js';
 import { banners } from '../src/sites/build/court.js';
 import { buildCrossings, updateFord } from '../src/sites/crossings/index.js';
 import { inStream } from '../src/utils/random.js';
 import { buildReeds } from '../src/world/reeds.js';
 import { buildVegetation, computeForest } from '../src/world/vegetation.js';
-import { placement } from '../src/world/placing.js';
+import { PLACED } from '../src/world/placing.js';
 import { sortDrawOrder } from '../src/world/drawOrder.js';
 import { buildSkyLife, updateSkyLife } from '../src/world/sky.js';
 import { tagSystem } from '../src/debug/profiler.js';
@@ -82,9 +84,9 @@ let HEAP_BASE = 0;
 const heap = () => performance.memory ? Math.max(0, performance.memory.usedJSHeapSize - HEAP_BASE) : null;
 const tick = () => new Promise(r => setTimeout(r, 0));
 
-export async function runCase({ mode, dur, onProgress = () => {}, timerLoop = false, heapBase = 0 }) {
+export async function runCase({ mode, dur, onProgress = () => {}, timerLoop = false, heapBase = 0, dataMs = 0 }) {
   HEAP_BASE = heapBase;
-  const result = { load: { total: 0, groups: {}, steps: [] }, content: {}, mem: { heapBase }, run: null, path: null, save: null };
+  const result = { load: { total: dataMs, groups: { data: dataMs }, steps: [[mode === 'C' ? 'Baked world files' : 'Map layers', Math.round(dataMs)]] }, content: {}, mem: { heapBase }, run: null, path: null, save: null };
   /* ---------- renderer & scene, as src/main.js ---------- */
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, CONFIG.maxPixelRatio)); renderer.setSize(innerWidth, innerHeight);
@@ -117,7 +119,7 @@ export async function runCase({ mode, dur, onProgress = () => {}, timerLoop = fa
     await step('vegetation', 'Forest mask', () => computeForest());
     await step('shore', 'Shoreline distance field', () => computeShore());
     await step('terrain', 'Terrain colours & rock-face data', () => { computeTerrainColors(); computeRockFaces(); });
-    await step('terrain', mode === 'A' ? 'Terrain mesh' : 'Terrain edge (chunks stream)', () => tagSystem(scene, 'terrain', () => mode === 'A' ? buildTerrain(scene) : buildSkirt(scene)));
+    await step('terrain', mode !== 'B' ? 'Terrain mesh' : 'Terrain edge (chunks stream)', () => tagSystem(scene, 'terrain', () => mode !== 'B' ? buildTerrain(scene) : buildSkirt(scene)));
     await step('terrain', 'Rock faces', () => tagSystem(scene, 'rocks', () => buildRockFaces(scene)));
     await step('terrain', 'Water', () => tagSystem(scene, 'water', () => buildWater(scene)));
     await step('terrain', 'Shader textures', () => { bakeShoreTextures(renderer); bakeRockTexture(renderer); });
@@ -128,7 +130,7 @@ export async function runCase({ mode, dur, onProgress = () => {}, timerLoop = fa
       tagSystem(scene, 'water', () => buildCrossings(scene));
     });
     await step('vegetation', 'Reeds', () => tagSystem(scene, 'vegetation', () => buildReeds(scene)));
-    await step('buildings', 'Lhota', () => { src.lhota = added(() => tagSystem(scene, 'village', () => inStream(['site', 'lhota'], () => buildTown(scene, SITES.byId.lhota)))); });
+    await step('buildings', 'Lhota', () => { src.lhota = added(() => tagSystem(scene, 'village', () => inStream(['site', 'lhota'], () => buildTown(scene, SITES.byId.lhota)))); markSites(); });
     await step('buildings', 'Town copies', () => cloneTowns(scene, towns, src));
     await step('vegetation', 'Vegetation', () => tagSystem(scene, 'vegetation', () => buildVegetation(scene)));
     await step('nav', 'Walk grid', () => {
@@ -169,7 +171,7 @@ export async function runCase({ mode, dur, onProgress = () => {}, timerLoop = fa
     result.mem.heapLoad = heap();
     Object.assign(result.mem, gpuEstimate(renderer, scene, sun, streamer));
     result.mem.mapBytes = (CONFIG.world.size * CONFIG.map.pxPerUnit) ** 2 * 4 + (EN * 4) ** 2 * 4;   // map image + fog canvas (2D canvases)
-    const placed = {}; for (const r of placement().out) placed[r.set] = (placed[r.set] || 0) + 1;
+    const placed = PLACED;
     result.content = { area: AREA, trees: (placed.dec || 0) + (placed.con || 0) + (placed.pine || 0) + (placed.birch || 0), bushes: placed.bush || 0, grass: placed.grass || 0,
       radims: 1 + towns.filter(t => t.src.kind === 'radim').length, lhotas: 1 + towns.filter(t => t.src.kind === 'lhota').length,
       townsWanted: 2 * Math.max(0, Math.round(AREA) - 1) + 2, rivers: 1 + rivers, spawners: CONFIG.spawners.length,

@@ -12,7 +12,6 @@ import { M4, jitter, merge, paint } from '../../utils/geometry.js';
 import { C } from '../../world/constants.js';
 import { matVC } from '../../world/materials.js';
 import { heightAt } from '../../world/worldData.js';
-import { markBlocked, markOccupied } from '../../nav/grid.js';
 import { gameState } from '../../state/gameState.js';
 import { ISO_DIR } from '../../camera/camera.js';
 import { settlementDefs } from '../../world/settlements.js';
@@ -34,7 +33,6 @@ export function buildFirePit(scene, siteId) {   // the fire pit of the settlemen
     }
     const mesh = new THREE.Mesh(merge(parts), matVC); mesh.castShadow = mesh.receiveShadow = true;
     const group = new THREE.Group(), y = heightAt(x, z); group.position.set(x, y, z); group.add(mesh); group.userData.firePit = S.id; scene.add(group);
-    markBlocked(x, z, .9); markOccupied(x, z, 1.5);
     const flames = [], fm1 = new THREE.MeshBasicMaterial({ color: C.flameOuter }), fm2 = new THREE.MeshBasicMaterial({ color: C.flameInner });
     for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(.24 - i * .04, .9 - i * .1, 5), i % 2 ? fm2 : fm1); f.position.set(rr(-.1, .1), .5, rr(-.1, .1)); f.rotation.y = rr(0, 6); group.add(f); flames.push(f); }
     const light = new THREE.PointLight(C.fireLight, 18, 13, 1.6); light.position.set(0, 1.1, 0); group.add(light);

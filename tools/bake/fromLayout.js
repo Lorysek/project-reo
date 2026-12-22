@@ -52,7 +52,7 @@ const LEGACY = {
 };
 const HALF = LEGACY.size / 2, NX = v => v * HALF, T = LEGACY.terrain, { fbm } = makeNoise(LEGACY.seed);
 const PROJECT = { version: 1, world: [LEGACY.size, LEGACY.size], origin: [-HALF, -HALF], pxPerUnit: .5, maxHeight: T.maxHeight, elevationBase: 0, elevationBlur: 0,
-  snowLine: 30, note: 'The 256 test world, written by tools/bake/fromLayout.js from the landforms of the game before migration step 3.' };
+  snowLine: 30, bake: { precision: 'exact' }, note: 'The 256 test world, written by tools/bake/fromLayout.js from the landforms of the game before migration step 3.' };
 const PPU = PROJECT.pxPerUnit, PW = Math.round(LEGACY.size * PPU), UPP = 1 / PPU;
 const toLayer = (x, z) => [+(x + HALF).toFixed(2), +(z + HALF).toFixed(2)];   // world (centred) → layer (top-left origin)
 

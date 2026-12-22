@@ -4,9 +4,14 @@
 import { clamp, lerp } from '../utils/math.js';
 
 // Wd: the world data (worldgen/world.js) right after computeElevation; water: worldgen/water.js
-export function makeProbe(Wd, water) {
-  const { VNX, NX, NZ, ox, oz, cell, sx, sz } = Wd, H0 = Wd.TH.slice(), WL0 = Wd.WLV.slice();
-  const bil = (A, x, z) => { const fx = clamp((x - ox) / cell, 0, NX - 1e-4), fz = clamp((z - oz) / cell, 0, NZ - 1e-4), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, a = j * VNX + i;
+// touch: a Uint8Array with one byte per PROBE_TILE² vertices: which of them the plans read (the baker stores those, chunkFormat.js, so that the game
+// plans the same sites on the same ground without the layers' whole elevation)
+export const PROBE_TILE = 16, probeTiles = Wd => ({ w: Math.ceil(Wd.VNX / PROBE_TILE), h: Math.ceil(Wd.VNZ / PROBE_TILE) });
+// kept: { H, WL } the ground of before, from a baked world, in place of the world's own arrays
+export function makeProbe(Wd, water, touch = null, kept = null) {
+  const { VNX, NX, NZ, ox, oz, cell, sx, sz } = Wd, H0 = kept ? kept.H : Wd.TH.slice(), WL0 = kept ? kept.WL : Wd.WLV.slice();
+  const tw = probeTiles(Wd).w, touched = (i, j) => { touch[(j / PROBE_TILE | 0) * tw + (i / PROBE_TILE | 0)] = 1; };
+  const bil = (A, x, z) => { const fx = clamp((x - ox) / cell, 0, NX - 1e-4), fz = clamp((z - oz) / cell, 0, NZ - 1e-4), i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, a = j * VNX + i; if (touch) { touched(i, j); touched(i + 1, j); touched(i, j + 1); touched(i + 1, j + 1); }
     return lerp(lerp(A[a], A[a + 1], u), lerp(A[a + VNX], A[a + VNX + 1], u), v); };
   const h = (x, z) => bil(H0, x, z), wl = (x, z) => bil(WL0, x, z);
   const edge = (x, z) => Math.min(x - ox, ox + sx - x, z - oz, oz + sz - z);   // distance to the world's border (− outside)
@@ -14,6 +19,7 @@ export function makeProbe(Wd, water) {
   // what stops a site at (x, z): 1 river water, 2 lake, 3 the world's edge, 0 nothing
   const obstacle = (x, z) => edge(x, z) < 3 ? 3 : !wet(x, z) ? 0 : water.lakeAt(x, z, 1.5) ? 2 : 1;
   return {
+    kept: { H: H0, WL: WL0 },   // the ground the plans see (kept beside a baked world: worldgen/baked.js)
     h, wl, edge, wet, obstacle,
     // march from (cx, cz) along angle a: the first obstacle within maxR → { d, kind } or null
     ray(cx, cz, a, maxR, step = .75) {

@@ -1,5 +1,7 @@
-// Checks of the world before a bake (ARCHITECTURE-WORLD.md §10.2, step 5 grows it into the baker's verify): for now the sites.
-//   node tools/bake/verify.js              the sites of the layer set the game uses (CONFIG.world.layers), planned as at boot
+// Checks of the baked world and of the sites (ARCHITECTURE-WORLD.md §2.1).
+//   node tools/bake/verify.js [--world <dir>]  the baked world (CONFIG.world.baked, or another folder): its files and checksums, the roads, the navigation rules on
+//                                          foot and mounted, the spawn points (tools/bake/checkWorld.js), every site and the parts of its buildings; --quiet: failures only
+//   node tools/bake/verify.js --generate   the sites and roads of the layer set the game uses (CONFIG.world.layers), made as the game does with ?generate, without a bake
 //   node tools/bake/verify.js --sweep [n]  every prefab × ground × seeds 1…n (10) × size × gates × court on the test ground
 //                                          of tools/sites.html (tools/sitesGround.js)
 //   node tools/bake/verify.js --slopes [n] villages and towns of every size, gate count and court on the 6° and the 14° slope
@@ -39,8 +41,9 @@ const ROOT = new URL('../../', import.meta.url), mod = p => import(new URL(p, RO
 
 const args = process.argv.slice(2), flag = f => args.includes(f), num = (f, d) => { const i = args.indexOf(f); return i >= 0 && /^\d+$/.test(args[i + 1] || '') ? +args[i + 1] : d; };
 const jsonOut = (() => { const i = args.indexOf('--json'); return i >= 0 ? args[i + 1] : null; })();
+const worldDir = (() => { const i = args.indexOf('--world'); return i >= 0 ? args[i + 1] : null; })();
 const part = (() => { const i = args.indexOf('--part'), m = i >= 0 && /^(\d+)\/(\d+)$/.exec(args[i + 1] || ''); return m ? [m[1] - 1, +m[2]] : [0, 1]; })();
-const out = { mode: flag('--urban') ? 'urban' : flag('--sweep') ? 'sweep' : flag('--slopes') ? 'slopes' : flag('--real') ? 'real' : flag('--moats') ? 'moats' : flag('--walls') ? 'walls' : flag('--banks') ? 'banks' : flag('--camps') ? 'camps' : flag('--roads') ? 'roads' : 'world', runs: [], failures: [] };
+const out = { mode: flag('--urban') ? 'urban' : flag('--sweep') ? 'sweep' : flag('--slopes') ? 'slopes' : flag('--real') ? 'real' : flag('--moats') ? 'moats' : flag('--walls') ? 'walls' : flag('--banks') ? 'banks' : flag('--camps') ? 'camps' : flag('--roads') ? 'roads' : flag('--generate') ? 'generate' : 'world', runs: [], failures: [] };
 
 // one plan's verdict
 function judge(label, params, P, problems, error, ground, town = null, parts = null, moat = null, wall = null, camp = null, village = null) {
@@ -69,20 +72,43 @@ let noParts = flag('--no-parts') ? 'off (--no-parts)' : null;
 const openParts = async o => { if (noParts) return null; try { return await (await mod('tools/bake/parts.js')).openPartsCheck(o); } catch (e) { noParts = 'NOT DONE: ' + (e.cause?.message || e.message); process.exitCode = 1; return null; } };
 const short = p => p.replace(/^site "[^"]+" \(\w+\): /, '');
 
-if (out.mode === 'world') {
+// the baked world: its files, then everything on it
+async function verifyBaked() {
+  const t0 = performance.now(), { gameConfig, inRoot, rel } = await mod('tools/bake/node.js'), CONFIG = await gameConfig(), { genConfig } = await mod('src/worldgen/params.js'), { checkBaked, checkFiles } = await mod('tools/bake/checkWorld.js');
+  const dir = inRoot(worldDir || CONFIG.world.baked), cfg = genConfig(CONFIG), quiet = flag('--quiet'), F = await checkFiles(dir, cfg), at = p => p ? ` (at ${p.x.toFixed(0)}, ${p.z.toFixed(0)})` : '';
+  const line = (name, flags, text, more = []) => { if (flags.length) out.failures.push({ label: name, fail: flags }); if (flags.length || !quiet) console.log(`  ${flags.length ? 'FAIL' : 'ok  '} ${name}: ${text}`); for (const m of flags) console.log('       ' + m); if (!quiet) for (const m of more) console.log('       (' + m + ')'); };
+  console.log(`the baked world ${rel(dir)}/${F.index ? ` (${F.index.size.join(' × ')} units, ${F.index.precision})` : ''}`);
+  line('files', F.flags, `${F.files} files, ${(F.bytes / 1e6).toFixed(2)} MB`); if (!F.index || F.flags.length) return;
+  const { W, world, roads, nav, links, spawns } = await checkBaked(dir, cfg, F.index, Math.max(...CONFIG.mounts.map(m => m.clearance))), S = W.sites;
+  line('world', world.flags, `${S.sites.length} sites, ${world.objects} placed objects`, F.index.layerProblems);
+  line('roads', roads.flags, `${roads.roads}, ${roads.reached} of ${roads.gates} gates and camps with a road reached by it, ${roads.crossings} crossings`); out.roads = roads;
+  const rules = (name, list) => line(name, list.filter(r => !r.ok).map(r => `${r.type} ${r.rule}${r.how ? ` ${r.how}` : ''}: ${r.why}${at(r.at)}`), `${list.filter(r => r.ok).length} of ${list.length} hold (each on foot and mounted)`); rules('navigation rules', nav); rules('sites joined by the roads', links); out.nav = nav; out.links = links;
+  line('spawn points', spawns.flags, `${spawns.n}`);
+  // the parts of the buildings, by the game's own modules on the same files
+  let built = null; if (!noParts && S.sites.length) { CONFIG.world.fromBaked = pathToFileURL(dir + '/').href; CONFIG.world.size = Math.max(...F.index.size); const P = await openParts({ test: false }); if (P) { const { buildHeightmap } = await mod('src/world/heightmap.js'); buildHeightmap(); built = P.world((await mod('src/world/sites.js')).SITES); } }
+  const { checkCamp, checkGround, checkMoat, checkTown, checkVillage, checkWall } = await mod('tools/sitesGround.js');
+  for (const P of S.sites) siteLine(P, S, { P, S, Wd: W.Wd, water: W.water }, W.L.site(P.id)?.params || {}, built?.sites, { checkCamp, checkGround, checkMoat, checkTown, checkVillage, checkWall }, quiet);
+  const other = F.index.problems.filter(p => !/^site "/.test(p) && !roads.flags.includes('road: ' + p)); line('the baker\'s notes', [], `${other.length}`, other);
+  console.log(out.failures.length ? `${out.failures.length} failed (${((performance.now() - t0) / 1e3).toFixed(1)} s)` : `all checks passed (${((performance.now() - t0) / 1e3).toFixed(1)} s)`);
+}
+// one site's checks and its line
+function siteLine(P, S, R, params, parts, K, quiet = false) {
+  const own = q => q.startsWith(`site "${P.id}"`), C = P.prefab === 'rocktown' ? null : K.checkGround(P, R.Wd), r = judge(P.id, params, P, S.problems.filter(own).map(short), null, C, P.net && K.checkTown ? K.checkTown(R) : null, parts?.[P.id], K.checkMoat(R), K.checkWall(R), K.checkCamp({ ...R, params }), K.checkVillage({ ...R, params }));
+  if (quiet && !r.fail.length) return;
+  console.log(`  ${r.fail.length ? 'FAIL' : 'ok  '} ${P.id} (${P.prefab}${P.size ? ' ' + P.size : ''}): R ${P.R?.toFixed(1)}${r.grow > 1 ? `, grown ×${r.grow.toFixed(2)}` : ''}`
+    + `${P.houses ? `, ${P.houses.length} houses` : ''}${P.court ? ', court' : ''}${C ? `; lanes ≤ ${C.lane.toFixed(1)}°, steepest ${C.step.toFixed(0)}° inside, ${C.unlevel} not level` : ''}${parts?.[P.id].n ? `; ${parts[P.id].built} of ${parts[P.id].n} buildings and props built, ${parts[P.id].out.length} with a part outside its footprint` : ''}`);
+  for (const m of [...r.fail, ...r.problems, ...S.notes.filter(own).map(short)]) console.log('       ' + m);
+}
+
+if (out.mode === 'world') await verifyBaked();
+else if (out.mode === 'generate') {
   const t0 = performance.now(), { buildHeightmap } = await mod('src/world/heightmap.js');
   buildHeightmap();
   const { SITES } = await mod('src/world/sites.js'), { LAYERS, WATER, Wd } = await mod('src/world/landform.js'), { checkCamp, checkGround, checkMoat, checkVillage, checkWall } = await mod('tools/sitesGround.js');
   const built = (await openParts({ test: false }))?.world(SITES), parts = built?.sites;
   console.log(`sites of ${LAYERS.project?.name || 'the layer set'} (${Math.round(performance.now() - t0)} ms)`);
   if (built) { const Q = built.roads; console.log(`  ${Q.flags.length ? 'FAIL' : 'ok  '} roads: ${Q.roads}, ${Q.reached} of ${Q.gates} gates and camps with a road reached by it, ${Q.crossings} crossings`); for (const m of Q.flags) console.log('       ' + m); if (Q.flags.length) out.failures.push({ label: 'roads', fail: Q.flags }); out.roads = Q; }
-  for (const P of SITES.sites) {
-    const own = q => q.startsWith(`site "${P.id}"`), params = LAYERS.site(P.id)?.params || {};
-    const W = { P, S: SITES, Wd, water: WATER }, C = P.prefab === 'rocktown' ? null : checkGround(P, Wd), r = judge(P.id, params, P, SITES.problems.filter(own).map(short), null, C, null, parts?.[P.id], checkMoat(W), checkWall(W), checkCamp({ ...W, params }), checkVillage({ ...W, params }));
-    console.log(`  ${r.fail.length ? 'FAIL' : 'ok  '} ${P.id} (${P.prefab}${P.size ? ' ' + P.size : ''}): R ${P.R?.toFixed(1)}${r.grow > 1 ? `, grown ×${r.grow.toFixed(2)}` : ''}`
-      + `${P.houses ? `, ${P.houses.length} houses` : ''}${P.court ? ', court' : ''}${C ? `; lanes ≤ ${C.lane.toFixed(1)}°, steepest ${C.step.toFixed(0)}° inside, ${C.unlevel} not level` : ''}${parts?.[P.id].n ? `; ${parts[P.id].built} of ${parts[P.id].n} buildings and props built, ${parts[P.id].out.length} with a part outside its footprint` : ''}`);
-    for (const m of [...r.fail, ...r.problems, ...SITES.notes.filter(own).map(short)]) console.log('       ' + m);
-  }
+  for (const P of SITES.sites) siteLine(P, SITES, { P, S: SITES, Wd, water: WATER }, LAYERS.site(P.id)?.params || {}, parts, { checkCamp, checkGround, checkMoat, checkVillage, checkWall });
 } else {
   const { planOn, checkCamp, checkGround, checkMoat, checkTown, checkVillage, checkWall, GROUNDS, REAL_TOWNS } = await mod('tools/sitesGround.js'), n = num('--' + out.mode, 10), seeds = Array.from({ length: n }, (_, i) => i + 1);
   const cases = [];

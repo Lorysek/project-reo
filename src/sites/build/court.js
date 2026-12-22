@@ -6,7 +6,6 @@ import { M4, _col, merge, paint } from '../../utils/geometry.js';
 import { C } from '../../world/constants.js';
 import { matVC } from '../../world/materials.js';
 import { heightAt } from '../../world/worldData.js';
-import { markBlocked, markRect } from '../../nav/grid.js';
 import { smokeSources } from './village.js';
 
 /* ---------- princely court: log long house with shingle roof, porch, courtyard, granary, shed, bench, banner ---------- */
@@ -53,8 +52,6 @@ export function buildCourt(scene, K) {   // K: the court descriptor a village or
   const mesh = new THREE.Mesh(merge(parts), matVC); mesh.castShadow = mesh.receiveShadow = true;
   mesh.position.set(K.x, heightAt(K.x, K.z) - .05, K.z); mesh.rotation.y = K.ry; scene.add(mesh); mesh.updateMatrixWorld(true);
   smokeSources.push(mesh.localToWorld(new THREE.Vector3(L / 2 + .3, yR - 1, 0)));                                // faint smoke from the gable smoke hole
-  { const c0 = K.toW(0, 0); markRect(c0.x, c0.z, L / 2 + .45, Wd / 2 + .45, K.ry); }
-  for (const px of [-pl / 2 + .3, -pl / 6, pl / 6, pl / 2 - .3]) { const q = K.toW(px, pz1 - .25); markBlocked(q.x, q.z, .2); }
   buildCourtyard(scene, pz1, K);
   buildGranary(scene, K.granaryP); buildShed(scene, K.shedP);
 }
@@ -72,8 +69,6 @@ export function buildCourtyard(scene, z0, K) {   // low wattle fence with its ow
   const m = new THREE.Mesh(merge(parts), matVC); m.castShadow = m.receiveShadow = true; m.position.set(K.x, heightAt(K.x, K.z) - .05, K.z); m.rotation.y = K.ry; scene.add(m);
   const flag = new THREE.Mesh(merge([paint(new THREE.BoxGeometry(1.3, .95, .04), C.banner, M4(.65, -.48, 0), .04), paint(new THREE.BoxGeometry(1.3, .16, .05), C.bannerTrim, M4(.65, -.5, 0), .02)]), matVC);
   flag.position.set(g + 1.25, 6.05, z1 + .6); m.add(flag); banners.push(flag);
-  for (const [x, z] of blocks) { const q = K.toW(x, z); markBlocked(q.x, q.z, .2); }
-  { const q = K.toW(g + 1.2, z1 + .6); markBlocked(q.x, q.z, .2); }
 }
 export function buildGranary(scene, p) {   // raised granary on posts with mushroom stones, plank body, shingle roof, ladder (<600 tris)
   const parts = [], wc = C.courtWood;
@@ -85,7 +80,6 @@ export function buildGranary(scene, p) {   // raised granary on posts with mushr
   for (const t of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.07, 1.6, .07), wc[1], M4(t * .3, .7, 1.75, -.35, 0, 0)));
   for (let i = 0; i < 4; i++) parts.push(paint(new THREE.BoxGeometry(.6, .05, .07), wc[2], M4(0, .25 + i * .35, 1.98 - i * .13)));
   const m = new THREE.Mesh(merge(parts), matVC); m.castShadow = m.receiveShadow = true; m.position.set(p.x, heightAt(p.x, p.z) - .05, p.z); m.rotation.y = p.ry; scene.add(m);
-  markRect(p.x, p.z, 1.35, 1.35, p.ry, .1);
 }
 export function buildShed(scene, p) {   // small open-fronted stable/shed with a lean-to roof, hay and a manger (<600 tris)
   const parts = [], wc = C.courtWood;
@@ -95,5 +89,4 @@ export function buildShed(scene, p) {   // small open-fronted stable/shed with a
   parts.push(shingleRows(4.6, 3.4, 1).applyMatrix4(M4(0, 2.15, 0, -.32, Math.PI, 0)));   // lean-to roof falling to the back
   parts.push(paint(new THREE.IcosahedronGeometry(.8, 0), C.thatch, M4(-1, .45, -.6, 0, 0, 0, 1.2, .6, 1)), paint(new THREE.BoxGeometry(1.4, .5, .5), wc[2], M4(1, .35, -1)));
   const m = new THREE.Mesh(merge(parts), matVC); m.castShadow = m.receiveShadow = true; m.position.set(p.x, heightAt(p.x, p.z) - .05, p.z); m.rotation.y = p.ry; scene.add(m);
-  markRect(p.x, p.z, 2.1, 1.5, p.ry, .1);
 }

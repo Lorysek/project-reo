@@ -13,7 +13,6 @@ import { C } from '../../world/constants.js';
 import { matVC } from '../../world/materials.js';
 import { ChunkedInstances, ChunkedMerge, chunkOf } from '../../world/chunks.js';
 import { heightAt } from '../../world/worldData.js';
-import { GN, cellCenter, forCircle, markBlocked, markOccupied, markRect, occupied } from '../../nav/grid.js';
 import { buildGateTower, buildSmoke, houseGeometry, roofParts, smokeSources, wellParts } from './village.js';
 import { footing } from './houseParts.js';
 import { closerGeometry, cornerTowerGeometry, townHouseGeometry, yardFenceGeometry, yardShedGeometry } from './townHouse.js';
@@ -48,42 +47,38 @@ export function buildTown(scene, plan) {
   if (T.wet) buildMoat(scene);
   if (T.net) buildRows(statics);
   for (const H of T.houses) { if (H.soft) continue; const { geo, yR } = houseGeometry(H), y = heightAt(H.x, H.z) - .05, m = M4(H.x, y, H.z, 0, H.ry, 0);
-    statics.add(geo, H.x, H.z, m); markRect(H.x, H.z, H.w / 2 + .35, H.d / 2 + .35, H.ry);
+    statics.add(geo, H.x, H.z, m);
     if (H.smoke) smokeSources.push(new THREE.Vector3(H.w * .18, yR + .3, .15).applyMatrix4(m)); }
-  for (const W of T.workshops) statics.add(workshopGeo(W), W.x, W.z, M4(W.x, heightAt(W.x, W.z) - .03, W.z, 0, W.ry, 0)), markRect(W.x, W.z, W.w / 2 + .3, W.d / 2 + .3, W.ry);
-  for (const S of T.stalls) statics.add(S.soft ? onSlope(stallGeo(S), S) : stallGeo(S), S.x, S.z, M4(S.x, heightAt(S.x, S.z), S.z, 0, S.ry, 0)), markRect(S.x, S.z, S.w / 2 + .3, S.d / 2 + .35, S.ry);
-  if (T.well) { const LWELL = T.well; statics.add(merge(wellParts()), LWELL.x, LWELL.z, M4(LWELL.x, heightAt(LWELL.x, LWELL.z), LWELL.z, 0, rr(0, 3), 0)); markBlocked(LWELL.x, LWELL.z, 1.05); markOccupied(LWELL.x, LWELL.z, 1.6); }
+  for (const W of T.workshops) statics.add(workshopGeo(W), W.x, W.z, M4(W.x, heightAt(W.x, W.z) - .03, W.z, 0, W.ry, 0));
+  for (const S of T.stalls) statics.add(S.soft ? onSlope(stallGeo(S), S) : stallGeo(S), S.x, S.z, M4(S.x, heightAt(S.x, S.z), S.z, 0, S.ry, 0));
+  if (T.well) { const LWELL = T.well; statics.add(merge(wellParts()), LWELL.x, LWELL.z, M4(LWELL.x, heightAt(LWELL.x, LWELL.z), LWELL.z, 0, rr(0, 3), 0)); }
   T.pits.forEach((p, i) => { const ry = rr(0, 6);   // the turn from the town's stream (one draw, as before); the pit's own faces from its own
-    statics.add(inStream(['site', T.id, 'pit', i], storagePitGeo), p.x, p.z, M4(p.x, heightAt(p.x, p.z), p.z, 0, ry, 0)); markBlocked(p.x, p.z, 1.05); markOccupied(p.x, p.z, 1.5); });
-  T.woodpiles.forEach((w, i) => { statics.add(woodpileGeo(i % 2 === 0), w.x, w.z, M4(w.x, heightAt(w.x, w.z), w.z, 0, w.ry, 0)); markRect(w.x, w.z, 1, .8, w.ry, .1); });
+    statics.add(inStream(['site', T.id, 'pit', i], storagePitGeo), p.x, p.z, M4(p.x, heightAt(p.x, p.z), p.z, 0, ry, 0)); });
+  T.woodpiles.forEach((w, i) => { statics.add(woodpileGeo(i % 2 === 0), w.x, w.z, M4(w.x, heightAt(w.x, w.z), w.z, 0, w.ry, 0)); });
   for (const G of T.gardens) buildGarden(statics, G);
-  const LCART = T.cart; if (LCART) { statics.add(cartGeo(), LCART.x, LCART.z, M4(LCART.x, heightAt(LCART.x, LCART.z), LCART.z, 0, LCART.ry, 0)); markRect(LCART.x, LCART.z, .9, 1.9, LCART.ry, .1); }
+  const LCART = T.cart; if (LCART) { statics.add(cartGeo(), LCART.x, LCART.z, M4(LCART.x, heightAt(LCART.x, LCART.z), LCART.z, 0, LCART.ry, 0)); }
   if (T.court) buildCourt(scene, T.court);
   buildFirePit(scene, T.id);
   statics.build(scene);
   buildSmoke(scene, smoke0);
   buildLandmarks(scene, T);
-  if (T.net) for (const w of T.net.ways) for (let i = 0; i + 1 < w.pts.length; i++) forCircle((w.pts[i].x + w.pts[i + 1].x) / 2, (w.pts[i].z + w.pts[i + 1].z) / 2, w.hw[i] + .4, k => { occupied[k] = 1; });   // the streets
   // no scenery on the earthworks and the moat; the streets and yards stay clear of grass through the path mask and the footprints
-  if (T.market) forCircle(T.market.x, T.market.z, T.market.r - 1.5, k => { occupied[k] = 1; });   // the bare market square
-  forCircle(T.x, T.z, T.ring.reach + LR.lip + 2, k => { const x = cellCenter(k % GN), z = cellCenter(Math.floor(k / GN)), I = T.ring.info(x, z); if (I.s > LR.rampart[0] - .5 && I.s < LR.lip + .5 && wallAt(I.a)) occupied[k] = 1; });
 }
 
 /* ---------- a town on streets: the rows of houses, the yards behind them, the towers where the wall meets the river ---------- */
 function buildRows(statics) {
   T.houses.forEach((H, i) => { if (!H.soft) return;   // on its stone footing, its floor at its door; every house's details from its own stream
     const F = footing(H, heightAt), { geo, yR } = inStream(['site', T.id, 'house', i], () => H.type === 'town' ? townHouseGeometry({ ...H, foot: F.foot }) : houseGeometry({ ...H, foot: F.foot }));
-    const m = M4(H.x, F.y, H.z, 0, H.ry, 0); statics.add(geo, H.x, H.z, m); markRect(H.x, H.z, H.w / 2, H.d / 2, H.ry); for (const e of [.5, 1.2]) markOccupied(H.x + Math.sin(H.ry) * (H.d / 2 + e), H.z + Math.cos(H.ry) * (H.d / 2 + e), .9);   // no bush before the door
+    const m = M4(H.x, F.y, H.z, 0, H.ry, 0); statics.add(geo, H.x, H.z, m);
     if (H.smoke) smokeSources.push((H.gable ? new THREE.Vector3(.12, yR + .3, -H.d * .2) : new THREE.Vector3(H.w * .2, yR + .3, .1)).applyMatrix4(m)); });
-  T.sheds.forEach((Q, i) => { const F = footing(Q, heightAt); statics.add(inStream(['site', T.id, 'shed', i], () => yardShedGeometry({ ...Q, foot: F.foot })), Q.x, Q.z, M4(Q.x, F.y, Q.z, 0, Q.ry, 0)); markRect(Q.x, Q.z, Q.w / 2, Q.d / 2, Q.ry, .1); });
+  T.sheds.forEach((Q, i) => { const F = footing(Q, heightAt); statics.add(inStream(['site', T.id, 'shed', i], () => yardShedGeometry({ ...Q, foot: F.foot })), Q.x, Q.z, M4(Q.x, F.y, Q.z, 0, Q.ry, 0)); });
   T.yards.forEach((Y, i) => { if (Y.what === 'garden') return; const c = Math.cos(Y.ry), s = Math.sin(Y.ry), toW = (lx, lz) => [Y.x + lx * c + lz * s, Y.z - lx * s + lz * c], y0 = heightAt(Y.x, Y.z);
-    statics.add(inStream(['site', T.id, 'yard', i], () => yardFenceGeometry(Y, (lx, lz) => heightAt(...toW(lx, lz)) - y0)), Y.x, Y.z, M4(Y.x, y0, Y.z, 0, Y.ry, 0));
-    for (let t = -1; t <= 1; t += .1) markBlocked(...toW(t * Y.w / 2, -Y.d / 2), .12); });
+    statics.add(inStream(['site', T.id, 'yard', i], () => yardFenceGeometry(Y, (lx, lz) => heightAt(...toW(lx, lz)) - y0)), Y.x, Y.z, M4(Y.x, y0, Y.z, 0, Y.ry, 0)); });
   T.closers.forEach((Q, i) => { const c = Math.cos(Q.ry), s = Math.sin(Q.ry), y0 = heightAt(Q.x, Q.z);
-    statics.add(inStream(['site', T.id, 'closer', i], () => closerGeometry(Q, i, lx => heightAt(Q.x + lx * c, Q.z - lx * s) - y0)), Q.x, Q.z, M4(Q.x, y0, Q.z, 0, Q.ry, 0)); for (let t = -.5; t <= .5; t += .1) markBlocked(Q.x + t * Q.w * c, Q.z - t * Q.w * s, .15); });
+    statics.add(inStream(['site', T.id, 'closer', i], () => closerGeometry(Q, i, lx => heightAt(Q.x + lx * c, Q.z - lx * s) - y0)), Q.x, Q.z, M4(Q.x, y0, Q.z, 0, Q.ry, 0)); });
   const K = T.K.bothBanks.corner;
   for (const [i, q] of T.corners.entries()) { let lo = Infinity; for (const a of [-1, 1]) for (const b of [-1, 1]) lo = Math.min(lo, heightAt(q.x + a * K.half, q.z + b * K.half));
-    const y = heightAt(q.x, q.z); statics.add(inStream(['site', T.id, 'corner', i], () => T.wall === 'stone' ? stoneCornerGeometry(K.half, T.K.stone, Math.max(1, y - lo + .7)) : cornerTowerGeometry({ ...K, footing: Math.max(K.footing, y - lo + .8) })), q.x, q.z, M4(q.x, y, q.z, 0, q.ry, 0)); markRect(q.x, q.z, K.half + .15, K.half + .15, q.ry); }
+    const y = heightAt(q.x, q.z); statics.add(inStream(['site', T.id, 'corner', i], () => T.wall === 'stone' ? stoneCornerGeometry(K.half, T.K.stone, Math.max(1, y - lo + .7)) : cornerTowerGeometry({ ...K, footing: Math.max(K.footing, y - lo + .8) })), q.x, q.z, M4(q.x, y, q.z, 0, q.ry, 0)); }
 }
 
 /* ---------- town wall: sharpened logs on the rampart crest, the wall-walk on posts behind them, stairs and ladders ---------- */
@@ -93,7 +88,6 @@ function buildPalisade(posts, statics) {
   for (let a = 0; a < TAU; a += P.spacing / T.ring.R(a) / turnIn(a)) {
     const p = T.ring.point(a); if (!wallAt(a) || nearGate(p.x, p.z, .12) || (T.corners || []).some(q => Math.hypot(q.x - p.x, q.z - p.z) < T.K.bothBanks.corner.half - .1)) continue;
     posts.add(p.x, heightAt(p.x, p.z) - .3, p.z, rr(0, 6), P.girth * rr(.9, 1.1), P.height * rr(.88, 1.1), P.girth * rr(.9, 1.1), 0, wc().clone().multiplyScalar(rr(.9, 1.1)), rr(-.04, .04), rr(-.04, .04));
-    markBlocked(p.x, p.z, .32);
   }
   // wall-walk: plank deck on cross beams carried by two rows of posts, a simple railing on the inner edge (decorative)
   const s0 = -W.inset, s1 = -W.inset - W.width, n = Math.ceil(TAU * T.R / W.postStep);
@@ -275,9 +269,7 @@ function buildGarden(statics, G) {   // wattle-fenced plot (entrance gap toward 
   const c = Math.cos(G.rot), s = Math.sin(G.rot), toW = (lx, lz) => [G.x + lx * c + lz * s, G.z - lx * s + lz * c], geo = merge(gp), y0 = heightAt(G.x, G.z);
   if (G.soft) { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + heightAt(...toW(p.getX(i), p.getZ(i))) - y0); }   // a yard's garden has no pad: it lies on the slope
   statics.add(geo, G.x, G.z, M4(G.x, y0, G.z, 0, G.rot, 0));
-  for (let si = 0; si < 4; si++) { const [x0, z0] = corners[si], [x1, z1] = corners[(si + 1) % 4];
-    for (let t = 0; t <= 1; t += .05) { if (si === 2 && t > .3 && t < .7) continue; const [x, z] = toW(lerp(x0, x1, t), lerp(z0, z1, t)); markBlocked(x, z, .2); } }
-  for (let lx = -w / 2; lx <= w / 2; lx += .5) for (let lz = -d / 2; lz <= d / 2; lz += .5) { const [x, z] = toW(lx, lz); markOccupied(x, z, .5); }
+  for (let si = 0; si < 4; si++) { const [x0, z0] = corners[si], [x1, z1] = corners[(si + 1) % 4]; }
 }
 function cartGeo() {   // a two-wheeled wooden cart, shafts resting on the ground (local: shafts toward +z)
   const parts = [], wy = .62;
@@ -299,13 +291,11 @@ function buildCourtEnclosure(scene, posts, statics) {
   const LCOURT = T.court, F = T.K.court.fence, P = F.posts, gate = LCOURT.gateIn, courtFenceAt = LCOURT.fenceAt, wc = () => pickR(C.palisade);
   const n = Math.round(TAU * Math.sqrt((F.rx * F.rx + F.rz * F.rz) / 2) / P.spacing);
   for (let i = 0; i < n; i++) { const p = courtFenceAt(i / n * TAU); if (Math.hypot(p.x - gate.x, p.z - gate.z) < F.gateHalf + .05) continue;
-    posts.add(p.x, heightAt(p.x, p.z) - .25, p.z, rr(0, 6), P.girth * rr(.9, 1.1), P.height * rr(.9, 1.08), P.girth * rr(.9, 1.1), 0, wc().clone().multiplyScalar(rr(.95, 1.12)), rr(-.04, .04), rr(-.04, .04));
-    markBlocked(p.x, p.z, .3); }
+    posts.add(p.x, heightAt(p.x, p.z) - .25, p.z, rr(0, 6), P.girth * rr(.9, 1.1), P.height * rr(.9, 1.08), P.girth * rr(.9, 1.1), 0, wc().clone().multiplyScalar(rr(.95, 1.12)), rr(-.04, .04), rr(-.04, .04)); }
   // the gate: two posts, a lintel, two door leaves standing open inward
   const ry = LCOURT.ry, gh = 2.5, hw = F.gateHalf, parts = [];
   for (const t of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(.24, gh, .24), C.wood, M4(t * hw, gh / 2, 0)));
   parts.push(paint(new THREE.BoxGeometry(2 * hw + .6, .22, .3), C.wood, M4(0, gh - .05, 0)), paint(new THREE.BoxGeometry(2 * hw + .2, .12, .14), C.woodLight, M4(0, gh + .14, 0)));
   for (const t of [-1, 1]) parts.push(paint(new THREE.BoxGeometry(hw - .05, 1.9, .1), C.wood, M4(t * (hw - .2), 1.0, -(hw - .05) / 2 - .1, 0, t * 1.35, 0)));
   statics.add(merge(parts), gate.x, gate.z, M4(gate.x, heightAt(gate.x, gate.z) - .05, gate.z, 0, ry, 0));
-  for (const t of [-1, 1]) { const q = LCOURT.toW(t * hw, F.cz + F.rz); markBlocked(q.x, q.z, .2); }
 }

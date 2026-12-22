@@ -149,6 +149,8 @@ The 2 chunk workers (§4.1) have their own heaps, about 30–40 MB each.
 
 ## 2. Offline world baking (`tools/bake/`)
 
+**Built in step 5** (DESIGN.md §38 describes it as it is). Where it differs from the plan below, the difference is marked **Built:**.
+
 ### 2.1 What it is
 
 `node tools/bake/bake.js [--layers layers/] [--out world/] [--region rx,rz] [--workers N] [--only terrain,nav,map,…]`
@@ -171,6 +173,10 @@ The 2 chunk workers (§4.1) have their own heaps, about 30–40 MB each.
 - **Incremental.** `world/bake-cache.json` keeps a hash of the layer pixels and vectors per region, plus a 1-region margin for
   blurs, shores and paths. `bake.js` with no `--region` rebakes only the regions whose inputs changed. A road crossing many regions
   dirties all of them.
+- **Built:** the whole world is always generated (the 2048 × 1472 map: about 3 s on 8 workers while its layers are still empty) and the cache keeps a key per
+  region of what **comes out** (its fields with a 16-unit margin, objects, crossings, rock, the code): a change that reaches a region by
+  any way is caught, and one that does not leaves its file alone. No `--only`; `--exact`, `--compact`, `--force`, `--status` instead.
+  `tools/bake/test.js` proves partial = full and that the worker count does not matter.
 
 ### 2.2 Passes (in order)
 
@@ -235,6 +241,12 @@ sections:
   SPAWNS     n × u16 spawn-point index
 ```
 
+**Built** (`FORMAT` 1), so that the baked test world equals the generated one bit for bit and the game's builders stay as they are:
+- A section is one array with its encoding (as is, 8 or 16 bits with a scale, or one number all over), predicted from its neighbours and split into byte planes before deflate.
+- Two precisions: `exact` (floats as generated, the test world) and `compact` (heights 1/256 unit in int16, masks 8 bits, colours 8-bit sRGB per channel instead of RGB565).
+- No material ids and no scatter masks: the scatter is drawn at load from the chunk's streams on the baked fields. If step 6 needs them in the worker, they are new sections.
+- Rock faces are stored as the displaced vertices of the 32-unit meshes; the sites are planned again at load (index.json `plan` checks the plans), so no `groundY` overrides are needed: the decks come from the crossings.
+
 ### 2.4 Files and index
 
 ```
@@ -249,6 +261,11 @@ world/
   map/{level}/{x}_{y}.png   §7.1
   bake-cache.json           input hashes per region (§2.1)
 ```
+
+**Built:** the chunks' offsets are in the head of each region file, not in the index; `index.json` has the hashes of the inputs (layers, configuration, code)
+and no date; `preview/r_{rx}_{rz}.png` (hillshade, for the editor). `hpa.bin` comes with step 8, `map/` with step 9. **Measured:** the test world
+2.77 MB exact, 0.75 MB compact (47 KB per chunk); the 2048 × 1472 map with its layers still empty 4.4 MB. At the test world's density 736 chunks are ≈ 34 MB, about twice the
+estimate below: the rock faces' vertices are the largest part (205 of 747 KB compact), then the refined shore cells, the objects and the colours: to be looked at in step 6.
 
 **Size on disk (estimate):**
 
@@ -288,6 +305,8 @@ edge, and smaller lakes (Temné jezero) sit higher. So:
 - **The ford** stays a river feature: a wider, raised bed at a point on a river (§9).
 
 ### 2.6 Build and deploy: GitHub Actions → GitHub Pages (decided, Q6)
+
+**Built:** as below, but without the cache step (a bake takes seconds) and with the default number of workers.
 
 `world/` is **not committed** (`.gitignore`). `.github/workflows/pages.yml` bakes it and deploys the game on **every push to `main`**:
 
@@ -418,8 +437,8 @@ Opened through the dev server (`http://localhost:3000/tools/mapeditor.html`), in
   - Roads reach their sites, and the automatic crossings are listed for review.
 - **Preview**:
   - Live hillshade of `elevation` + `relief` + ridges, an approximation of the baker's formula.
-  - **"Bake region"** → `POST /api/bake { region }` on the dev server, which runs `bake.js --region`. The editor then shows the real
-    baked hillshade (`world/coarse.bin`), the map tile and the generated roads and crossings.
+  - **"Bake region"** → `POST /api/bake` on the dev server, which runs `bake.js --region` into `world-map/`. The editor then shows the real
+    baked ground with hillshade (`preview/`), the generated roads and crossings (built in step 5).
   - **"Play here"** opens `index.html?at=x,z`.
 - **Saving**: `PUT /api/layers/<file>` on the dev server (whitelisted names: the 5 PNGs, `vectors.json`, `project.json`). PNGs are
   encoded by the browser (`canvas.toBlob`).
@@ -870,7 +889,7 @@ In it (positions from `mapa.jpg`, in world units):
 | 2 | **Layer format + editor MVP**: `layers/` format, `tools/mapeditor.html` with `mapa.jpg` as the background, raster brushes, vector tools, trace helpers, save via the dev server. No game change, so **you can trace the novel's map here** (rivers, the lake and islands, ridges, all ~90 settlements with names) while the engine work continues. **Result:** `layers/` (format in `layers/README.md`), the editor in `tools/mapeditor/` (DESIGN.md §37), `PUT /api/layers/*`; "Bake region" and "Play here" wait for the baker (step 5); the regression check is ok against step 1 | Game unchanged; editor usable | L (~2 200) |
 | 3 | **Pure worldgen + derived seeds**: `src/worldgen/` without `three` (elevation from layers and ridges, rivers / lakes with the water-surface field, shores against the local surface, colours, placement, nav, generated roads + crossing points); `tools/bake/fromLayout.js` writes `layers-test/`; the game generates the **256 test world from those layers in the browser**. **Result:** 14 pure modules in `src/worldgen/` (the whole pipeline also runs in Node, 0.5 s), `world/landform.js` and `world/placing.js` as the game's side, placement per 64-unit chunk with densities instead of counts, the hand-built sites plugged in through hooks (stamps, ground colours, earthworks, site water, exclusions, road anchors) until step 4; regression check against step 2: every world hash differs, shaders identical; measured the same way, height, water, upland, slopes, walkable area, roads and object counts agree within a few per cent (DESIGN.md §3.1). Also: the dev server reports its version and the .bat files, the editor and the tables warn about an outdated one | The test world, rebuilt from layers (the same in kind, not tree for tree) | L (~2 500, mostly moved code) |
 | 4 | **Generic prefabs**: `village` (from Radim) and `town` (from Lhota) with the params of §9.2, terrain adaptation (terraces, river, lake), crossings (`bridge`, `ford`), `rocktown`, later also the work camps `lumbercamp` and `charcoal` and a town's stone wall; content in `data/` made site-relative. In the test world, Radim becomes "a large village with a court" and Lhota "a large town with a dug moat"; a debug page `tools/sites.html` shows a prefab with any seed and params. **Result:** `src/sites/` (pure plans: ring, probe, terraces, placement, `village`, `town`, `rocktown`; builders in `sites/build/`, crossings in `sites/crossings/`), `world/sites.js` (the `SITES` aggregator that replaced the step 3 hooks), `data/` positions as `site` + `at`; two art-direction params `gateAt` and `courtAt` keep Radim's and Lhota's gates and court where they were; the regression check against step 3: shaders identical, every world hash differs, heights change only inside the two sites' footprints and on the road corridors (0 vertices elsewhere); per-chunk hashes added for the next steps (DESIGN.md §8.0, §19.8) | The test world with prefab settlements | L+ (~2 500) |
-| 5 | **Baker + chunk format**: `tools/bake/bake.js`, `verify.js` (with the nav connectivity checks), `chunkFormat.js`, regions, index, PNG writer; the game loads the baked test world (all 16 chunks at start, no streaming yet); the Pages workflow bakes; worldbench mode C | Baked world, no world generation at startup | M (~1 600) |
+| 5 | **Baker + chunk format**: `tools/bake/bake.js`, `verify.js` (with the nav connectivity checks), `chunkFormat.js`, regions, index, PNG writer; the game loads the baked test world (all 16 chunks at start, no streaming yet); the Pages workflow bakes; worldbench mode C. **Result:** DESIGN.md §38; one pipeline for the baker, the game and the checks (`worldgen/pipeline.js`), the walk-grid marks taken out of the mesh builders; regression check against step 4: every data, scene and shader hash identical, baked and generated; bake 1.3–2.3 s, 2.77 MB, load 2.8 → 2.25 s; the editor's main road, nav check and Bake tools; `layers/` baked as a dry run | Baked world, no world generation at startup | M (~1 600) |
 | 6 | **Streaming**: `src/stream/` (workers, rings, indexed terrain, upload pacing, pools, shore clipmap, periodic shore tile, materials compiled at boot); tested on the **first region** as traced in step 2 (rough layers are enough), worldbench mode C | The first region walkable; 1.5 GB never approached | L (~2 000) |
 | 7 | **Entities**: tiers, spatial index, per-chunk and zone spawners, lazy respawn, bags in deltas | Living region at stable FPS | M (~900) |
 | 8 | **HPA\***: `hpaGen` in the baker, `nav/hpa.js`, lazy refinement; the 150 k cap goes away | Clicks across the region | M (~700) |

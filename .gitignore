@@ -1,8 +1,10 @@
 data/backup/
 
-# world streaming: the novel map (local only) and the baked world (built by GitHub Actions)
+# world streaming: the novel map (local only) and the baked worlds (tools/bake/bake.js; the game's world/
+# is built by GitHub Actions for the deployed game, world-map/ holds the bakes of layers/ from the map editor)
 reference/
 /world/
+/world-map/
 _site/
 
 # map editor backups of the layer files (tools/devserver.js)

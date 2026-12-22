@@ -213,7 +213,9 @@ entry, and decimals use a point. Keys starting with `_` are comments.
     can be roasted, `raw_meat`), `output` (what it becomes, the same count, `roast_meat`).
   - `loot`, `food` (categories), `death`, `spawning`, `npc` (talk ranges). `spawning.safeDistance` (30): an
     aggressive or pack animal's spawn point stays at least this many units (plus its wander radius) outside every
-    settlement's radius.
+    settlement's radius. `spawning.groups`: what a spawn zone of the map editor puts on the map, by enemy kind:
+    `count` ([min, max] in a group), `habitat`, `spread` and `wander` as in spawners.json, `safe`: false lets the kind
+    stand near a settlement. How many groups there are is the zone's own `fauna` (groups per 64 × 64 chunk).
   - `mount`: riding. `range` (units from an animal within which E mounts it, 2), `reachBonus` (added to the weapon's
     reach while mounted, 0.3), `hitchRange` (an animal left within this many units of the hitching post's tie line
     walks to a free place there and is tied, 3), `walkSpeed` (units / s of a riderless animal walking to the post, 1.5).

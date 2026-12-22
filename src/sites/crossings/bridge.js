@@ -6,12 +6,13 @@ import { C } from '../../world/constants.js';
 import { matVC } from '../../world/materials.js';
 import { heightAt } from '../../world/worldData.js';
 import { deckY as deckAt } from '../../nav/ground.js';
+import { setBridgeEnds } from './stoneDeck.js';
 
 // where its piles stand along the deck: three in the water; a longer one laid from a gate or over high banks: every 4 units or so
 const piles = (B, RH, off) => { if (!B.laid) return [-RH * .5, 0, RH * .5]; const n = Math.max(3, Math.round(2 * B.hl / 4.2)); return Array.from({ length: n - 1 }, (_, i) => -B.hl + 2 * B.hl * (i + 1) / n); };
 export function buildBridge(scene, BRIDGE) {
   const deckY = lx => deckAt(BRIDGE, lx), RH = BRIDGE.span ?? BRIDGE.hl - 3.6, off = BRIDGE.off || 0;   // the river's half-width there, its middle along the deck
-  BRIDGE.hNear = BRIDGE.yNear ?? heightAt(BRIDGE.near.x, BRIDGE.near.z) + .12; BRIDGE.hFar = heightAt(BRIDGE.far.x, BRIDGE.far.z) + .12;
+  setBridgeEnds(BRIDGE, heightAt);
   const parts = [], L = BRIDGE.hl;
   for (let s = -L; s <= L; s += .36) parts.push(paint(new THREE.BoxGeometry(.32, .12, BRIDGE.hw * 2 + .3), rand() < .5 ? C.wood : C.woodLight, M4(s, deckY(s) - .06, 0, 0, 0, rr(-.03, .03))));
   for (const side of [-1, 1]) {

@@ -2,16 +2,17 @@
 // map as the background, and saves them through the dev server (tools/devserver.js, PUT /api/layers/<file>).
 import {
   WORLD, LAYER_W, LAYER_H, PX_PER_UNIT, SCREEN, MIN_HEIGHT, MAX_HEIGHT, MILES_PER_UNIT, RASTERS, FOREST_CHANNELS, GROUND_CLASSES,
-  VECTOR_KINDS, RIVER_DEFAULTS, RIDGE_DEFAULTS, SITE_PREFABS, PREFAB_LABELS, SHELTERS, KILNS, CROSSING_TYPES, LABEL_KINDS, defaultProject, emptyVectors, normalizeVectors, round1,
+  VECTOR_KINDS, RIVER_DEFAULTS, RIDGE_DEFAULTS, NAV_CHECKS, SITE_PREFABS, PREFAB_LABELS, SHELTERS, KILNS, CROSSING_TYPES, LABEL_KINDS, defaultProject, emptyVectors, normalizeVectors, round1,
 } from './format.js';
 import { RasterLayer, Stroke, applyRasterEntry, floodFill, RAMPS, RAMP_CHOICES } from './raster.js';
 import { View, render, widthHandle } from './view.js';
-import { features, featurePoints, pointPos, setPointPos, geomOf, removeFeature, newFeature, prettyJson } from './model.js';
+import { byTokens, features, featurePoints, pointPos, setPointPos, setToken, geomOf, removeFeature, newFeature, prettyJson, tokensOf } from './model.js';
 import { nearestSegment, pointInPolygon, polygonArea } from './geom.js';
 import { computeField, paintHillshade, fieldHeightAt } from './preview.js';
 import { runChecks } from './checks.js';
 import { renderProps } from './props.js';
 import { loadAll, saveFile, encodeLayer, ping } from './io.js';
+import { emptyBaked, loadBaked, regionAt, renderBake, startBake } from './bakePanel.js';
 import { showRestartBanner } from '../../src/utils/devserverCheck.js';
 
 const $ = s => document.querySelector(s);
@@ -28,11 +29,12 @@ const st = {
   tool: 'select', drawKind: 'river',
   brush: { mode: 'add', size: 40, hardness: 0.5, strength: 0.35, value: 128, channel: 0, cls: 5, tolerance: 0 },
   drawOpts: { riverClass: 'stream', riverWidth: null, riverDepth: null, ridgeHeight: RIDGE_DEFAULTS.height, ridgeWidth: RIDGE_DEFAULTS.width,
-    ridgeProfile: 'ridge', roadClass: 'road', sitePrefab: 'village', siteSize: 'medium', townWall: 'palisade', campSize: '', campShelter: '', campKilns: '', labelKind: 'region', crossingType: 'ford' },
+    ridgeProfile: 'ridge', roadClass: 'road', mainRoadClass: 'road', navCheckType: 'mustConnect', sitePrefab: 'village', siteSize: 'medium', townWall: 'palisade', campSize: '', campShelter: '', campKilns: '', labelKind: 'region', crossingType: 'ford' },
   selection: null, drawing: null,
   issues: [], focusIssue: null,
   field: null,
   preview: { canvas: Object.assign(document.createElement('canvas'), { width: LAYER_W, height: LAYER_H }), visible: false, opacity: 0.8, ready: false, auto: true },
+  baked: emptyBaked(), pickRegion: null,   // the bake of layers/ shown over the map; the region under the cursor while one is chosen
   bg: { img: null, visible: true, opacity: 0.85, missing: false },
   showGrid: true, showRegion: true, showNames: true,
   kinds: Object.fromEntries(Object.keys(VECTOR_KINDS).map(k => [k, true])),
@@ -51,6 +53,7 @@ function status(text, cls = '') { const s = $('#status'); s.textContent = text; 
 let frameQueued = false;
 function redraw() { if (!frameQueued) { frameQueued = true; requestAnimationFrame(frame); } }
 let brushCursor = null;
+let pointWanted = null;     // the next click on the map gives a point to a form (a gate, the end of a nav check): fn([x, z])
 function frame() {
   frameQueued = false;
   const d = st.drawing;
@@ -60,7 +63,7 @@ function frame() {
     showGrid: st.showGrid, showRegion: st.showRegion, showNames: st.showNames,
     kindVisible: k => st.kinds[k], selection: st.selection,
     drawing: d ? { ...d, pts: d.anchor ? [d.anchor, ...d.pts] : d.pts } : null,
-    issues: st.issues, focusIssue: st.focusIssue,
+    issues: st.issues, focusIssue: st.focusIssue, baked: st.baked, pickRegion: st.tool === 'bake' ? st.pickRegion : null,
     brush: (st.tool === 'brush') && brushCursor ? { ...brushCursor, r: st.brush.size / 2, hardness: st.brush.hardness } : null,
   });
   $('#zoom').textContent = `zoom ${view.s >= 1 ? view.s.toFixed(1) : view.s.toFixed(2)} px/u`;
@@ -105,7 +108,7 @@ function restoreSel(key) {
   if (key.kind === 'island') { const lake = st.vectors.lakes[key.li], obj = lake?.islands[key.i]; return obj ? { kind: 'island', obj, lake, vertex: null } : null; }
   const obj = st.vectors[VECTOR_KINDS[key.kind].list]?.[key.i];
   if (!obj) return null;
-  const pts = featurePoints(key.kind, obj);
+  const pts = featurePoints(key.kind, obj, st.vectors);
   return { kind: key.kind, obj, vertex: pts && key.vertex != null && key.vertex < pts.length ? key.vertex : null };
 }
 
@@ -139,14 +142,15 @@ function renderIssues() {
 }
 
 /* ---------- tools panel ---------- */
-const DRAW_KINDS = [['river', 'River', 'R'], ['ridge', 'Ridge', 'K'], ['road', 'Road', 'C'], ['lake', 'Lake', 'L'], ['island', 'Island', 'O'],
+const DRAW_KINDS = [['river', 'River', 'R'], ['ridge', 'Ridge', 'K'], ['road', 'Road', 'C'], ['mainRoad', 'Main road', 'M'], ['lake', 'Lake', 'L'], ['island', 'Island', 'O'],
   ['site', 'Site', 'S'], ['peak', 'Peak', ''], ['label', 'Label', ''], ['crossing', 'Crossing', ''], ['spawnZone', 'Spawn zone', ''],
-  ['barrier', 'Barrier', ''], ['spawner', 'Spawner', '']];
+  ['barrier', 'Barrier', ''], ['navCheck', 'Nav check', ''], ['spawner', 'Spawner', '']];
 function setTool(tool, kind) {
   if (st.drawing && (tool !== 'draw' || kind !== st.drawing.kind)) finishDrawing();
   st.tool = tool; if (kind) st.drawKind = kind;
   if (tool === 'brush' || tool === 'fill' || tool === 'pick') { /* raster tools keep the selection */ }
-  $('#stage').className = tool;
+  if (tool !== 'bake') st.pickRegion = null; pointWanted = null;
+  $('#stage').className = tool === 'bake' ? 'pick' : tool;
   refreshTools(); redraw();
 }
 function refreshTools() {
@@ -220,13 +224,14 @@ function renderToolOpts() {
   }
   if (st.tool !== 'draw') {
     const t = document.createElement('div'); t.className = 'help';
-    t.innerHTML = st.tool === 'select' ? 'Click a feature to select it; drag vertices and points. Ctrl+click on a line inserts a vertex. Drag on empty ground pans.' : 'Drag to move the view.';
+    t.innerHTML = st.tool === 'bake' ? 'Click the region to bake (256 × 256 units). Esc cancels.' : st.tool === 'select' ? 'Click a feature to select it; drag vertices and points. Ctrl+click on a line inserts a vertex. Drag on empty ground pans.' : 'Drag to move the view.';
     box.appendChild(t); return;
   }
   const k = st.drawKind, o = st.drawOpts, h = document.createElement('h3'); h.textContent = `New ${VECTOR_KINDS[k].label.toLowerCase()}`; box.appendChild(h);
   const hint = document.createElement('div'); hint.className = 'help';
   hint.textContent = geomOf(k) === 'point' ? 'Click on the map to place it, then type the name in the Selection panel and press Enter.'
     : `Click points along it (or hold the button and trace). Enter / double-click / right-click finishes, Backspace removes the last point.${k === 'river' ? ' Draw in the flow direction: from the source to the mouth.' : ''}${k === 'island' ? ' Start inside its lake.' : ''}`;
+  if (k === 'navCheck') hint.textContent = 'Click its two ends.'; else if (k === 'mainRoad') hint.textContent = 'Enter / double-click / right-click finishes, Backspace removes the last point.';
   box.appendChild(hint);
   if (k === 'river') {
     box.appendChild(row('Class', select([['major', 'major (double line)'], ['stream', 'stream']], o.riverClass, v => { o.riverClass = v; o.riverWidth = o.riverDepth = null; saveUi(); renderToolOpts(); })));
@@ -240,6 +245,12 @@ function renderToolOpts() {
   } else if (k === 'road') {
     box.appendChild(row('Class', select([['road', 'road (4 u)'], ['path', 'path (2.5 u)'], ['track', 'track (1.8 u)']], o.roadClass, v => { o.roadClass = v; saveUi(); })));
     const t = document.createElement('div'); t.className = 'help'; t.textContent = 'Road points snap to a site centre. Village links are generated by the baker: draw only the main roads.'; box.appendChild(t);
+  } else if (k === 'mainRoad') {
+    box.appendChild(row('Class', select([['road', 'road (4 u)'], ['path', 'path (2.5 u)'], ['track', 'track (1.8 u)']], o.mainRoadClass, v => { o.mainRoadClass = v; saveUi(); })));
+    const t = document.createElement('div'); t.className = 'help'; t.textContent = 'Click the settlements in order: a click by a site goes through it (by its id, in at one gate and out at another), elsewhere it is a point on the way. The baker finds the way between them.'; box.appendChild(t);
+  } else if (k === 'navCheck') {
+    box.appendChild(row('Type', select(NAV_CHECKS, o.navCheckType, v => { o.navCheckType = v; saveUi(); })));
+    const t = document.createElement('div'); t.className = 'help'; t.textContent = 'Click the two ends: sites, or points in the open. verify.js checks it on the baked world, on foot and mounted; for “separate” name the only ways allowed in the Selection panel.'; box.appendChild(t);
   } else if (k === 'site') {
     box.appendChild(row('Prefab', select(SITE_PREFABS.map(p => [p, PREFAB_LABELS[p]]), o.sitePrefab, v => { o.sitePrefab = v; saveUi(); renderToolOpts(); })));
     if (o.sitePrefab === 'village') box.appendChild(row('Size', select(['small', 'medium', 'large'], o.siteSize, v => { o.siteSize = v; saveUi(); })));
@@ -315,12 +326,19 @@ function refreshProps() {
     focusName: pendingNameFocus, onDelete: deleteSelection,
     onZoom: () => zoomToSelection(),
     onContinue: atStart => startContinue(atStart),
+    pickPoint: fn => { st.tool = 'select'; refreshTools(); pointWanted = fn; $('#stage').className = 'pick'; flash('Click the point on the map (Esc cancels)'); },
     onSelectVertex: i => { st.selection.vertex = i; refreshProps(); redraw(); },
   });
   pendingNameFocus = false;
-  refreshExtra();
+  refreshExtra(); refreshAuto();
 }
 let pendingNameFocus = false;
+
+// the generated village links
+function refreshAuto() {
+  const box = $('#autoRoads'), A = st.vectors.autoRoads || {}, set = (k, val) => editVectors(() => { st.vectors.autoRoads = { ...st.vectors.autoRoads, [k]: val }; }); if (box.contains(document.activeElement)) return; box.innerHTML = '';
+  box.append(row('Links', num(A.linksPerVillage ?? 0, v => set('linksPerVillage', Math.max(0, Math.round(v))))), row('Longest', num(A.maxLength ?? 260, v => set('maxLength', Math.max(0, v)), 10)), row('Class', select([['path', 'path (2.5 u)'], ['road', 'road (4 u)'], ['track', 'track (1.8 u)']], A.class || 'path', v => set('class', v))));
+}
 
 // the JSON box: autoRoads, mainRoads and the nav rules that are not barrier polygons
 let extraShown = '';
@@ -350,7 +368,7 @@ function hitTest(sx, sy, { linesOnly = false } = {}) {
   const h = widthHandle(sel, 16 / view.s);
   if (h) { const [hx, hy] = view.toScreen(h.x, h.z); if (Math.hypot(hx - sx, hy - sy) <= HIT) return { ...sel, handle: h }; }
   if (sel && geomOf(sel.kind) !== 'point') {
-    const pts = featurePoints(sel.kind, sel.obj);
+    const pts = featurePoints(sel.kind, sel.obj, st.vectors);
     for (let i = pts.length - 1; i >= 0; i--) { const [x, y] = view.toScreen(pts[i][0], pts[i][1]); if (Math.hypot(x - sx, y - sy) <= HIT) return { ...sel, vertex: i }; }
   }
   const all = [...features(st.vectors, k => st.kinds[k])].reverse();
@@ -361,12 +379,12 @@ function hitTest(sx, sy, { linesOnly = false } = {}) {
   }
   for (const f of all) {
     if (geomOf(f.kind) === 'point') continue;
-    const pts = featurePoints(f.kind, f.obj);
+    const pts = featurePoints(f.kind, f.obj, st.vectors);
     for (let i = pts.length - 1; i >= 0; i--) { const [x, y] = view.toScreen(pts[i][0], pts[i][1]); if (Math.hypot(x - sx, y - sy) <= HIT - 1) return { ...f, vertex: i }; }
   }
   for (const f of all) {
     const g = geomOf(f.kind); if (g === 'point') continue;
-    const pts = featurePoints(f.kind, f.obj); if (pts.length < 2) continue;
+    const pts = featurePoints(f.kind, f.obj, st.vectors); if (pts.length < 2) continue;
     const n = nearestSegment(wx, wz, pts, g === 'polygon');
     const half = f.kind === 'river' ? (pts[n.seg]?.[2] ?? 0) / 2 : 0;
     if (n.d <= tol + half) return { ...f, vertex: null, seg: n.seg, t: n.t };
@@ -385,7 +403,7 @@ function deleteSelection() {
   const sel = st.selection; if (!sel) return;
   const g = geomOf(sel.kind);
   if (g !== 'point' && sel.vertex != null) {
-    const pts = featurePoints(sel.kind, sel.obj), min = g === 'polygon' ? 3 : 2;
+    const pts = sel.kind === 'mainRoad' ? tokensOf(sel.kind, sel.obj) : featurePoints(sel.kind, sel.obj, st.vectors), min = g === 'polygon' ? 3 : 2;
     if (pts.length > min) {
       editVectors(() => pts.splice(sel.vertex, 1));
       sel.vertex = Math.min(sel.vertex, pts.length - 1); refreshProps(); redraw(); return;
@@ -398,7 +416,7 @@ function zoomToSelection() {
   const sel = st.selection; if (!sel) return;
   if (geomOf(sel.kind) === 'point') { const [x, z] = pointPos(sel.kind, sel.obj, st.vectors); view.centerOn(x, z, Math.max(view.s, 2)); }
   else {
-    const pts = featurePoints(sel.kind, sel.obj); if (!pts.length) return;
+    const pts = featurePoints(sel.kind, sel.obj, st.vectors).filter(p => Number.isFinite(p[0])); if (!pts.length) return;
     const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
     view.fit(Math.min(...xs) - 40, Math.min(...zs) - 40, Math.max(...xs) + 40, Math.max(...zs) + 40);
   }
@@ -406,6 +424,8 @@ function zoomToSelection() {
 }
 
 /* ---------- drawing vectors ---------- */
+// the site a point of a main road or a nav check stands for
+function siteNear(x, z) { const [c, d] = view.toScreen(x, z); return st.vectors.sites.find(s => { const [a, b] = view.toScreen(s.x, s.z); return Math.hypot(a - c, b - d) <= 14; }) || null; }
 function snapRoad([x, z]) {
   for (const s of st.vectors.sites) { const [a, b] = view.toScreen(s.x, s.z), [c, d] = view.toScreen(x, z); if (Math.hypot(a - c, b - d) <= 14) return [s.x, s.z]; }
   return [x, z];
@@ -414,11 +434,12 @@ function addDrawPoint(x, z) {
   const d = st.drawing; if (d.kind === 'road') [x, z] = snapRoad([x, z]);
   const last = d.pts[d.pts.length - 1] || d.anchor;
   if (last && Math.hypot(last[0] - x, last[1] - z) < 2 / view.s) return;
-  d.pts.push([round1(x), round1(z)]);
+  const s = byTokens(d.kind) ? siteNear(x, z) : null, p = s ? [s.x, s.z] : [round1(x), round1(z)]; if (s) p.site = s.id;
+  d.pts.push(p); if (d.kind === 'navCheck' && d.pts.length === 2) finishDrawing();
 }
 function startContinue(atStart) {
-  const sel = st.selection; if (!sel || geomOf(sel.kind) !== 'line') return;
-  const pts = featurePoints(sel.kind, sel.obj); if (!pts.length) return;
+  const sel = st.selection; if (!sel || geomOf(sel.kind) !== 'line' || sel.kind === 'navCheck') return;
+  const pts = featurePoints(sel.kind, sel.obj, st.vectors); if (!pts.length) return;
   st.tool = 'draw'; st.drawKind = sel.kind;
   const a = atStart ? pts[0] : pts[pts.length - 1];
   st.drawing = { kind: sel.kind, pts: [], anchor: [a[0], a[1]], continueOf: { kind: sel.kind, obj: sel.obj, lake: sel.lake, atStart } };
@@ -432,8 +453,8 @@ function finishDrawing() {
   let created = null;
   editVectors(() => {
     if (d.continueOf) {
-      const c = d.continueOf, pts = featurePoints(c.kind, c.obj), ref = c.atStart ? pts[0] : pts[pts.length - 1];
-      const add = d.pts.map(p => [p[0], p[1], ...ref.slice(2)]);
+      const c = d.continueOf, pts = byTokens(c.kind) ? tokensOf(c.kind, c.obj) : featurePoints(c.kind, c.obj), ref = c.atStart ? pts[0] : pts[pts.length - 1];
+      const add = d.pts.map(p => byTokens(c.kind) ? p.site ?? [p[0], p[1]] : [p[0], p[1], ...ref.slice(2)]);
       if (c.atStart) pts.unshift(...add.reverse()); else pts.push(...add);
       created = { kind: c.kind, obj: c.obj, lake: c.lake, vertex: c.atStart ? 0 : pts.length - 1 };
       return;
@@ -470,6 +491,8 @@ canvas.addEventListener('pointerdown', e => {
   if (e.button === 1 || e.button === 2 || spaceDown || st.tool === 'pan') { drag = { type: 'pan', sx, sy, ox: view.ox, oz: view.oz }; $('#stage').classList.add('panning'); return; }
   if (e.button !== 0) return;
   st.focusIssue = null;
+  if (pointWanted) { const fn = pointWanted; setTool('select'); fn([round1(wx), round1(wz)]); return; }
+  if (st.tool === 'bake') { const r = regionAt(wx, wz, WORLD); if (r) { setTool('select'); startBake($('#bake'), bakeCtx, [r]); } return; }
   if (st.tool === 'brush') {
     const L = st.rasters[st.active];
     if (!L.visible) { L.visible = true; refreshLayers(); }
@@ -493,7 +516,10 @@ canvas.addEventListener('pointerdown', e => {
   if (!hit) { selectHit(null); drag = { type: 'pan', sx, sy, ox: view.ox, oz: view.oz }; $('#stage').classList.add('panning'); return; }
   const before = JSON.stringify(st.vectors);
   if (hit.handle) { st.selection = { kind: hit.kind, obj: hit.obj, lake: hit.lake, vertex: hit.vertex }; drag = { type: 'handle', h: hit.handle, before, proj: (wx - hit.handle.vx) * hit.handle.nx + (wz - hit.handle.vz) * hit.handle.nz }; return; }
-  if (hit.seg != null && e.ctrlKey) {
+  if (hit.seg != null && e.ctrlKey && hit.kind === 'mainRoad') {
+    tokensOf(hit.kind, hit.obj).splice(hit.seg + 1, 0, [round1(wx), round1(wz)]); selectHit({ ...hit, vertex: hit.seg + 1 }); drag = { type: 'vertex', before, moved: true }; return;
+  }
+  if (hit.seg != null && e.ctrlKey && hit.kind !== 'navCheck') {
     // insert a vertex on the segment (width / height interpolated) and drag it
     const pts = featurePoints(hit.kind, hit.obj), a = pts[hit.seg], b = pts[(hit.seg + 1) % pts.length];
     const p = a.map((v, i) => (i < 2 ? round1([wx, wz][i]) : round1(v + ((b[i] ?? v) - v) * hit.t)));
@@ -509,6 +535,7 @@ canvas.addEventListener('pointermove', e => {
   const [sx, sy] = localXY(e), [wx, wz] = view.toWorld(sx, sy);
   showCursor(wx, wz);
   if (st.tool === 'brush') { brushCursor = { x: wx, z: wz }; redraw(); }
+  if (st.tool === 'bake') { st.pickRegion = regionAt(wx, wz, WORLD); redraw(); }
   if (st.drawing) { st.drawing.cursor = [wx, wz]; redraw(); }
   if (!drag) return;
   if (drag.type === 'pan') { view.ox = drag.ox - (sx - drag.sx) / view.s; view.oz = drag.oz - (sy - drag.sy) / view.s; redraw(); return; }
@@ -519,12 +546,14 @@ canvas.addEventListener('pointermove', e => {
     redraw(); return;
   }
   if (drag.type === 'trace' && st.drawing && (e.buttons & 1)) {
+    if (byTokens(st.drawing.kind)) return;   // (each of its points is one click)
     const d = st.drawing, last = d.pts[d.pts.length - 1];
     if (last && Math.hypot(last[0] - wx, last[1] - wz) >= Math.max(6, 18 / view.s)) { addDrawPoint(wx, wz); redraw(); }
     return;
   }
   const sel = st.selection; if (!sel) return;
-  if (drag.type === 'vertex') { const p = featurePoints(sel.kind, sel.obj)[sel.vertex]; p[0] = round1(wx); p[1] = round1(wz); drag.moved = true; redraw(); }
+  if (drag.type === 'vertex' && byTokens(sel.kind)) { const s = siteNear(wx, wz); setToken(sel.kind, sel.obj, sel.vertex, s ? s.id : [round1(wx), round1(wz)]); drag.moved = true; redraw(); }
+  else if (drag.type === 'vertex') { const p = featurePoints(sel.kind, sel.obj)[sel.vertex]; p[0] = round1(wx); p[1] = round1(wz); drag.moved = true; redraw(); }
   else if (drag.type === 'point') { setPointPos(sel.kind, sel.obj, st.vectors, wx + drag.dx, wz + drag.dz); drag.moved = true; redraw(); }
   else if (drag.type === 'handle') {
     const h = drag.h, p = featurePoints(sel.kind, sel.obj)[sel.vertex];
@@ -590,6 +619,7 @@ window.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === ' ') { spaceDown = true; $('#stage').classList.add('pan'); e.preventDefault(); return; }
+  if (e.key === 'Escape' && (pointWanted || st.tool === 'bake')) { setTool('select'); return; }
   if (e.key === 'Escape') { if (st.drawing) { st.drawing = null; if (st.tool === 'draw' && st.selection) { /* keep */ } } else selectHit(null); redraw(); return; }
   if (e.key === 'Enter') { finishDrawing(); return; }
   if (e.key === 'Backspace') { e.preventDefault(); if (st.drawing) { st.drawing.pts.pop(); redraw(); } else deleteSelection(); return; }
@@ -598,7 +628,7 @@ window.addEventListener('keydown', e => {
   if (e.key === '0') { view.fit(); saveUi(); redraw(); return; }
   if (e.key === '1') { view.fit(...st.project.region); saveUi(); redraw(); return; }
   if (e.key === '?') { $('#help').showModal(); return; }
-  const tools = { v: 'select', h: 'pan', b: 'brush', g: 'fill', i: 'pick' }, kinds = { r: 'river', k: 'ridge', c: 'road', l: 'lake', o: 'island', s: 'site' };
+  const tools = { v: 'select', h: 'pan', b: 'brush', g: 'fill', i: 'pick' }, kinds = { r: 'river', k: 'ridge', c: 'road', m: 'mainRoad', l: 'lake', o: 'island', s: 'site' };
   if (tools[k]) setTool(tools[k]); else if (kinds[k]) setTool('draw', kinds[k]);
 });
 window.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; $('#stage').classList.remove('pan'); } });
@@ -639,6 +669,14 @@ async function save() {
 }
 window.addEventListener('beforeunload', e => { if (modifiedFiles().length) { e.preventDefault(); e.returnValue = ''; } });
 
+/* ---------- baking (bakePanel.js) ---------- */
+const bakeCtx = {
+  B: st.baked, get server() { return st.server; }, redraw, saveUi: () => saveUi(), pick: () => setTool('bake'),
+  centerOn: (x, z) => { view.centerOn(x, z, Math.max(view.s, 1.5)); saveUi(); redraw(); }, siteAt: id => { const s = st.vectors.sites.find(q => q.id === id); return s && [s.x, s.z]; },
+  saveFirst: async () => { const m = modifiedFiles(); if (!m.length) return true; if (!confirm(`The baker reads the saved files. Save ${m.join(', ')} into layers/ and bake?`)) return false; await save(); return !modifiedFiles().length; },
+};
+const refreshBake = () => renderBake($('#bake'), bakeCtx);
+
 /* ---------- UI state in localStorage (view, layer looks, brush) ---------- */
 let uiTimer = 0;
 function saveUi() {
@@ -647,6 +685,7 @@ function saveUi() {
     const layers = Object.fromEntries(Object.values(st.rasters).map(L => [L.id, { visible: L.visible, opacity: L.opacity, ramp: L.ramp }]));
     localStorage.setItem(UI_KEY, JSON.stringify({
       view: { ox: view.ox, oz: view.oz, s: view.s }, layers, active: st.active, brush: st.brush, drawOpts: st.drawOpts,
+      baked: { visible: st.baked.visible, opacity: st.baked.opacity, roads: st.baked.roads, crossings: st.baked.crossings },
       bg: { visible: st.bg.visible, opacity: st.bg.opacity }, preview: { visible: st.preview.visible, opacity: st.preview.opacity },
       kinds: st.kinds, showGrid: st.showGrid, showRegion: st.showRegion, showNames: st.showNames,
     }));
@@ -658,6 +697,7 @@ function loadUi() {
   for (const [id, l] of Object.entries(u.layers || {})) { const L = st.rasters[id]; if (L) { L.visible = !!l.visible; L.opacity = l.opacity ?? L.opacity; if (RAMP_CHOICES[id].includes(l.ramp)) L.ramp = l.ramp; } }
   if (st.rasters[u.active]) st.active = u.active;
   Object.assign(st.brush, u.brush || {}); Object.assign(st.drawOpts, u.drawOpts || {});
+  Object.assign(st.baked, u.baked || {});
   Object.assign(st.bg, u.bg || {}); Object.assign(st.preview, u.preview || {}); Object.assign(st.kinds, u.kinds || {});
   for (const k of ['showGrid', 'showRegion', 'showNames']) if (k in u) st[k] = u[k];
   if (u.view?.s) { view.ox = u.view.ox; view.oz = u.view.oz; view.s = u.view.s; return true; }
@@ -696,6 +736,8 @@ async function boot() {
   img.onerror = () => { st.bg.missing = true; refreshLayers(); };
   img.src = st.project.background;
   refreshLayers(); refreshProps(); updateButtons(); schedulePreview(true); redraw();
+  if (st.server) try { await loadBaked(st.baked, redraw); } catch (e) { st.baked.error = e.message; }
+  refreshBake();
 }
 boot();
 

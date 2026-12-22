@@ -3,6 +3,7 @@
 import { WORLD, siteRadius, isCamp, RIVER_DEFAULTS, round1 } from './format.js';
 import { pointInPolygon, nearestSegment, segIntersect } from './geom.js';
 import { fieldHeightAt } from './preview.js';
+import { tokenPos } from './model.js';
 
 const RISE = 1.0;          // a river may not climb more than this above its lowest point so far (guide height, units)
 const EDGE = 8;            // a river ending this close to the map edge leaves the map
@@ -14,7 +15,7 @@ export function runChecks(v, field) {
 
   // ids
   const seen = new Map();
-  for (const [list, kind] of [['rivers', 'river'], ['lakes', 'lake'], ['ridges', 'ridge'], ['roads', 'road'], ['sites', 'site'], ['spawnZones', 'spawnZone'], ['spawners', 'spawner']]) {
+  for (const [list, kind] of [['rivers', 'river'], ['lakes', 'lake'], ['ridges', 'ridge'], ['roads', 'road'], ['mainRoads', 'mainRoad'], ['sites', 'site'], ['spawnZones', 'spawnZone'], ['spawners', 'spawner']]) {
     for (const f of v[list] || []) {
       const at = f.points?.[0] || f.polygon?.[0] || f.via?.[0] || (f.x != null ? [f.x, f.z] : null);
       if (!f.id) { add('error', `${kind} without an id`, at, { ref: { kind, obj: f } }); continue; }
@@ -108,7 +109,8 @@ export function runChecks(v, field) {
     else add('error', `${name(s)} cannot be reached on its own bank: its road ${name(r)} would cross river ${name(river)}, and there is no road or settlement on the camp's side. Draw a road there, or move the camp`, c, ref); }
 
   // crossings the roads will get where a drawn road meets a river (generated village links are not known yet)
-  for (const r of roads) for (const river of v.rivers || []) {
+  const mains = (v.mainRoads || []).map(r => ({ ...r, obj: r, via: (r.via || []).map(t => tokenPos(t, v)).filter(p => Number.isFinite(p[0])) }));   // (the baker finds the way between the points; this is the straight line)
+  for (const r of [...roads, ...mains]) for (const river of v.rivers || []) {
     const a = r.via || [], b = river.points || [];
     for (let i = 0; i + 1 < a.length; i++) for (let j = 0; j + 1 < b.length; j++) {
       const at = segIntersect(a[i], a[i + 1], b[j], b[j + 1]);
@@ -117,7 +119,7 @@ export function runChecks(v, field) {
       const override = (v.crossings || []).find(c => c.at && Math.hypot(c.at[0] - at[0], c.at[1] - at[1]) < 16);
       // at a gate: the first stretch of a road out of a town or a village, the river right before it (src/sites/riverGates.js)
       const gate = [i === 0 && a[0], i + 2 === a.length && a[i + 1]].filter(Boolean).map(e => sl.find(s => (s.prefab === 'town' || (s.prefab === 'village' && s.params?.palisade !== false)) && s.params?.riverMode !== 'bothBanks' && Math.hypot(s.x - e[0], s.z - e[1]) < siteRadius(s) && Math.hypot(s.x - at[0], s.z - at[1]) < siteRadius(s) + 30)).find(Boolean);
-      if (override?.type === 'none') { add('warning', `Road ${name(r)} meets river ${name(river)} where no crossing is allowed ("none"): it will look for another way`, at.map(round1), { ref: { kind: 'road', obj: r } }); continue; }
+      if (override?.type === 'none') { add('warning', `Road ${name(r)} meets river ${name(river)} where no crossing is allowed ("none"): it will look for another way`, at.map(round1), { ref: r.obj ? { kind: 'mainRoad', obj: r.obj } : { kind: 'road', obj: r } }); continue; }
       const auto = gate ? `${gate.prefab === 'town' && gate.params?.wall === 'stone' ? 'stoneBridge' : 'bridge'} at a gate of ${name(gate)}, where one faces the river, else ${major ? 'bridge' : 'ford'}` : major ? 'bridge' : 'ford';
       add('info', `Crossing: road ${name(r)} × river ${name(river)} → ${override ? `${override.type} (override)` : `${auto} (automatic)`}`, at.map(round1));
     }
@@ -137,10 +139,14 @@ export function runChecks(v, field) {
   for (const c of v.crossings || []) if (c.at && c.type === 'stoneBridge' && toRiver(...c.at) > 16) add('warning', 'A stone bridge away from any river', c.at, { ref: { kind: 'crossing', obj: c } });
 
   // references by id
-  for (const m of v.mainRoads || []) for (const s of m.via || []) if (typeof s === 'string' && !sites.has(s))
-    add('error', `Main road ${m.id || ''} goes via "${s}", which is not a site id`, null);
-  for (const n of v.navRules || []) for (const k of ['a', 'b']) if (typeof n[k] === 'string' && !sites.has(n[k]))
-    add('error', `Nav rule ${n.type} refers to "${n[k]}", which is not a site id`, null);
+  const known = new Set([...sites.keys(), ...[...v.roads || [], ...v.mainRoads || [], ...v.crossings || []].map(f => f.id).filter(Boolean)]), base = t => t.replace(/^crossing:/, '').split('/')[0];
+  for (const m of v.mainRoads || []) { const ref = { ref: { kind: 'mainRoad', obj: m } }, at = (m.via || []).map(t => tokenPos(t, v)).find(p => Number.isFinite(p[0])) || null;
+    if ((m.via || []).length < 2) add('error', `Main road ${m.id || ''} goes through fewer than 2 places`, at, ref);
+    for (const s of m.via || []) if (typeof s === 'string' && !sites.has(base(s))) add('error', `Main road ${m.id || ''} goes via "${s}", which is not a site id`, at, ref); }
+  for (const n of v.navRules || []) { const ref = { ref: { kind: n.type === 'barrier' ? 'barrier' : 'navCheck', obj: n } }, at = n.polygon?.[0] || (n.a != null && tokenPos(n.a, v).every(Number.isFinite) ? tokenPos(n.a, v) : null);
+    for (const k of ['a', 'b']) { if (typeof n[k] === 'string' && !sites.has(base(n[k]))) add('error', `Nav check ${n.id || n.type} refers to "${n[k]}", which is not a site id`, at, ref); if (n.type !== 'barrier' && n[k] == null) add('error', `Nav check ${n.id || n.type} has only one end`, at, ref); }
+    for (const k of ['gates', 'unless']) for (const t of n[k] || []) if (typeof t === 'string' && !known.has(base(t))) add('error', `${n.type === 'barrier' ? 'Barrier' : 'Nav check'} ${n.id || n.type}: "${t}" (${k}) is no site, road or crossing`, at, ref); }
+  for (const z of v.spawnZones || []) { const ref = { ref: { kind: 'spawnZone', obj: z } }; if ((z.polygon || []).length < 3) add('error', `Spawn zone ${z.id} has fewer than 3 points`, z.polygon?.[0], ref); else if (!Object.keys(z.fauna || {}).length) add('warning', `Spawn zone ${z.id} has no animals`, z.polygon[0], ref); }
   for (const s of v.spawners || []) if (s.site && !sites.has(s.site))
     add('error', `Spawner ${s.id} belongs to the site "${s.site}", which does not exist`, null, { ref: { kind: 'spawner', obj: s } });
 

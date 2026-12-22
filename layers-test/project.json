@@ -13,5 +13,8 @@
   "elevationBase": 0,
   "elevationBlur": 0,
   "snowLine": 30,
+  "bake": {
+    "precision": "exact"
+  },
   "note": "The 256 test world, written by tools/bake/fromLayout.js from the landforms of the game before migration step 3."
 }

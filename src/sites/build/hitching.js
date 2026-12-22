@@ -9,7 +9,6 @@ import * as THREE from 'three';
 import { CONFIG } from '../../config.js';
 import { heightAt } from '../../world/worldData.js';
 import { makePartFn } from '../../items/models.js';
-import { markBlocked, markRect } from '../../nav/grid.js';
 
 export const HITCH = { x: 0, z: 0, ry: 0, slots: [] };
 const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -40,17 +39,14 @@ export function buildHitching(scene, V) {   // V: the village plan (V.hitch: { x
     for (let k = 0; k < 9; k++) { const a = k * 2.4, r = k ? .25 + hash(k, 1) * .35 : 0, sz = .55 - r * .5;
       part(g, new THREE.IcosahedronGeometry(sz, 0), k % 3 ? H.hayColor : H.hayDark, hx + Math.cos(a) * r, sz * .35 + (k ? 0 : .12), hz + Math.sin(a) * r, hash(k, 2), hash(k, 3) * 3, 0, 1.15, .55 + hash(k, 4) * .2, 1.1); }
     for (let k = 0; k < 7; k++) { const a = k * .9 + 1, r = .7 + hash(k, 5) * .3;
-      part(g, new THREE.BoxGeometry(.3, .02, .03), H.hayColor, hx + Math.cos(a) * r, .03, hz + Math.sin(a) * r, 0, a + hash(k, 6), 0); }
-    const q = toW(hx, hz); markBlocked(q.x, q.z, .75); }
+      part(g, new THREE.BoxGeometry(.3, .02, .03), H.hayColor, hx + Math.cos(a) * r, .03, hz + Math.sin(a) * r, 0, a + hash(k, 6), 0); } }
   // the water trough: a long box of boards on two blocks, water inside
   { const [tx, tz] = H.trough, tw = 1.5, td = .55, th2 = .42;
     for (const sx of [-1, 1]) part(g, new THREE.BoxGeometry(.18, .16, td + .1), 'wood', tx + sx * (tw / 2 - .2), .08, tz);
     part(g, new THREE.BoxGeometry(tw, .05, td), 'woodLight', tx, .18, tz);
     for (const sz of [-1, 1]) part(g, new THREE.BoxGeometry(tw, th2, .05), 'woodLight', tx, .18 + th2 / 2, tz + sz * (td / 2 - .025));
     for (const sx of [-1, 1]) part(g, new THREE.BoxGeometry(.05, th2, td - .1), 'wood', tx + sx * (tw / 2 - .025), .18 + th2 / 2, tz);
-    part(g, new THREE.BoxGeometry(tw - .1, .02, td - .1), H.water, tx, .18 + th2 - .07, tz);
-    const q = toW(tx, tz); markRect(q.x, q.z, tw / 2, td / 2, ry, .1); }
-  markRect(p.x, p.z, L / 2 + .05, .1, ry, .1);   // the rail
+    part(g, new THREE.BoxGeometry(tw - .1, .02, td - .1), H.water, tx, .18 + th2 - .07, tz); }
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   scene.add(g);
   return g;

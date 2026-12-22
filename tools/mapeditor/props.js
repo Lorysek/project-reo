@@ -1,13 +1,13 @@
 // The Selection panel of the map editor: a form for the selected feature (and its selected vertex).
 // Every change goes through ctx.edit(fn), one undo step each.
-import { VECTOR_KINDS, RIVER_DEFAULTS, LABEL_KINDS, SITE_PREFABS, PREFAB_LABELS, SHELTERS, KILNS, isCamp, CROSSING_TYPES, MILES_PER_UNIT, siteRadius, round1 } from './format.js';
-import { featurePoints, pointPos, setPointPos, geomOf, idFollowsName } from './model.js';
+import { VECTOR_KINDS, RIVER_DEFAULTS, LABEL_KINDS, SITE_PREFABS, PREFAB_LABELS, SHELTERS, KILNS, isCamp, CROSSING_TYPES, NAV_CHECKS, MILES_PER_UNIT, siteRadius, round1 } from './format.js';
+import { byTokens, featurePoints, pointPos, setPointPos, setToken, tokensOf, geomOf, idFollowsName, renameSite } from './model.js';
 import { polylineLength, polygonArea } from './geom.js';
 
 // the look presets (params.style, params.buildingSet: CONFIG.sites.styles / buildingSets; DESIGN.md §8.0.5), loaded once in the
 // background (config.js loads the game's data); until then the lists hold only the site's own values
-let LOOKS = { styles: [], sets: [] };
-import('../../src/config.js').then(({ CONFIG }) => { LOOKS = { styles: Object.keys(CONFIG.sites.styles || {}).filter(k => k !== 'default'), sets: Object.keys(CONFIG.sites.buildingSets || {}) }; })
+let LOOKS = { styles: [], sets: [], groups: [] };
+import('../../src/config.js').then(({ CONFIG }) => { LOOKS = { styles: Object.keys(CONFIG.sites.styles || {}).filter(k => k !== 'default'), sets: Object.keys(CONFIG.sites.buildingSets || {}), groups: Object.keys(CONFIG.spawning.groups || {}) }; })
   .catch(e => console.warn('[mapeditor] the look presets could not be loaded:', e.message));
 const lookRows = (p, setP, row) => {
   const opts = (list, cur) => [['', '(none)'], ...new Set([...list, ...(typeof cur === 'string' && cur && cur !== 'lake' ? [cur] : [])])];
@@ -39,6 +39,27 @@ function tri(value, onChange) {
   return sel([['', '(by seed)'], ['true', 'yes'], ['false', 'no']], value === undefined ? '' : String(value), v => onChange(v === '' ? undefined : v === 'true'));
 }
 
+// tokens: a site's, road's or crossing's id, or a point [x, z] (main roads, gates, nav checks)
+const tokenText = t => Array.isArray(t) ? `point ${t[0]}, ${t[1]}` : t;
+function idOptions(v, all) {
+  const name = (f, k) => [f.id, `${f.name || f.id}${k ? ` (${k})` : ''}`];
+  return [...(v.sites || []).map(s => name(s, all ? 'site' : '')), ...(all ? [...(v.mainRoads || []).map(r => name(r, 'main road')), ...(v.roads || []).map(r => name(r, 'road')), ...(v.crossings || []).filter(c => c.id).map(c => name(c, c.type))] : [])].filter(o => o[0]);
+}
+// one end of a nav check: a site, or a point picked on the map
+function tokenSelect(v, t, onChange, pick) {
+  const opts = idOptions(v, false), here = Array.isArray(t) ? [['@', tokenText(t)]] : opts.some(o => o[0] === t) ? [] : [[t ?? '', t ? `${t} (missing)` : '(choose)']];
+  return sel([...here, ...opts, ['+', 'a point on the map…']], Array.isArray(t) ? '@' : t ?? '', val => { if (val === '+') pick(onChange); else if (val !== '@') onChange(val); });
+}
+// a list of them: each with ×, and an Add select
+function tokenList(v, list, onChange, pick, { all = true, order = false } = {}) {
+  const box = el('div', { className: 'tokens' });
+  list.forEach((t, i) => { const r = el('div', { className: 'row' }, el('span', { textContent: `${order ? `${i + 1}. ` : ''}${tokenText(t)}`, style: 'flex: 1' }));
+    if (order && i) r.append(btn('↑', () => { const l = list.slice(); [l[i - 1], l[i]] = [l[i], l[i - 1]]; onChange(l); }, 'Earlier'));
+    r.append(btn('×', () => onChange(list.filter((_, q) => q !== i)), 'Remove')); box.append(r); });
+  box.append(sel([['', 'Add…'], ...idOptions(v, all), ['+', 'a point on the map…']], '', val => { if (val === '+') pick(p => onChange([...list, p])); else if (val) onChange([...list, val]); }));
+  return box;
+}
+
 export function renderProps(box, s, ctx) {
   box.innerHTML = '';
   if (!s) {
@@ -55,7 +76,7 @@ export function renderProps(box, s, ctx) {
     nameInput = text(o[key], val => edit(() => { const old = o[key]; o[key] = val; if (key === 'name') idFollowsName(v, o, old, val); }), label);
     box.append(row(label, nameInput));
   };
-  const idRow = () => box.append(row('Id', text(o.id, val => { if (val) set('id', val); })));
+  const idRow = () => box.append(row('Id', text(o.id, val => { if (val) edit(() => { const was = o.id; o.id = val; if (kind === 'site') renameSite(v, was, val); }); })));
 
   if (kind === 'river') {
     nameRow(); idRow();
@@ -85,6 +106,19 @@ export function renderProps(box, s, ctx) {
     lineInfo(box, o.via);
     box.append(el('div', { className: 'btns' }, btn('Continue at end', () => ctx.onContinue(false)), btn('Continue at start', () => ctx.onContinue(true))));
     vertexBox(box, s, ctx, []);
+  } else if (kind === 'mainRoad') {
+    idRow();
+    box.append(row('Class', sel([['road', 'road (4 u)'], ['path', 'path (2.5 u)'], ['track', 'track (1.8 u)']], o.class || 'road', val => set('class', val))));
+    box.append(el('div', { className: 'meta', textContent: 'Goes through:' }), tokenList(v, o.via || [], val => set('via', val), ctx.pickPoint, { all: false, order: true }));
+    lineInfo(box, featurePoints(kind, o, v).filter(p => Number.isFinite(p[0])));
+    box.append(el('div', { className: 'btns' }, btn('Continue at end', () => ctx.onContinue(false)), btn('Continue at start', () => ctx.onContinue(true))));
+    vertexBox(box, s, ctx, []);
+  } else if (kind === 'navCheck') {
+    idRow();
+    box.append(row('Type', sel(NAV_CHECKS, o.type, val => edit(() => { o.type = val; if (val === 'separate') o.unless ||= []; else delete o.unless; }))));
+    for (const k of ['a', 'b']) box.append(row(k === 'a' ? 'From' : 'To', tokenSelect(v, o[k], val => set(k, val), ctx.pickPoint)));
+    if (o.type === 'separate') box.append(el('div', { className: 'meta', textContent: 'The only ways allowed between them:' }), tokenList(v, o.unless || [], val => set('unless', val), ctx.pickPoint));
+    box.append(el('div', { className: 'help', textContent: o.type === 'separate' ? 'With these ways closed one cannot get from one to the other, on foot or mounted. Checked on the baked world by tools/bake/verify.js.' : 'One can get from one to the other, on foot and mounted. Checked on the baked world by tools/bake/verify.js.' }));
   } else if (kind === 'lake') {
     nameRow(); idRow();
     box.append(row('Water level', num(o.level, val => set('level', val), 0.1)));
@@ -97,14 +131,16 @@ export function renderProps(box, s, ctx) {
     vertexBox(box, s, ctx, []);
   } else if (kind === 'spawnZone') {
     idRow();
-    box.append(row('Fauna', jsonBox(o.fauna, val => set('fauna', val), 3)));
-    box.append(el('div', { className: 'help', textContent: 'Groups per 64² chunk by enemy id, e.g. { "wolf": 1, "boar": 1 }.' }));
+    const F = o.fauna || {}, put = (k, val) => edit(() => { const f = { ...o.fauna }; if (val == null) delete f[k]; else f[k] = val; o.fauna = f; });
+    for (const k of Object.keys(F)) box.append(row(k, el('span', { className: 'row' }, num(F[k], val => put(k, val), 0.25), btn('×', () => put(k, null), 'Remove'))));
+    box.append(row('Add', sel([['', 'an animal…'], ...LOOKS.groups.filter(k => !(k in F))], '', val => { if (val) put(val, 1); })));
+    box.append(el('div', { className: 'help', textContent: `Groups per 64 × 64 units; the zone is ${(polygonArea(o.polygon) / 4096).toFixed(1)} times that. The groups are in data/config.json (spawning.groups). Dangerous ones keep away from settlements; the centipede lives only in a Hvozd (a forest label in the zone) or at a rock town.` }));
     vertexBox(box, s, ctx, []);
   } else if (kind === 'barrier') {
     idRow();
     box.append(row('Min height', num(o.minHeight, val => set('minHeight', val), 1)));
     box.append(row('To water', check(o.toWater, val => set('toWater', val || undefined))));
-    box.append(row('Gates', text((o.gates || []).join(', '), val => set('gates', val ? val.split(/\s*,\s*/).filter(Boolean) : []), 'taldrim, …')));
+    box.append(el('div', { className: 'meta', textContent: 'Gates (the ways left open):' }), tokenList(v, o.gates || [], val => set('gates', val), ctx.pickPoint));
     box.append(el('div', { className: 'help', textContent: 'Closed on foot and mounted where steeper than ~27° or above the min height; gates stay open.' }));
     vertexBox(box, s, ctx, []);
   } else if (kind === 'site') {
@@ -164,6 +200,7 @@ export function renderProps(box, s, ctx) {
     position(box, kind, o, v, edit);
   } else if (kind === 'crossing') {
     box.append(row('Type', sel(CROSSING_TYPES, o.type, val => set('type', val))));
+    box.append(row('Id', text(o.id, val => set('id', val || undefined), 'to name it in a gate or a nav check')));
     position(box, kind, o, v, edit);
     box.append(el('div', { className: 'help', textContent: 'Overrides the automatic crossing where a road meets a river (within 16 units). A stoneBridge stands in the middle of a town on both banks (its River param); without one here the baker puts it there itself.' }));
   }
@@ -192,7 +229,7 @@ function allPoints(box, label, fields, pts, edit) {
   box.append(row(label, wrap));
 }
 function vertexBox(box, s, ctx, fields) {
-  const pts = featurePoints(s.kind, s.obj);
+  const pts = featurePoints(s.kind, s.obj, ctx.vectors);
   const vb = el('div', { className: 'vertex' });
   if (s.vertex == null || !pts[s.vertex]) {
     vb.append(el('div', { className: 'meta', textContent: 'Click a vertex to edit it (drag to move, Delete removes it, Ctrl+click on the line adds one).' }));
@@ -203,8 +240,9 @@ function vertexBox(box, s, ctx, fields) {
     btn('◀', () => ctx.onSelectVertex(Math.max(0, s.vertex - 1))), el('span', { textContent: `point ${s.vertex + 1} / ${pts.length}` }),
     btn('▶', () => ctx.onSelectVertex(Math.min(pts.length - 1, s.vertex + 1))));
   vb.append(nav);
-  vb.append(row('x, z', el('span', { className: 'row' },
-    num(p[0], val => ctx.edit(() => { if (val != null) p[0] = val; })), num(p[1], val => ctx.edit(() => { if (val != null) p[1] = val; })))));
+  const put = (i, val) => { if (val == null) return; ctx.edit(() => { if (byTokens(s.kind)) { const q = [round1(p[0]), round1(p[1])]; q[i] = val; setToken(s.kind, s.obj, s.vertex, q); } else p[i] = val; }); };
+  if (byTokens(s.kind) && !Array.isArray(tokensOf(s.kind, s.obj)[s.vertex])) vb.append(el('div', { className: 'meta', textContent: `site ${tokensOf(s.kind, s.obj)[s.vertex]} (drag it away for a point in the open)` }));
+  else vb.append(row('x, z', el('span', { className: 'row' }, num(p[0], val => put(0, val)), num(p[1], val => put(1, val)))));
   for (const [label, idx, step] of fields) vb.append(row(label, num(p[idx], val => ctx.edit(() => { if (val != null) p[idx] = val; }), step)));
   if (s.kind === 'river' || s.kind === 'ridge') vb.append(el('div', { className: 'help', textContent: 'Drag the round handle on the map to change the width.' }));
   box.append(vb);

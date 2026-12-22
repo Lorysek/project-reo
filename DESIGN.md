@@ -43,11 +43,11 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `utils/random.js` | `rand`, `rr`, `pickR` draw from the **current derived stream**; `inStream(keys, fn)` runs a builder in the stream `seedOf(CONFIG.seed, ...keys)` and restores the previous one; outside every builder the `'runtime'` stream (effects). `mulberry32`, `seedOf` re-exported from `worldgen/rng.js`. |
 | `utils/noise.js`, `utils/math.js` | `hash2`, `vnoise`, `fbm` for `CONFIG.seed` (the code is `worldgen/noise.js`), also as one object `NOISE` for the passes; `clamp`, `lerp`, `smooth`, `angDiff`. |
 | `utils/devserverCheck.js` | `devServerStatus()` (does the local dev server answer, and is it the current version of `tools/devserver.js`?) and `showRestartBanner(how)`; used by the map editor and `tables.html` (§28.5). |
-| `worldgen/` | **Pure world generation** (no three.js, no `CONFIG`, no DOM; the same code runs in the browser and in Node, §3.1): `rng.js` (`mulberry32`, `seedOf`, `streamOf`), `noise.js` (`makeNoise(seed)`), `geom.js` (Catmull-Rom lines with per-point width and depth, nearest points, polygons), `png.js` (the PNG codec, shared with the map editor), `layers.js` (`readLayerSet`: project, vectors and rasters sampled in world coordinates; `fetchReader`), `world.js` (`createWorldData`: the object `Wd` with every world array and its lookups), `water.js` (rivers with levels, lakes, reed beds, crossings), `elevation.js` (`makeGuide`, `computeElevation`, `flattenPads`), `roads.js` (`planRoads`), `crossings.js` (which rivers lie between two points, the bridge from bank to bank, a ford's bed; §8.0.10), `shore.js` (`computeShore`, `makeBankEdge`), `colors.js` (`computeTerrainColors`, `vcolAt`), `rockFaces.js` (`createRockFaces`), `placement.js` (`computeForest`, `createPlacement`: rocks, rock-face details, vegetation as instance records), `walk.js` (`markStaticWalk`). |
+| `worldgen/` | **Pure world generation** (no three.js, no `CONFIG`, no DOM; the same code runs in the browser and in Node, §3.1): `rng.js` (`mulberry32`, `seedOf`, `streamOf`), `noise.js` (`makeNoise(seed)`), `geom.js` (Catmull-Rom lines with per-point width and depth, nearest points, polygons), `png.js` (the PNG codec, shared with the map editor), `layers.js` (`readLayerSet`: project, vectors and rasters sampled in world coordinates; `fetchReader`), `world.js` (`createWorldData`: the object `Wd` with every world array and its lookups), `water.js` (rivers with levels, lakes, reed beds, crossings), `elevation.js` (`makeGuide`, `computeElevation`, `flattenPads`), `roads.js` (`planRoads`), `crossings.js` (which rivers lie between two points, the bridge from bank to bank, a ford's bed; §8.0.10), `shore.js` (`computeShore`, `makeBankEdge`), `colors.js` (`computeTerrainColors`, `vcolAt`), `rockFaces.js` (`createRockFaces`), `placement.js` (`computeForest`, `createPlacement`: rocks, rock-face details, vegetation as instance records), `walk.js` (`markStaticWalk`).; `pipeline.js` (all passes in order, `createWorld`), `chunkFormat.js`, `baked.js`, `hash.js` (the baked files, §38), `params.js` (`genConfig`: what the generator reads of `CONFIG`), `nav.js`, `navRules.js`, `autoRoads.js`, `habitat.js`, `spawnZones.js`, `reeds.js`. |
 | `utils/geometry.js` | `M4`, `paint()` (one colour per face baked into vertex colours), `merge`, `jitter()`. |
 | `world/constants.js` | Palette `C` (THREE.Color per `CONFIG.colors` entry) and world aliases (`W`, `TER`, `HALF`, `LAY`). There is no water-level constant: the level is asked per point (`world/waterLevel.js`). |
 | `world/worldData.js` | **The world-data facade** (§2.2): `heightAt`, `coarseHeightAt`, `smoothHeightAt`, `slopeAt`, `groundY`, `onBridge`, `inFordZone`, `waterLevelAt`, `waterBodyLevelAt`, `waterDepthAt`, `WATER_BASE`, `shoreDistAt`, `forestAt`, `pathMaskAt`, `riverDistAt`, `vcolAt`, `rockFaceAt`, `isBlocked`, the world's extent. |
-| `world/landform.js` | The layer set `CONFIG.world.layers` read once at boot (top-level await), the generator's parameters, `guide` and `uplandAt` (0 lowland … 1 upland), the water bodies (`WATER`), the world-data object `Wd`, the river crossings (`CROSSINGS`) (§3.1). |
+| `world/landform.js`, `world/bakedWorld.js` | The world's state, once at boot (top-level await): the **baked world** (`bakedWorld.js`: `world/`, §38; the message when it is missing or outdated; `BAKED` is its index) or, with `?generate` and in the tools, generated from the layer set `CONFIG.world.layers`. `WORLD`, the generator's parameters, `guide` and `uplandAt` (0 lowland … 1 upland), the water bodies (`WATER`), the world-data object `Wd`, the river crossings (`CROSSINGS`) (§3.1). |
 | `world/sites.js` | The game's side of the sites (§8): `planWorldSites()` (the probe, then every site's plan: `SITES`, `PROBE`), `siteXZ(id, at)` (a site-relative data position in the world), `sitePlace({ site, at \| anchor })` (the same for an entry that may name a work camp's anchor, §8.0.9), `sitesOf(prefab)`, `inRockTown`; the points the data reserves at each site; `Wd.hooks.siteWater`. |
 | `sites/` | **The prefabs** (§8, pure): `index.js` (`PREFABS`, `planSites`, `combine`: the hooks of all sites, `roadsAt`, `accessRoads`), `village.js`, `town.js`, `rocktown.js` (the plans), the work camps (§8.0.9): `lumbercamp.js`, `charcoal.js` and what they share, `camp.js`; `stoneWall.js` (the line of a town's stone wall, §8.0.8), `probe.js`, `ring.js`, `terrace.js`, `moat.js` (a moat joined to a river or lake, §8.0.7), `riverGates.js` (gates that face a river and their bridges, §8.0.10), `siteRadius.js` (a site's footprint radius, shared with the map editor), `place.js` (rects, picking), a town on streets (§8.0.6): `streets.js` (the network), `urban.js` (the market, the court's street), `rows.js` (the rows and yards), `bothBanks.js` (a river through the middle); `villageBanks.js` (a village on both banks of a river, joined by a ford, §8.0.11); `style.js` (`resolveStyle`, `resolveBuildingSet`), `slots.js` (the landmark slots); `build/` the meshes (`index.js` `buildSites`, `buildHitchingPost`; `village.js`, `town.js`, `townHouse.js` (the two-storey house, the yard shed and fences, the corner tower), `houseParts.js`, `look.js` (`withLook`, `LOOK`), `court.js`, `hitching.js`, `rocktown.js`, `firePits.js`, `stoneWall.js` with `dryStone.js` (the wall, its gates and towers; the stones), `camps.js` with `campSmoke.js` (the work camps; their smoke)); `landmarks/` (`index.js` `buildLandmarks`, `geo.js` `LANDMARK_GEO`, `stoneTower.js`); `crossings/` (`bridge.js`, `ford.js`, `stoneBridge.js` with `stoneDeck.js` (its curve, pure) and `stoneBridgeGeo.js`, `index.js` `buildCrossings`). |
 | `world/waterLevel.js` | The water surface per point (§9): `waterLevelAt(x, z)` (site water such as a town's moat, else the lakes' and rivers'), `waterBodyLevelAt(x, z)` (lakes and rivers only: what the water planes draw), `WATER_BASE` (the lake's level, for the shader constants). |
@@ -62,7 +62,7 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `world/rocks.js`, `sites/build/rocktown.js` | Grey boulders and outcrops and the rock-face decoration from the placement records, the rock town's fallen blocks (`buildRocks`: every `rocktown` site); the sandstone rock town (oval-lobed towers; `TOWN_LOBES`: every tower's base ovals, for the map). |
 | `sites/build/firePits.js` | One fire pit per settlement (§32): `buildFirePits(scene)` (stones, logs, spit posts, flames, light, the spit with its meat, sparks and smoke), `firePits` (their places), `updateFirePits(dt, t)` (flames, light and the cooking look), `firePitOcclusion(scene, pit)` (the debug check that the camera sees it). |
 | `world/reeds.js` | Lake reed bed. |
-| `world/vegetation.js`, `world/placing.js` | Every instanced plant from the placement records (`placement().vegetation()`) plus the rock town's plants; `placing.js`: the forest mask with the sites' clearings (`computeForest`), the one placement object of the boot (`placement()`) with the sites' exclusion rules, records → chunked instances (`addRecords`). |
+| `world/vegetation.js`, `world/placing.js` | Every instanced plant from the placement records (`place('plants')`, `place('scatter')`) plus the rock town's plants; `placing.js`: the forest mask with the sites' clearings (`computeForest`), the groups of placed objects (`place`: from the baked files, or placed now), records → chunked instances (`addRecords`). |
 | `world/settlements.js` | Settlements: every village and town site, with what `data/settlements.json` adds (§24): `getSettlements()`, `nearestSettlement(x, z)`, `settlementAt(x, z)`. |
 | `world/sky.js`, `world/lighting.js` | Birds and clouds (they feed the cloud-shadow uniform); sun + hemisphere light, `SUN_DIR`, shadow-frustum follow. |
 | `shaders/` | Shader injections: `cloudShadow.js` (all lit materials), `shore.js` (terrain shore zones; `bakeShoreTextures`), `rock.js` (rock faces; `bakeRockTexture`), `water.js` (waves, ford/reed shallows), `fords.js` (the distance to the nearest ford for both); `bake.js` (`bakeTexture`: renders a GLSL pattern once into a texture at startup). The reed sway shader stays next to the reeds in `world/reeds.js`. |
@@ -115,7 +115,7 @@ swap what is behind it (the resident chunks, a coarse grid further out) without 
   grid, mount room, ford stones, map image, entities, number of `rand` and `Math.random` draws, all 1 490 scene objects and every shader;
   the 12 views within the ±1 GPU noise that two runs of the same code also show.
 
-**Boot order.** The passes run in a fixed order because each reads what the earlier ones made: lighting, camera → (`world/landform.js` has read the layer set and built the water bodies at import) → `buildHeightmap` (elevation, the sites' stamps, the pads) → `planPaths` (roads, cut & fill), `computeForest` → `computeShore` → `computeTerrainColors`, `computeRockFaces`, `buildTerrain`, `buildRockFaces`, `buildWater`, the shore and rock textures baked on the GPU → `buildRocks` (grey rocks and rock-face details placed per chunk; the rock town in its own stream) → Radim, the bridge, the ford, the reeds and Lhota, each in its own stream (`inStream(['site', id], …)`) → `buildVegetation` (placed per chunk), `finalizeGrid`, `buildHitching`, `sortDrawOrder` → `buildSkyLife` (`['sky']`), `new Player(scene)` (`['player']`). **Random numbers come from derived streams** (§3.1): placement draws per 64-unit chunk (`seedOf(seed, pass, cx, cz)`), each hand-built site and builder from its own stream, so moving a builder in the order changes nothing it makes; only what one pass *reads* from an earlier one (heights, occupied cells) ties them together. After that the entities, NPCs, riding animals and spawn points are created (no world randomness), the item icons and the portrait are rendered, the map image is painted (hash noise only), the save system starts and a stored save is loaded (§19), or the character creation opens (§11.7). Module top-level code never draws random numbers. Runtime effects (straw bursts) draw from the `'runtime'` stream; hit, block, location and damage rolls, loot rolls, shield splinters and enemy AI use `Math.random`; enemy respawns use no randomness at all.
+**Boot order** (with the baked world the generating steps do nothing: the fields are there already, §38.3). The passes run in a fixed order because each reads what the earlier ones made: lighting, camera → (`world/landform.js` has read the layer set and built the water bodies at import) → `buildHeightmap` (elevation, the sites' stamps, the pads) → `planPaths` (roads, cut & fill), `computeForest` → `computeShore` → `computeTerrainColors`, `computeRockFaces`, `buildTerrain`, `buildRockFaces`, `buildWater`, the shore and rock textures baked on the GPU → `buildRocks` (grey rocks and rock-face details placed per chunk; the rock town in its own stream) → Radim, the bridge, the ford, the reeds and Lhota, each in its own stream (`inStream(['site', id], …)`) → `buildVegetation` (placed per chunk), `finalizeGrid`, `buildHitching`, `sortDrawOrder` → `buildSkyLife` (`['sky']`), `new Player(scene)` (`['player']`). **Random numbers come from derived streams** (§3.1): placement draws per 64-unit chunk (`seedOf(seed, pass, cx, cz)`), each hand-built site and builder from its own stream, so moving a builder in the order changes nothing it makes; only what one pass *reads* from an earlier one (heights, occupied cells) ties them together. After that the entities, NPCs, riding animals and spawn points are created (no world randomness), the item icons and the portrait are rendered, the map image is painted (hash noise only), the save system starts and a stored save is loaded (§19), or the character creation opens (§11.7). Module top-level code never draws random numbers. Runtime effects (straw bursts) draw from the `'runtime'` stream; hit, block, location and damage rolls, loot rolls, shield splinters and enemy AI use `Math.random`; enemy respawns use no randomness at all.
 
 ---
 
@@ -140,7 +140,8 @@ swap what is behind it (the resident chunks, a coarse grid further out) without 
 - **The layer set** `layers-test/` (format and extensions in `layers-test/README.md`) was written once by `node tools/bake/fromLayout.js`
   from the hand-placed landforms the game had before step 3 (frozen in that script). The game reads it at boot (`world/landform.js`,
   `fetch`, `worldgen/png.js` with `DecompressionStream`) and generates the world from it in the browser; the Node tools read the same
-  files with `fs` and `zlib`. `tools/pages.js` deploys `layers-test/` with the game. `layers/` (the novel's map) is not read yet.
+  files with `fs` and `zlib`. **Since step 5 the baker does this and the game loads the result (§38)**; in the browser only `?generate` and the
+  tools' pages still generate. `layers/` (the novel's map) can be baked into `world-map/`, the game does not load it yet.
 - **The passes** (`src/worldgen/`, pure, in this order; each fills its arrays in `Wd`): water bodies (river lines with width, depth and a
   level that never rises downstream, lakes with reed beds, crossings snapped to the river) → elevation (§4) → roads (§6) → forest mask →
   shores (§5.1, against the local water level) → terrain colours (§5) → rock faces (§7.3) → placement (§7.2, §10) → the static walk flags
@@ -537,7 +538,8 @@ from the way in, which leads on out of the clearing (the same is asked of the re
 those the params asked for; the forest keeps out of the clearing and is left alone beyond it.
 
 Growth, raised sizes and the other problems are listed, not failures.
-- `node tools/bake/verify.js`: the sites of the layer set the game uses, planned as at boot.
+- `node tools/bake/verify.js`: the **baked world**, its files, roads and nav rules (§38.5), then its sites.
+- `--generate`: the sites and roads of the layer set the game uses, generated, without a bake.
 - `--sweep [n]`: every prefab on every test ground × seeds 1…n (10) × size × (open, 1–3 gates) × court on / off for villages,
   size × 2–4 gates × court for towns, the rock town and one of each work camp: 2 340 plans.
 - `--slopes [n]`: villages and towns only, every size, gate count and court on / off on the 6° and the 14° slope × seeds 1…n:
@@ -1725,7 +1727,8 @@ Every column named `note` is ignored (designer comments); unknown columns give a
 - `PUT /api/data/<file>` (body `{ text, mtime?, force? }`): only a bare file name with `.csv` / `.json` that **already exists directly in `/data`** (whitelist; no paths, no `..`); JSON must parse. When `mtime` differs from the file on disk and `force` is not set: 409 `{ ok: false, error: 'changed', mtime }`. Otherwise the current file is copied to **`data/backup/<file>.<local time>`** (e.g. `foods.csv.2026-12-12_22-27-28-299`; the last **10** per file are kept), the new text is written to a temp file in `/data` and **renamed over the original** (atomic replace); CSV always gets the UTF-8 BOM. Answer `{ ok: true, file, mtime, size, backup }`, or `{ ok: false, error: <the real error message>, code }` (e.g. `EPERM` while Excel holds the file); a failed write leaves no temp file. `data/backup/` is ignored by git.
 - `GET /api/results[?prefix=balance_]` → `{ ok: true, files }` (the benchmark's saved runs, `tools/results/worldbench_*.json`, or with `prefix=balance_` the balance test's `balance_*.json` (§36), newest first); `PUT /api/results/<file>` (body `{ text }`) writes `tools/results/<file>`: only names `worldbench_*.json` / `worldbench_*.csv` and the regression check's `regress_*.json` / `regress_*.png` (§19.8; a PNG as `{ base64 }`) (JSON must parse); the folder is created when missing (§35).
 - `GET /api/layers` → `{ ok: true, files: [{ file, size, mtime }] }` (the map layers that exist); `PUT /api/layers/<file>` saves a map layer (§37): only the 5 layer PNGs, `vectors.json` and `project.json` (whitelist); body `{ base64, mtime?, force? }` for a PNG (checked for the PNG signature) or `{ text, mtime?, force? }` for JSON (must parse); the same 409 conflict check, backup (**`layers/backup/`**, the last 10 per file) and atomic replace as `/api/data`; `layers/` is created when missing.
-- **`spustit.bat`** (opens the game), **`tabulky.bat`** (opens `tables.html`) and **`editor.bat`** (opens the map editor, §37) check that Node.js is installed and run `node tools\devserver.js --check 3000`: when the current dev server already runs they only open the browser; when an **older** one runs they say so (close its window or press Ctrl+C in it, then run the file again) and wait for a key before opening the page anyway; when another program holds the port they say so; when nothing listens they start `node tools\devserver.js 3000` in their window and open the browser as soon as the port listens. Closing that window stops the server.
+- `GET /api/bake[?target=game|map][&job=1]` → `{ ok, target, status: { state, why }, job }` (is `world/`, or the map's `world-map/`, up to date; the running or last bake); `POST /api/bake` (JSON `{ target?, regions?: [[rx, rz], …] }`) starts `tools/bake/bake.js` → 202, 409 while one runs. The page polls the job (`percent`, `text`, `done`, `ok`, `log`): `src/utils/bakeClient.js`.
+- **`spustit.bat`** (bakes the world when it is missing or out of date, §38, then opens the game), **`tabulky.bat`** (opens `tables.html`) and **`editor.bat`** (opens the map editor, §37) check that Node.js is installed and run `node tools\devserver.js --check 3000`: when the current dev server already runs they only open the browser; when an **older** one runs they say so (close its window or press Ctrl+C in it, then run the file again) and wait for a key before opening the page anyway; when another program holds the port they say so; when nothing listens they start `node tools\devserver.js 3000` in their window and open the browser as soon as the port listens. Closing that window stops the server.
 
 ## 29. Combat simulation (`tools/simulate.js`)
 
@@ -2099,8 +2102,8 @@ game scales with the world's size. It changes nothing in the game: it imports th
 it on their own machine (a normal, visible browser window, plugged in): the numbers depend entirely on that machine.
 
 - **Sizes:** area multiples 1×, 2×, 4×, 9×, 16×, 25× of today's 256 × 256 world; the side is rounded to the 32-unit chunk: 256, **352
-  (1.89×)**, 512, 768, 1024, 1280. **Spustit test** runs all six in both modes (12 cases); **Rychlý test** only 1×, 4× and 16×. Run length 60 s
-  (20 s and 8 s for checks). Modes A only / B only can be chosen.
+  (1.89×)**, 512, 768, 1024, 1280. **Spustit test** runs all six in modes A and B and the 1× in C (13 cases); **Rychlý test** only 1×, 4× and 16×. Run length 60 s
+  (20 s and 8 s for checks). The modes can be chosen; mode C has only the 1× case.
 - **One case per page load.** The queue lives in `localStorage['worldbench.plan']` (never the game's save key). The page
   `worldbench.html?case=N` waits up to 25 s for the previous case's memory to be freed (same-site reloads keep the process), scales
   `CONFIG` (`scaleConfig`) and only then imports `worldbench-case.js`: every game module reads the world size when it is first evaluated.
@@ -2121,7 +2124,8 @@ it on their own machine (a normal, visible browser window, plugged in): the numb
   Terrain chunks are built when their chunk loads and dropped on unload (the per-chunk copy of `buildTerrain`'s loop); all other world
   objects are added on load and removed on unload, disposing their GPU buffers (geometries and instance buffers by reference count, and
   materials no loaded object uses); at most 2 chunk loads per frame, one chunk of hysteresis. Entities outside loaded chunks are frozen
-  (no update) and hidden. World-wide objects (the diorama edge) stay loaded.
+  (no update) and hidden. World-wide objects (the diorama edge) stay loaded. **Mode C "baked":** as A, but the world is loaded from `world/`
+  (§38) instead of generated, the same content; bake it first. Reading the files (or in A and B the layers) is the group "World files".
 - **Measured:** startup per step and per system (terrain, shoreline distance field, walk grid, map image + fog + minimap, vegetation and
   rocks, buildings, entities, shaders, first streamed chunks); JS heap (`performance.memory`, relative to the page start, approximate),
   a GPU-memory estimate (geometry and instance buffers in the scene, material and shader textures, the shadow map; the top consumers by
@@ -2196,8 +2200,8 @@ A Monte Carlo test of every weapon and armour against every enemy, on the game's
 
 ## 37. Map layers and the map editor (`layers/`, `tools/mapeditor.html`, `tools/mapeditor/`, ARCHITECTURE-WORLD.md §3)
 
-Migration step 2 of the large world. The game does not read `layers/` yet (the baker, step 5, will); since step 3 it generates the 256
-test world from `layers-test/`, a layer set in the same format (§3.1). (Step 2 left the test world unchanged: the regression check §19.8,
+Migration step 2 of the large world. The baker makes `layers/` into `world-map/` (§38), which the game does not load yet; its own 256
+test world comes from `layers-test/`, a layer set in the same format (§3.1). (Step 2 left the test world unchanged: the regression check §19.8,
 2026-12-21, every data, scene and shader hash identical to step 1, the 12 views within the ±1 GPU noise.)
 
 ### 37.1 The layer files (`layers/`, format in `layers/README.md`)
@@ -2214,7 +2218,7 @@ test world from `layers-test/`, a layer set in the same format (§3.1). (Step 2 
   `params`), spawn zones, spawners, labels. Ids are stable strings. Written compactly (short objects and every point on one line) so
   git diffs stay readable; unknown keys are kept.
 - **`project.json`**: world size, `pxPerUnit`, the background path, `region` (the first region, x 704–1600, z 512–960), `snowLine`,
-  `maxHeight`, `bakeDefaults`.
+  `maxHeight`, `bakeDefaults`. Optional for the baker: `elevationBase` (3), `elevationBlur` (12), `bake.precision` (§38.2).
 - The PNGs are committed (authored data, not game graphics). `layers/backup/` (the dev server's backups) is ignored by git.
 
 ### 37.2 The editor (`editor.bat` → http://localhost:3000/tools/mapeditor.html)
@@ -2237,7 +2241,8 @@ test world from `layers-test/`, a layer set in the same format (§3.1). (Step 2 
   **pick** (eyedropper into the brush). Forest: one type (channel) or all. Undo / redo: 100 steps shared with the vectors; a raster
   step stores the changed rectangle before and after.
 - **Vector tools** (Draw): river, ridge, road (line: click points or hold and trace; Enter / double-click / right-click finishes;
-  Backspace removes the last point; road points snap to a site centre), lake, island (must start inside its lake), spawn zone,
+  Backspace removes the last point; road points snap to a site centre), **main road** (its points go through sites by id, or lie in the open; they
+  follow a site that moves or is renamed), **nav check** (two ends: must connect, or separate unless by the ways named), lake, island (must start inside its lake), spawn zone,
   barrier (polygons), site, peak, label, crossing, spawner (one click places it and focuses the name field: the trace helper for the
   ~90 settlements). **Select**: click a point, vertex, line or area; drag vertices and points; Ctrl+click on a line inserts a vertex;
   Delete removes the vertex, or the feature when no vertex is selected; the selected river / ridge vertex has a **width handle**
@@ -2245,8 +2250,9 @@ test world from `layers-test/`, a layer set in the same format (§3.1). (Step 2 
   the id of the new name (Brod nad Šumnou → `brod-nad-sumnou`).
 - **Selection panel**: a form per kind (river: name, class, gorge range, reverse flow, continue at the mouth / source, width and depth
   of all points or the selected one; ridge: profile, cliffs, height / width; site: prefab and its params from ARCHITECTURE-WORLD.md
-  §9.2 plus the params as JSON; spawner: type, count, an optional owning site; …). The right column also edits `autoRoads`,
-  `mainRoads` and the non-polygon `navRules` as JSON.
+  §9.2 plus the params as JSON; spawner: type, count, an optional owning site; spawn zone: the animals and how many groups of each; barrier:
+  its gates, picked from the sites, roads and crossings or as a point on the map; …). The right column also has the village links (`autoRoads`) as a
+  form, and them, `mainRoads` and the nav checks as JSON.
 - **Preview**: a guide height field like the baker's pass 1 (elevation mapped to 3–40, a Gaussian of σ 12 units, fBm by relief,
   ridges and plateaus along their polylines, peaks as rounded cones, lakes flat with islands), shown as a hillshade lit from the
   north-west; recomputed 0.5 s after a change. The status bar shows every layer's value and the preview height under the cursor.
@@ -2254,8 +2260,80 @@ test world from `layers-test/`, a layer set in the same format (§3.1). (Step 2 
   height against its flow (arrow on the map); a river whose last point is not in a lake, on another river or at the map edge; a bad
   gorge range; islands outside their lake; sites outside the world, unnamed or overlapping (footprint radius by prefab and size); roads
   whose ends reach no site or road; every drawn road × river crossing with the automatic choice (bridge on a major river ≥ 6 wide,
-  otherwise a ford; at a gate its bridge) or its override; a work camp's access road: "stays on its own bank and joins …", or an **error** when nothing can be reached there (§8.0.10); references to unknown site ids.
+  otherwise a ford; at a gate its bridge) or its override; a work camp's access road: "stays on its own bank and joins …", or an **error** when nothing can be reached there (§8.0.10); references to unknown site ids, roads or crossings; spawn zones without animals.
+- **Bake** (`bakePanel.js`): **Bake region** (then click one of the 256-unit regions) and **Bake all** bake the saved map into `world-map/` through
+  `POST /api/bake` with a progress bar (unsaved changes are saved first, after a question). The result lies over the map: the baked ground
+  with hillshade (opacity; regions baked earlier than the rest are dimmed), the roads as they really run (violet) and the crossings (F ford, B
+  bridge, S stone bridge), and the baker's remarks, which jump to their place. Whether it is up to date with the saved map is shown.
 - **Saving** (Save / Ctrl+S, only the changed files; a warning before leaving with unsaved changes): `PUT /api/layers/<file>`
   (§28.5). A file changed on disk since it was loaded asks before overwriting. Without the dev server the editor is read-only; with
   an outdated one (started before `tools/devserver.js` changed) a red bar asks to restart it.
-- **Not yet** (they need the baker): "Bake region", the real baked hillshade and roads, "Play here".
+- **Not yet**: "Play here" (the game loads the large world from step 6 on).
+
+---
+
+## 38. The baked world (`tools/bake/`, `src/worldgen/chunkFormat.js`, `baked.js`, `src/world/bakedWorld.js`, ARCHITECTURE-WORLD.md §2)
+
+Migration step 5. The game no longer generates its world: `node tools/bake/bake.js` makes it once from the layer set (`layers-test/`) and
+writes it as files into `world/`, and the game loads them (all 16 chunks at start; streaming is step 6). `world/` is never committed:
+`spustit.bat` bakes it when it is missing or out of date, GitHub Actions bakes it for the deployed game.
+
+### 38.1 The baker (`tools/bake/bake.js`)
+- `node tools/bake/bake.js [--layers <dir>] [--out <dir>] [--region rx,rz …] [--workers N] [--exact | --compact] [--force] [--status [--json]]`.
+  Without options: `CONFIG.world.layers` → `CONFIG.world.baked`, nothing when it is up to date. `--status` only says so (exit code 0 / 1).
+- **One pipeline** (`src/worldgen/pipeline.js`): the passes of §3.1 as functions of one state `W` (`createWorld`), run by the baker, by the game
+  with `?generate`, and by the checks. What the site builders used to mark in the walk grid while building now comes from the plans
+  (`sites/marks.js`, `rocktownLayout.js`, `fordStones.js`, `worldgen/reeds.js`): the baker needs no three.js. New passes: `autoRoads.js`
+  (village links, §37), `navRules.js` (barriers), `spawnZones.js` with `habitat.js` (§38.4).
+- **Worker threads** (`pool.js`, `worker.js`; default: cores − 1, at most 8): the arrays lie in shared memory; passes by rows, placement by
+  chunks, the region files one by one. Marks are applied in a fixed order, so the number of workers changes nothing.
+- **Incremental**: the whole world is always generated (a road or river may cross many regions; it is the quick part), and a region's file is
+  written again only when what goes into it changed: `bake-cache.json` keeps a key per region, a hash of its fields with a margin of 16
+  units, its objects, crossings, rock and the generator's code. `--region` writes only the named regions; the others are marked
+  `stale` in the index when they would differ.
+- **Up to date?** (`inputs.js`): the index holds hashes of the layer files, of the configuration the generator reads (`genConfig`: `src/config.js`
+  and `data/`, without what only the game uses) and of the code (`codeFiles`), and the files' sizes; `verify.js` also compares the checksums.
+- **Tests**: `node tools/bake/test.js` (about 25 s) on a layer set made by `testLayers.js` (512 × 448, four regions, every prefab and param,
+  all nav rules, zones, a stream, a lake): 1, 2, 3 and 8 workers give the same bytes; a bake after a change = a full bake; region by region = a full
+  bake; the files read back give the same world; `verify.js` finds what is broken on purpose.
+
+### 38.2 The files
+- `index.json`: format, precision, seed, the hashes, size, project and vectors, sites with their chunks, roads, crossings, labels, spawn points, the
+  problems found, the regions (`file, bytes, hash, stale`), `plan` (the hash of the sites' plans). No date in it: the same inputs give the same bytes.
+- `regions/r_<rx>_<rz>.bin`: 4 × 4 chunks of 64 units, each a deflated record of sections (`chunkFormat.js` has the exact layout): the heights,
+  the water level, path / road / forest masks, colours, rock weights, the refined shore cells, shore distance and reeds, walk flags
+  (blocked, occupied, water, ford, roomy, bridge), the rock faces' vertices, the placed objects, site and spawn indices.
+- `coarse.bin`: heights and water every 4 units, the elevation layer, and the ground under the sites from before their stamps.
+- `preview/r_<rx>_<rz>.png`: 1 px = 1 unit, the ground colours with hillshade, for the map editor; not deployed. Our own PNG writer (`worldgen/png.js`).
+- **Precision** (`project.json` `bake.precision`, or the option): `exact` (the test world: every number as generated, 2.8 MB) or `compact` (the
+  default: 8 / 16-bit; heights in 1/256 unit; the test world 0.75 MB). In compact a field is rounded as soon as it is final, so the later
+  passes and the checks see the rounded world.
+- **Not stored**: grass, flowers, tufts and pebbles (drawn at load from their streams); the sites' geometry. The sites are planned again at load by
+  the same code on the kept ground; `plan` proves the plans are the baker's (a browser whose `Math.sin` rounds otherwise would
+  be reported in the console).
+
+### 38.3 Loading (`world/bakedWorld.js`, `world/landform.js`)
+- `<html data-world="baked">` makes the game load `CONFIG.world.baked`. **`?generate`** makes the world from the layers as before, **`?world=<folder>/`**
+  loads another folder. The tools' pages and Node generate, unless they set `CONFIG.world.fromBaked`.
+- **Missing, outdated, partly baked or damaged**: the loading screen says which, why and what to do (`spustit.bat`, or `node tools/bake/bake.js`), and the
+  boot stops. With the dev server there is a **Bake it now** button. The browser compares the configuration's hash itself; whether the
+  layers or the generator's code changed only the dev server can tell (`GET /api/bake`).
+- **The same world**: the regression check (§19.8), 2026-12-22, against the last commit: the baked and the `?generate` world have every data, scene
+  and shader hash identical, the 12 views within the ±1 GPU noise.
+- **Measured** (2026-12-22, 20 cores, app preview): bake 1.3–2.3 s with 8 workers (nothing to do: 0.2 s), 2.77 MB in `world/`; the game's load
+  (page to `window.game`, 4 runs each) 2.72–2.91 s generated, 2.21–2.36 s baked.
+
+### 38.4 Spawn zones and nav rules
+- **Zones** (`vectors.json` `spawnZones`, groups per 64 × 64 units by enemy kind) become spawn points with stable ids per chunk; what a group is
+  (count, habitat, spread, wander, whether it may stand near a settlement) is `spawning.groups` in `data/config.json`. The centipede is refused outside a
+  Hvozd and the rock town. The points are in the index and checked; the game does not use them yet (step 7), its own come from `spawners.json`.
+- **Barriers** block the cells steeper than 0.5 or above `minHeight` inside their polygon, but for their gates. **mustConnect** and **separate** are checked
+  by `verify.js` on the walk grid, on foot and mounted.
+
+### 38.5 The check (`tools/bake/verify.js`)
+`node tools/bake/verify.js [--world <dir>] [--quiet]`: index against files, sizes and checksums, the read-back walk grid and objects; roads, gates and crossings; nav
+rules; road-joined sites; spawn points; then every site as in §8.0.4, on the baked ground. Exit code 1 on a failure.
+
+### 38.6 Deploy (`.github/workflows/pages.yml`, `tools/pages.js`)
+On a push to `main`: parse check → bake → verify → `tools/pages.js` (refuses without `world/`; leaves out `preview/` and `bake-cache.json`) → Pages. No cache
+between runs: a whole bake takes seconds.

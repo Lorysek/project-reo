@@ -6,7 +6,6 @@
 import { clamp, lerp, smooth } from '../utils/math.js';
 
 // S: the shore params (CONFIG.terrain.shore); reedBeds: every lake's reed beds (worldgen/water.js makeReedBed)
-// Returns the RGBA bytes of the shore texture (distance, reeds, path mask), SNX × SNZ.
 export function computeShore(Wd, S, reedBeds = []) {
   const { SNX, SNZ, SDF, SREED, sAtX, sAtZ, NX, NZ, VNX, VNZ, SR, FVX, FC, FH, shoreCell, ox, oz, shoreRes: res, vx, vz } = Wd;
   const H = new Float32Array(SNX * SNZ), R = S.range[1] + 1, rc = Math.ceil(R / res);
@@ -27,12 +26,9 @@ export function computeShore(Wd, S, reedBeds = []) {
   for (let pass = 0; pass < S.blur; pass++) {
     for (let j = 0; j < SNZ; j++) for (let i = 0; i < SNX; i++) { let s = 0; for (let q = -2; q <= 2; q++) s += K[q + 2] * SDF[j * SNX + clamp(i + q, 0, SNX - 1)]; tmp[j * SNX + i] = s / 16; }
     for (let j = 0; j < SNZ; j++) for (let i = 0; i < SNX; i++) { let s = 0; for (let q = -2; q <= 2; q++) s += K[q + 2] * tmp[clamp(j + q, 0, SNZ - 1) * SNX + i]; SDF[j * SNX + i] = s / 16; } }
-  const data = new Uint8Array(SNX * SNZ * 4), [d0, d1] = S.range;
   for (let j = 0; j < SNZ; j++) for (let i = 0; i < SNX; i++) { const k = j * SNX + i, x = sAtX(i), z = sAtZ(j);
     let reed = 0; for (const b of reedBeds) { const Rd = b.info(x, z); if (Rd.m > 0) reed = Math.max(reed, Rd.m * (1 - smooth(Rd.W - 1.5, Rd.W + 1.5, Rd.din)) * smooth(-4, -2.5, Rd.din)); }   // reed shallows (and their bank)
-    SREED[k] = reed;
-    data[k * 4] = Math.round(clamp((SDF[k] - d0) / (d1 - d0), 0, 1) * 255); data[k * 4 + 1] = Math.round(SREED[k] * 255);
-    data[k * 4 + 2] = Math.round(clamp(Wd.pathMaskAt(x, z), 0, 1) * 255); data[k * 4 + 3] = 255; }
+    SREED[k] = reed; }
   // finer shore cells: heights follow the smooth field (h = water level + distance × local slope) right at the edge, blending back to
   // the coarse surface away from it and to exactly zero change on every vertex that touches a normal cell (no cracks)
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++)
@@ -47,6 +43,13 @@ export function computeShore(Wd, S, reedBeds = []) {
       const x = ox + fi * FC, z = oz + fj * FC, d = Wd.shoreDistAt(x, z);
       const g = clamp(Math.hypot(ch(x + 1.5, z) - ch(x - 1.5, z), ch(x, z + 1.5) - ch(x, z - 1.5)) / 3, .06, 1.2);
       FH[k] = lerp(ch(x, z), Wd.waterLevelAt(x, z) + d * g, Wd.sampleV(SW, x, z) * (1 - smooth(S.flatten[0], S.flatten[1], Math.abs(d)))); } }
+}
+// The RGBA bytes of the shore texture from the fields (distance, reeds, path mask), SNX × SNZ.
+export function shoreTexture(Wd, S) {
+  const { SNX, SNZ, SDF, SREED, sAtX, sAtZ } = Wd, data = new Uint8Array(SNX * SNZ * 4), [d0, d1] = S.range;
+  for (let j = 0; j < SNZ; j++) for (let i = 0; i < SNX; i++) { const k = j * SNX + i;
+    data[k * 4] = Math.round(clamp((SDF[k] - d0) / (d1 - d0), 0, 1) * 255); data[k * 4 + 1] = Math.round(SREED[k] * 255);
+    data[k * 4 + 2] = Math.round(clamp(Wd.pathMaskAt(sAtX(i), sAtZ(j)), 0, 1) * 255); data[k * 4 + 3] = 255; }
   return data;
 }
 

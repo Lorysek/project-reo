@@ -1,13 +1,13 @@
 // A ford (every vectors.json crossing of type ford; world/layout.js FORDS): stepping stones, foam rings, wading splashes.
 import * as THREE from 'three';
 import { pickR, rand, rr } from '../../utils/random.js';
-import { clamp } from '../../utils/math.js';
 import { hash2 } from '../../utils/noise.js';
 import { M4, jitter, merge, paint } from '../../utils/geometry.js';
 import { C, LAY } from '../../world/constants.js';
 import { matVC } from '../../world/materials.js';
 import { ChunkedInstances } from '../../world/chunks.js';
 import { fordAt } from '../../nav/ground.js';
+import { fordStones } from '../fordStones.js';
 import { heightAt, waterLevelAt } from '../../world/worldData.js';
 import { greyFace } from '../../world/rocks.js';
 import { _m, _q, _s } from '../../hero/effects.js';
@@ -17,25 +17,7 @@ import { _m, _q, _s } from '../../hero/effects.js';
    ===================================================================== */
 export const fordFX = [];   // one per ford: its stones, foam rings, splash drops, wading rings
 export function buildFord(scene, F) {
-  const A = LAY.ford; let u0 = null, u1 = null;
-  for (let u = -F.hl; u <= F.hl; u += .1) { const x = F.cx + F.ax * u, z = F.cz + F.az * u; if (heightAt(x, z) < waterLevelAt(x, z) - .02) { if (u0 === null) u0 = u; u1 = u; } }
-  const P = (u, t) => ({ x: F.cx + F.ax * u + F.tx * t, z: F.cz + F.az * u + F.tz * t });   // u = across the river, t = along the flow
-  const stones = [], fits = (x, z, r) => stones.every(s => Math.hypot(s.x - x, s.z - z) > s.r + r + .06), underwater = s => s.top < waterLevelAt(s.x, s.z);
-  // 1) a loose zig-zag line of stones across (purely decorative now: the hero wades)
-  for (let u = u0 + .35, t = rr(-1.2, 1.2), side = rand() < .5 ? 1 : -1; u < u1 - .15;) {
-    const p = P(u, t); stones.push({ ...p, u, t, r: rr(.32, .47), top: waterLevelAt(p.x, p.z) + rr(.12, .34), chain: true });
-    const step = rr(1.0, 1.45), ang = side * rr(.35, .9); side = -side;
-    u += step * Math.cos(ang); t = clamp(t + step * Math.sin(ang), -A.zone, A.zone); }
-  { const l = stones[stones.length - 1]; if (u1 + .3 - l.u > 1.4) { const u = u1 - .3, t = clamp(l.t + rr(-.4, .4), -A.zone, A.zone); const p = P(u, t); stones.push({ ...p, u, t, r: rr(.32, .45), top: waterLevelAt(p.x, p.z) + rr(.12, .3), chain: true }); } }   // close the last gap to the far bank
-  // 2) natural scatter around it: clusters, loners, big and small, a few just under the surface
-  const total = A.stones[0] + Math.floor(rand() * (A.stones[1] - A.stones[0] + 1));
-  for (let tries = 0; stones.length < total && tries < 800; tries++) {
-    const cl = rand() < .45 ? pickR(stones) : null, r = rand() < .25 ? rr(.6, .95) : rr(.2, .5);
-    const u = cl ? cl.u + rr(-1.4, 1.4) : rr(u0 - .2, u1 + .2), t = cl ? cl.t + rr(-1.4, 1.4) : rr(-A.zone, A.zone), p = P(u, t);
-    const wl = waterLevelAt(p.x, p.z);
-    if (Math.abs(t) > A.zone + .5 || heightAt(p.x, p.z) > wl - .05 || !fits(p.x, p.z, r)) continue;
-    const sub = stones.filter(underwater).length < A.submerged && rand() < .4;
-    stones.push({ ...p, u, t, r, top: sub ? wl - rr(.04, .12) : wl + rr(.05, .42) * (r > .6 ? 1.25 : 1) }); }
+  const A = LAY.ford, stones = fordStones(F, A, { heightAt, waterLevelAt }, { rand, rr, pick: pickR }), underwater = s => s.top < waterLevelAt(s.x, s.z);   // the first draws of the ford's stream
   F.stones = stones;   // big ones become obstacles in finalizeGrid, small/submerged ones are waded over
   const parts = [];
   for (const s of stones) {   // irregular boulders: varied facets, flattened tops, darker wet band at the waterline

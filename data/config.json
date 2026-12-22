@@ -151,7 +151,22 @@
   "spawning": {
     "minHeroDistance": 25,
     "screenMargin": 0.15,
-    "safeDistance": 30
+    "safeDistance": 30,
+    "groups": {
+      "_": "The groups of a spawn zone painted in the map editor (vectors.json spawnZones, fauna: groups per 64 x 64 chunk), by enemy kind. count = [min, max] animals in a group, habitat as in spawners.json, spread = spacing, wander = patrol radius, safe: false = may stand near a settlement",
+      "sheep": { "count": [2, 4], "habitat": "meadow", "spread": 1.6, "wander": 3, "safe": false },
+      "goat": { "count": [2, 4], "habitat": "meadow", "spread": 1.6, "wander": 4, "safe": false },
+      "cow": { "count": [2, 3], "habitat": "meadow", "spread": 2.2, "wander": 3, "safe": false },
+      "doe": { "count": [1, 3], "habitat": "forest", "spread": 2, "wander": 12, "safe": false },
+      "stag": { "count": [1, 1], "habitat": "forest", "spread": 2, "wander": 14, "safe": false },
+      "moose": { "count": [1, 1], "habitat": "deepForest", "spread": 2, "wander": 14, "safe": false },
+      "boar": { "count": [1, 2], "habitat": "deepForest", "spread": 2, "wander": 8 },
+      "wolf": { "count": [2, 3], "habitat": "deepForest", "spread": 1.8, "wander": 10 },
+      "bear": { "count": [1, 1], "habitat": "upland", "spread": 2, "wander": 8 },
+      "bandit": { "count": [2, 4], "habitat": "edge", "spread": 2.2, "wander": 6 },
+      "spider": { "count": [2, 3], "habitat": "rocks", "spread": 4, "wander": 6 },
+      "centipede": { "count": [1, 2], "habitat": "ravine", "spread": 5, "wander": 6 }
+    }
   },
   "npc": {
     "talkRange": 2.5,

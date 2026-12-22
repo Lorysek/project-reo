@@ -48,7 +48,7 @@ export function defaultProject() {
     version: 1, world: [...WORLD], pxPerUnit: PX_PER_UNIT,
     background: '/reference/mapa.jpg', backgroundOpacity: 0.85,
     region: [704, 512, 1600, 960],          // the first region (§10.1), screens x 11–24, z 8–14
-    snowLine: 30, maxHeight: MAX_HEIGHT,
+    snowLine: 30, maxHeight: MAX_HEIGHT, elevationBase: MIN_HEIGHT, elevationBlur: 12,
     bakeDefaults: { workers: 4 },
   };
 }
@@ -58,6 +58,8 @@ export const VECTOR_KINDS = {
   river:     { list: 'rivers', geom: 'line', label: 'River', color: '#2F6FB0' },
   ridge:     { list: 'ridges', geom: 'line', label: 'Ridge', color: '#7A4A22' },
   road:      { list: 'roads', geom: 'line', label: 'Road', color: '#9A6A2A' },
+  mainRoad:  { list: 'mainRoads', geom: 'line', label: 'Main road', color: '#6E3A12' },   // via site ids and points
+  navCheck:  { list: 'navRules', geom: 'line', label: 'Nav check', color: '#2E6E5A' },    // navRules mustConnect / separate: from a to b
   lake:      { list: 'lakes', geom: 'polygon', label: 'Lake', color: '#3C7FC0' },
   island:    { list: null, geom: 'polygon', label: 'Island', color: '#6E9A4A' },     // inside lakes[i].islands
   spawnZone: { list: 'spawnZones', geom: 'polygon', label: 'Spawn zone', color: '#B0402A' },
@@ -74,6 +76,7 @@ export const RIDGE_DEFAULTS = { height: 30, width: 24 };
 export const SITE_PREFABS = ['village', 'town', 'rocktown', 'lumbercamp', 'charcoal'];
 export const PREFAB_LABELS = { village: 'village (small circle)', town: 'town (black dot)', rocktown: 'rock town', lumbercamp: 'lumber camp (Dřevorubecký tábor)', charcoal: "charcoal burners' camp (Milířiště)" };
 export const SHELTERS = ['hut', 'tent', 'both'], KILNS = [3, 4, 5];
+export const NAV_CHECKS = [['mustConnect', 'must connect (a way there exists)'], ['separate', 'separate (no way but by …)']];
 export const LABEL_KINDS = ['region', 'mountains', 'forest', 'river', 'lake', 'place'];
 
 export function emptyVectors() {

@@ -68,14 +68,14 @@
 
 <main id="results" hidden>
   <h1>World-size benchmark</h1>
-  <div class="sub">Synthetic worlds from 1× to 25× today's area, built by the game's own modules: (A) the whole world at startup as today, (B) a chunk-streaming prototype. Run it in a normal browser window, plugged in, with nothing else heavy running.</div>
+  <div class="sub">Synthetic worlds from 1× to 25× today's area, built by the game's own modules: (A) the whole world at startup as today, (B) a chunk-streaming prototype, (C) today's world loaded from the baked files. Run it in a normal browser window, plugged in, with nothing else heavy running.</div>
 
   <section class="win">
     <div class="tools">
       <button class="primary" id="start">Spustit test</button>
-      <label title="Only the 1×, 4× and 16× worlds, both modes"><input type="checkbox" id="quick"> Rychlý test (1×, 4×, 16×)</label>
+      <label title="Only the 1×, 4× and 16× worlds"><input type="checkbox" id="quick"> Rychlý test (1×, 4×, 16×)</label>
       <label>Run length <select id="dur"><option value="60" selected>60 s (the benchmark)</option><option value="20">20 s (a shorter check)</option><option value="8">8 s (smoke test only)</option></select></label>
-      <label>Modes <select id="modes"><option value="AB" selected>A and B</option><option value="A">A only</option><option value="B">B only</option></select></label>
+      <label>Modes <select id="modes"><option value="ABC" selected>A, B and C</option><option value="AB">A and B</option><option value="A">A only</option><option value="B">B only</option><option value="C">C only (the baked 1× world)</option></select></label>
       <span class="note" id="estimate"></span>
     </div>
     <p class="note" style="margin: 8px 0 0">The page reloads itself between the cases (a fresh page per world: the memory of one case does not leak into the next). Keep the tab in front and the window size unchanged until the results come back. A case stops early, recorded as failed, when its load takes over 60 s, the JS heap passes 1.5 GB or the average FPS falls under 25; the larger sizes of that mode are then skipped. If the tab crashes (out of memory), reload it: the case is recorded as crashed and the queue goes on.</p>

@@ -1,5 +1,6 @@
 @echo off
-rem Opens the game in the default browser.
+rem Opens the game in the default browser. First the world is baked if it is missing or out of date (after a change of the map layers,
+rem of the settlements in data\ or of the generator).
 rem If the dev server already runs on port 3000 (started by spustit.bat, tabulky.bat or editor.bat), only the browser is opened;
 rem otherwise the local dev server (node tools\devserver.js, port 3000) is started in this window first.
 rem A dev server started before tools\devserver.js changed is detected (node tools\devserver.js --check): restart it then.
@@ -14,6 +15,14 @@ if errorlevel 1 (
   echo Node.js was not found. Install it ^(https://nodejs.org^), then run this file again.
   pause
   exit /b 1
+)
+
+rem the baked world the game loads (world\, tools\bake\bake.js): made when it is missing or out of date, else this takes a moment only
+node tools\bake\bake.js
+if errorlevel 1 (
+  echo.
+  echo The world could not be baked: the message above says why. The game will not start without it.
+  pause
 )
 
 rem errorlevel: 0 = the dev server runs and is current, 1 = it runs but is an older version, 2 = another program, 3 = nothing

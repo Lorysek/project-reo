@@ -7,15 +7,19 @@ import { RGB } from './colors.js';
 import { GROUND } from './layers.js';
 import { streamOf } from './rng.js';
 
+const REGION = 256;   // units (chunkFormat.js: 4 × 4 chunks of 64)
 // RF: CONFIG.layout.rockFaces; hooks.earthworks(x, z) → 0…1 (no rock on ramparts and ditches)
 export function createRockFaces(Wd, L, RF, noise, C, seed, hooks = {}) {
   const { TH, TPM, TRD, TRH, TCUT, RW, WV, rockCell, NX, NZ, VNX, VNZ, vx, vz, cell, ox, oz } = Wd, { hash2, vnoise, fbm } = noise;
-  function compute() {
-    for (let j = 0; j < VNZ; j++) for (let i = 0; i < VNX; i++) { const k = j * VNX + i, x = vx(i), z = vz(j), h = TH[k], wl = Wd.waterLevelAt(x, z);
+  const compute = () => { weights(); cells(); };
+  function weights([j0, j1] = [0, VNZ]) {   // rows j0 … j1: the part to do
+    for (let j = j0; j < j1; j++) for (let i = 0; i < VNX; i++) { const k = j * VNX + i, x = vx(i), z = vz(j), h = TH[k], wl = Wd.waterLevelAt(x, z);
       const slope = Wd.vertexSlope(k, i, j), ew = hooks.earthworks ? hooks.earthworks(x, z) : 0;
       const sand = smooth(.2, .5, L.classWeight('ground', GROUND.sandstone, x, z));   // sandstone towers stand there instead (the rock town)
       RW[k] = smooth(RF.slope[0], RF.slope[1], slope) * (1 - ew) * (1 - sand) * smooth(wl + .4, wl + 1.4, h) * (1 - smooth(.05, .3, TPM[k]))
         * (1 - smooth(.04, .25, TCUT[k])) * smooth(TRH[k] + 4, TRH[k] + 8, TRD[k]); }   // not on path cuttings or river banks
+  }
+  function cells() {
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const a = j * VNX + i; if (!Wd.shoreCell[j * NX + i] && Math.max(RW[a], RW[a + 1], RW[a + VNX], RW[a + VNX + 1]) > .04) rockCell[j * NX + i] = 1; }
     for (let j = 0; j < VNZ; j++) for (let i = 0; i < VNX; i++) { let all = true;   // weight is 0 on any vertex touching a non-rock cell → seamless border
       for (const [di, dj] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) { const ci = i + di, cj = j + dj; if (ci < 0 || cj < 0 || ci >= NX || cj >= NZ || !rockCell[cj * NX + ci]) { all = false; break; } }
@@ -32,8 +36,12 @@ export function createRockFaces(Wd, L, RF, noise, C, seed, hooks = {}) {
   }
   const RFEAT = new Map(), FBK = 8, fbKey = (x, z) => Math.floor((z - oz) / FBK) * 1000 + Math.floor((x - ox) / FBK);
   let shade = .5;
-  function setupFeatures() {   // sparse ledges, bulges/slabs, gullies & cracks, bucketed by 8-unit squares (one derived stream)
-    RFEAT.clear(); const R = streamOf(seed, 'rockFeatures').rand, cells = []; for (let k = 0; k < NX * NZ; k++) if (rockCell[k]) cells.push(k);
+  // sparse ledges, bulges/slabs, gullies & cracks, bucketed by 8-unit squares; every region of the world has a stream of its own (the first one
+  // the plain 'rockFeatures': all of the 256 test world), so a change in one region leaves the others' rock as it was
+  function setupFeatures() { RFEAT.clear(); const n = Math.round(REGION / cell);
+    for (let rz = 0; rz * n < NZ; rz++) for (let rx = 0; rx * n < NX; rx++) regionFeatures(rx || rz ? streamOf(seed, 'rockFeatures', rx, rz).rand : streamOf(seed, 'rockFeatures').rand, rx * n, rz * n, Math.min(NX, (rx + 1) * n), Math.min(NZ, (rz + 1) * n)); }
+  function regionFeatures(R, i0, j0, i1, j1) {
+    const cells = []; for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) if (rockCell[j * NX + i]) cells.push(j * NX + i);
     if (!cells.length) return;
     const n = cells.length, rv = (a, b) => a + (b - a) * R(), ch = Wd.coarseHeightAt;
     const add = (f, x, z, r) => { for (let bz = Math.floor((z - r - oz) / FBK); bz <= Math.floor((z + r - oz) / FBK); bz++) for (let bx = Math.floor((x - r - ox) / FBK); bx <= Math.floor((x + r - ox) / FBK); bx++) {
@@ -91,5 +99,14 @@ export function createRockFaces(Wd, L, RF, noise, C, seed, hooks = {}) {
     tc.setRGB(vc[0], vc[1], vc[2]); out.copy(tc.lerp(out, smooth(0, .35, w)));                                      // blend into the surrounding ground
     return [x + (vnoise(x * .9 + 5, z * .9) - .5) * J, y, z + (vnoise(x * .9, z * .9 + 9) - .5) * J, w];
   }
-  return { compute, setupFeatures, rockDisp, rockY, rockNormalY, rockVertex };
+  // The mesh of the rock cells i0 … i1 × j0 … j1: S × S quads per cell on a lattice whose points are shared. vertex(x, z) → anything (rockVertex, or the
+  // next vertex of a baked list) is asked once per lattice point, in one fixed order; → { verts, index: three per triangle }, or null without a rock cell
+  function lattice(i0, j0, i1, j1, S, vertex) {
+    const st = cell / S, cache = new Map(), verts = [], index = [];
+    const V = (x, z) => { const key = Math.round((x - ox) / st) * 100003 + Math.round((z - oz) / st); let v = cache.get(key); if (v === undefined) { v = verts.length; verts.push(vertex(x, z)); cache.set(key, v); } return v; };
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { if (!rockCell[j * NX + i]) continue;
+      for (let sj = 0; sj < S; sj++) for (let si = 0; si < S; si++) { const x0 = vx(i) + si * st, z0 = vz(j) + sj * st, a = V(x0, z0), b = V(x0, z0 + st), c = V(x0 + st, z0 + st), d = V(x0 + st, z0); index.push(a, b, d, b, c, d); } }
+    return index.length ? { verts, index } : null;
+  }
+  return { compute, weights, cells, setupFeatures, lattice, featuresAt: (x, z) => RFEAT.get(fbKey(x, z)) || [], rockDisp, rockY, rockNormalY, rockVertex };
 }

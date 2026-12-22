@@ -7,6 +7,7 @@
 import { decodePng, toChannels } from './png.js';
 import { clamp, lerp } from '../utils/math.js';
 import { siteRadius } from '../sites/siteRadius.js';
+import { autoRoads } from './autoRoads.js';
 
 export const RASTERS = [
   { id: 'elevation', file: 'elevation.png', channels: 1 }, { id: 'relief', file: 'relief.png', channels: 1 },
@@ -65,11 +66,12 @@ export function makeLayerSet(project, vectors, rasters, { worldSize = null, prob
     sites: arr(V.sites).map(s => ({ ...s, ...P([s.x, s.z]), params: s.params || {} })),
     labels: arr(V.labels).map(l => ({ ...l, ...P([l.x, l.z]) })),
     spawnZones: arr(V.spawnZones).map(s => ({ ...s, poly: arr(s.polygon).map(P) })),
-    navRules: arr(V.navRules),
+    navRules: arr(V.navRules).map(n => ({ ...n, ...(n.polygon ? { poly: arr(n.polygon).map(P) } : {}), ...(n.a != null ? { a: via(n.a) } : {}), ...(n.b != null ? { b: via(n.b) } : {}), gates: arr(n.gates).map(via), unless: arr(n.unless).map(via) })),
   };
   // a drawn road (its points are places, not names) that ends on a settlement or a work camp is that site's road: it comes in by its gate or its way in
   for (const r of [...norm.roads, ...norm.mainRoads]) for (const i of [0, r.via.length - 1]) { const p = r.via[i]; if (!p || typeof p === 'string') continue;
     const s = norm.sites.find(s => s.prefab !== 'rocktown' && Math.hypot(s.x - p.x, s.z - p.z) < siteRadius(s)); if (s && typeof r.via[i ? i - 1 : 1] !== 'string') r.via[i] = s.id; }
+  norm.roads.push(...autoRoads(norm, V.autoRoads));   // the village links the set asks for, as if they had been drawn
   return { project, vectors, rasters, problems, scale, origin: [ox, oz], size: [W * scale, H * scale], upp, value, classWeight, classAt, V: norm,
     site: id => norm.sites.find(s => s.id === id) || null, crossing: id => norm.crossings.find(c => c.id === id) || null };
 }

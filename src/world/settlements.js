@@ -5,6 +5,7 @@
 // after death. getSettlements() resolves on first use, after the walk grid exists (the respawn point snaps to the nearest free
 // cell); settlementDefs() only needs the planned sites. No `rand`.
 import { CONFIG } from '../config.js';
+import { resolveSettlements } from '../sites/settlements.js';
 import { SITES } from './sites.js';
 import { cellCenter, cellOf, nearestFree } from '../nav/grid.js';
 
@@ -13,13 +14,7 @@ let defs = null, list = null, of = null;   // of: the sites they were made from 
 // → [{ id (the site's), name, type ('village' | 'town'), x, z, radius, respawnAt: { x, z }, firePit: { x, z } }] in world coordinates
 export function settlementDefs() {
   if (defs && of === SITES) return defs;
-  of = SITES; list = null;
-  const data = new Map(CONFIG.settlements.map(S => [S.site, S]));
-  for (const S of CONFIG.settlements) if (!SITES.byId[S.site]) console.warn(`[settlements] data/settlements.json: no site "${S.site}"`);
-  defs = SITES.settlements.map(P => { const S = data.get(P.id) || {}, own = P.net || P.banks, O = own ? P.at : P, spot = own ? P.firePit || P.net?.centre || P.banks.C : P;   // a town on streets: its fire pit on the market, a village on both banks: on its green, unless the data says where
-    const at = v => { const p = { x: O.x + (v?.[0] ?? 0), z: O.z + (v?.[1] ?? 0) }; if (!own || (v && !(P.river?.clear(p.x, p.z) < 2) && !P.banks?.onWay(p.x, p.z))) return p;
-      if (v) console.warn(`[settlements] ${P.id}: a point of data/settlements.json lies in the river${P.banks ? ', in the ford or on a lane' : ''}, the ${P.net ? 'market' : 'green'} is used`); return { x: spot.x, z: spot.z }; };
-    return { id: P.id, name: S.name || P.name, type: P.prefab, x: P.x, z: P.z, radius: S.radius ?? P.settlement.radius, respawnAt: at(S.respawnPoint), firePit: at(S.firePit) }; });
+  of = SITES; list = null; defs = resolveSettlements(SITES, CONFIG.settlements, m => console.warn('[settlements]', m));
   return defs;
 }
 

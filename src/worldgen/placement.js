@@ -5,17 +5,27 @@
 // the pass's marks reach the walk grid when the pass ends (two objects of one pass may touch across a chunk border).
 // Output: instance records { set, v (variant), x, y, z, ry, sx, sy, sz, col: [r, g, b] (tint), rx, rz, fc (flower colour) } that the
 // game turns into instanced meshes; nothing here knows about three.js.
+// The passes come in groups (PASSES): the rocks, the rock faces' details and the plants mark the walk grid and are baked as instances; the scatter
+// (grass, flowers, bank tufts and pebbles) marks nothing and is not baked: the game draws it again from the baked fields (chunkFormat.js).
+// The baker runs a pass over the chunks in several workers (runPass on a part of the chunks, then applyMarks of all their marks).
 import { clamp, lerp, smooth } from '../utils/math.js';
 import { GROUND } from './layers.js';
 import { streamOf } from './rng.js';
+
+export const PASSES = {
+  rocks: ['rocks-area', 'rocks-cliff', 'rocks-top', 'rocks-meadow', 'rocks-river', 'rocks-loose'],
+  faces: ['rockface-outcrops', 'rockface-scree', 'rockface-plants'],
+  plants: ['trees', 'bushes'],
+  scatter: ['grass', 'flowers', 'bank'],
+};
 
 const CH = 64;   // chunk size (units)
 
 // The forest density 0…1: the forest layer (all four types), cleared along rivers, lakes and roads, where clear.png says so, where
 // the sites keep it out (hooks.forest(x, z) → factor), and on steep slopes.
-export function computeForest(Wd, L, hooks = {}) {
-  const { TFM, TPM, TRD, TRH, TH, VNX, VNZ, vx, vz } = Wd, lakes = hooks.lakes || [];
-  for (let j = 0; j < VNZ; j++) for (let i = 0; i < VNX; i++) { const k = j * VNX + i, x = vx(i), z = vz(j);
+export function computeForest(Wd, L, hooks = {}, [j0, j1] = [0, Wd.VNZ]) {   // rows j0 … j1: the part to do
+  const { TFM, TPM, TRD, TRH, VNX, vx, vz } = Wd, lakes = hooks.lakes || [];
+  for (let j = j0; j < j1; j++) for (let i = 0; i < VNX; i++) { const k = j * VNX + i, x = vx(i), z = vz(j);
     let f = Math.min(1, L.value('forest', x, z, 0) + L.value('forest', x, z, 1) + L.value('forest', x, z, 2) + L.value('forest', x, z, 3));
     f *= 1 - L.value('clear', x, z);
     if (hooks.forest) f *= hooks.forest(x, z);
@@ -39,21 +49,25 @@ function localOcc(Wd, C, cell = 1) {
 //        and trees out, treeOut(x, z), bushOut(x, z) }, D: densities (CONFIG.worldgen), up(x, z) → 0 lowland … 1 upland,
 //        water (worldgen/water.js), rock (worldgen/rockFaces.js), bankEdge, C (palette, for the flower colours: count only) }
 export function createPlacement(Wd, ctx) {
-  const { seed, L, nav, D } = ctx, hooks = ctx.hooks || {}, out = [], chunks = Wd.chunks(CH), border = 4;
+  const { L, nav, D } = ctx, hooks = ctx.hooks || {}, chunks = Wd.chunks(CH), border = 4, passes = {};
   const inside = (x, z, m = border) => x > Wd.ox + m && z > Wd.oz + m && x < Wd.ox + Wd.sx - m && z < Wd.oz + Wd.sz - m;
   const clearAt = (x, z) => L.value('clear', x, z);
-  // one pass: fn(C, R, place) per chunk; place(rec, { occ, block }) checks nothing, it records the marks (applied after the pass)
-  function pass(name, fn) {
-    const marks = [], before = out.length;
-    for (const C of chunks) {
-      const R = streamOf(seed, name, C.cx, C.cz), loc = localOcc(Wd, C);
+  // one pass: fn(C, R, can, put) per chunk; put(rec, occ, block) checks nothing, it records the marks (applied after the pass)
+  const pass = (name, fn) => { passes[name] = fn; };
+  // → { recs: the chunks' records in their order, marks: [x, z, r, blocked?] }; the walk grid is not touched
+  function runPass(name, list = chunks) {
+    const marks = [], recs = [];
+    for (const C of list) {
+      const R = streamOf(ctx.seed, name, C.cx, C.cz), loc = localOcc(Wd, C);
       const can = (x, z, r) => nav.canPlace(x, z, r) && loc.can(x, z, r);
-      const put = (rec, occ = 0, block = 0) => { out.push(rec); if (occ) { loc.mark(rec.x, rec.z, occ); marks.push([rec.x, rec.z, occ, 0]); } if (block) marks.push([rec.x, rec.z, block, 1]); };
-      fn(C, R, can, put);
+      const put = (rec, occ = 0, block = 0) => { recs.push(rec); if (occ) { loc.mark(rec.x, rec.z, occ); marks.push([rec.x, rec.z, occ, 0]); } if (block) marks.push([rec.x, rec.z, block, 1]); };
+      passes[name](C, R, can, put);
     }
-    for (const [x, z, r, b] of marks) b ? nav.markBlocked(x, z, r) : nav.markOccupied(x, z, r);
-    return out.length - before;
+    return { recs, marks };
   }
+  const applyMarks = marks => { for (const [x, z, r, b] of marks) b ? nav.markBlocked(x, z, r) : nav.markOccupied(x, z, r); };
+  // a whole group (PASSES), pass by pass → its records
+  const group = name => PASSES[name].flatMap(p => { const { recs, marks } = runPass(p); applyMarks(marks); return recs; });
   const tint = (R, t) => [1 + (R.rand() - .5) * t, 1 + (R.rand() - .5) * t, 1 + (R.rand() - .5) * t];
   // the summed weight of a chunk's 1-unit cells and a sampler that returns points with probability ∝ weight
   const weightOf = (C, w) => { let s = 0; for (let z = C.z0 + .5; z < C.z1; z++) for (let x = C.x0 + .5; x < C.x1; x++) s += w(x, z); return s; };
@@ -62,7 +76,7 @@ export function createPlacement(Wd, ctx) {
   const minGround = (x, z, r) => { let m = Wd.heightAt(x, z); for (let a = 0; a < 6.28; a += 1.05) m = Math.min(m, Wd.heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r)); return m; };
 
   /* ---------- grey rocks (grey rock ground, cliffs, high tops, meadow groups, river banks, loose) ---------- */
-  function greyRocks() {
+  {
     const dry = (x, z) => inside(x, z) && Wd.pathMaskAt(x, z) < .05 && Wd.heightAt(x, z) > Wd.waterLevelAt(x, z) + .6 && clearAt(x, z) < .5 && !hooks.exclude?.(x, z);
     const outcrop = (R, can, put, x, z, r, h) => { if (!can(x, z, r)) return false;
       put({ set: 'outcrop', v: R.int(3), x, y: minGround(x, z, r * .8) - .3, z, ry: R.rr(0, 6.28), sx: r, sy: h, sz: r * R.rr(.75, 1.1), col: tint(R, .08), rx: R.rr(-.08, .08), rz: R.rr(-.08, .08) }, r + .6, r * .95); return true; };
@@ -96,31 +110,31 @@ export function createPlacement(Wd, ctx) {
   }
 
   /* ---------- rock faces: embedded outcrops & slabs, scree at the foot and on ledges, grass & bushes on ledges ---------- */
-  function rockFaceDecor() {
-    const rk = ctx.rock, { rockCell, NX, cell } = Wd;
+  {
+    const { rockCell, NX, cell } = Wd;
     const cellsOf = C => { const out = []; for (let j = Math.floor((C.z0 - Wd.oz) / cell); j < Math.floor((C.z1 - Wd.oz) / cell); j++) for (let i = Math.floor((C.x0 - Wd.ox) / cell); i < Math.floor((C.x1 - Wd.ox) / cell); i++) if (rockCell[j * NX + i]) out.push(j * NX + i); return out; };
     const inCell = (R, cells) => { const c = R.pick(cells); return [Wd.vx(c % NX) + R.rand() * cell, Wd.vz(Math.floor(c / NX)) + R.rand() * cell]; };
     pass('rockface-outcrops', (C, R, can, put) => { const cells = cellsOf(C); if (!cells.length) return; const n = count(R, cells.length * D.faceOutcrops);
       for (let i = 0, t = 0; i < n && t < n * 60; t++) { const [x, z] = inCell(R, cells); if (Wd.sampleV(Wd.WV, x, z) < .5 || !can(x, z, 1)) continue; const r = R.rr(.8, 1.8);
-        put({ set: 'outcrop', v: R.int(3), x, y: rk.rockY(x, z) - r * .6, z, ry: R.rr(0, 6.28), sx: r, sy: R.rr(.6, 1.4), sz: r * R.rr(.6, 1), col: tint(R, .08), rx: R.rr(-.25, .25), rz: R.rr(-.25, .25) }, r); i++; } });
+        put({ set: 'outcrop', v: R.int(3), x, y: ctx.rock.rockY(x, z) - r * .6, z, ry: R.rr(0, 6.28), sx: r, sy: R.rr(.6, 1.4), sz: r * R.rr(.6, 1), col: tint(R, .08), rx: R.rr(-.25, .25), rz: R.rr(-.25, .25) }, r); i++; } });
     pass('rockface-scree', (C, R, can, put) => { const cells = cellsOf(C); if (!cells.length) return; const n = count(R, cells.length * D.faceScree);
       for (let i = 0, t = 0; i < n && t < n * 20; t++) { let [x, z] = inCell(R, cells);
         if (R.rand() < .6) {   // roll downslope to the foot of the face
           for (let s = 0; s < 14; s++) { const gx = Wd.heightAt(x + .5, z) - Wd.heightAt(x - .5, z), gz = Wd.heightAt(x, z + .5) - Wd.heightAt(x, z - .5), gl = Math.hypot(gx, gz) || 1; x -= gx / gl * .5; z -= gz / gl * .5; if (Wd.sampleV(Wd.RW, x, z) < .1) break; }
           if (Wd.sampleV(Wd.RW, x, z) > .25 || Wd.slopeAt(x, z) > .5 || Wd.heightAt(x, z) < Wd.waterLevelAt(x, z) + .3 || Wd.pathMaskAt(x, z) > .3) continue;
           const s = R.rr(.12, .38); put({ set: 'boulder', v: R.int(3), x, y: Wd.heightAt(x, z) - s * .3, z, ry: R.rr(0, 6), sx: s, sy: s * .7, sz: s, col: tint(R, .1) }); }
-        else { if (rk.rockNormalY(x, z) < .85) continue; const s = R.rr(.1, .28); put({ set: 'boulder', v: R.int(3), x, y: rk.rockY(x, z) - s * .25, z, ry: R.rr(0, 6), sx: s, sy: s * .7, sz: s, col: tint(R, .1) }); }   // on ledges
+        else { if (ctx.rock.rockNormalY(x, z) < .85) continue; const s = R.rr(.1, .28); put({ set: 'boulder', v: R.int(3), x, y: ctx.rock.rockY(x, z) - s * .25, z, ry: R.rr(0, 6), sx: s, sy: s * .7, sz: s, col: tint(R, .1) }); }   // on ledges
         i++; } });
     pass('rockface-plants', (C, R, can, put) => { const cells = cellsOf(C); if (!cells.length) return; const n = count(R, cells.length * D.facePlants);
-      for (let i = 0, t = 0; i < n && t < n * 25; t++) { const [x, z] = inCell(R, cells); if (rk.rockNormalY(x, z) < .86 || Wd.sampleV(Wd.WV, x, z) < .3) continue;
-        const y = rk.rockY(x, z) - .03, s = R.rr(.7, 1.1);
+      for (let i = 0, t = 0; i < n && t < n * 25; t++) { const [x, z] = inCell(R, cells); if (ctx.rock.rockNormalY(x, z) < .86 || Wd.sampleV(Wd.WV, x, z) < .3) continue;
+        const y = ctx.rock.rockY(x, z) - .03, s = R.rr(.7, 1.1);
         if (R.rand() < .18) put({ set: 'bush', v: R.int(2), x, y: y - .05, z, ry: R.rr(0, 6.28), sx: s * .8, sy: s * .7, sz: s * .8, col: tint(R, .14) });
         else put({ set: 'grass', v: 0, x, y, z, ry: R.rr(0, 6.28), sx: s, sy: s * R.rr(.8, 1.2), sz: s, col: tint(R, .16) });
         i++; } });
   }
 
   /* ---------- vegetation: trees by forest type, bushes, grass, flowers, bank tufts and pebbles ---------- */
-  function vegetation() {
+  {
     const ground = (x, z, maxSlope = .75) => Wd.heightAt(x, z) > Wd.waterLevelAt(x, z) + .6 && Wd.pathMaskAt(x, z) < .05 && Wd.slopeAt(x, z) < maxSlope;
     const sandCore = (x, z) => smooth(.3, .9, L.classWeight('ground', GROUND.sandstone, x, z));   // thinner among the sandstone towers so they stay readable
     pass('trees', (C, R, can, put) => {
@@ -164,5 +178,5 @@ export function createPlacement(Wd, ctx) {
       for (let i = 0, t = 0; i < np && t < np * 30; t++) { const p = spot(); if (!p) continue; const s = R.rr(.05, .13);
         put({ set: 'pebble', v: 0, x: p[0], y: Wd.heightAt(p[0], p[1]) + s * .15, z: p[1], ry: R.rr(0, 6.28), sx: s, sy: s * R.rr(.5, .8), sz: s * R.rr(.8, 1.2), col: tint(R, .2) }); i++; } });
   }
-  return { out, greyRocks, rockFaceDecor, vegetation };
+  return { chunks, runPass, applyMarks, group };
 }

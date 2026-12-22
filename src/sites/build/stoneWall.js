@@ -11,7 +11,6 @@ import { C } from '../../world/constants.js';
 import { matVC } from '../../world/materials.js';
 import { chunkOf } from '../../world/chunks.js';
 import { heightAt } from '../../world/worldData.js';
-import { markBlocked } from '../../nav/grid.js';
 import { runFace, stoneLine } from '../stoneWall.js';
 import { StoneSink, copingStones, dryStoneFace, stoneBlock } from './dryStone.js';
 import { LOOK, shieldGeo } from './look.js';
@@ -45,14 +44,13 @@ export function buildStoneWall(T, posts, statics) {
           parts.push(logGeo(up(u0, s1 - .06, .08), up(u, s1 - .06, .08), .12, C.woodLight)); { const q = F.point(u, s1 - .1), dy = heightAt(q.x, q.z) - F.y1(u); if (i % 2 || dy < -.6) parts.push(logGeo(up(u, s1 - .1, Math.min(-.7, dy - .3)), up(u, s1 - .1, .3), .08, C.wood)); } }
         prevW = w; }
       statics.add(merge(parts), top[0], top[2]); }
-    for (let u = 0; u <= F.L; u += .4) for (const s of [0, KF.foot - .2]) { const p = F.point(u, s); markBlocked(p.x, p.z, .35); }
     for (let k = 1, m = Math.max(1, Math.round(F.L / line.length * K.walk.stairs)); k <= m; k++) { const u = F.L * (k - .5) / m; if (F.walk(u) && F.L > 8) statics.add(...logSteps(F, u, K)); }
   }
   for (const { geo, x, z } of sink.build()) statics.add(geo, x, z);
   // the last stretch into the river: stakes, as a palisade has them
   const P = T.K.ring.posts; let last = -9;
   for (const q of line.samples) { if (!q.stakes || q.u - last < P.spacing) continue; last = q.u; const p = q.F.P;
-    posts.add(p.x, heightAt(p.x, p.z) - .3, p.z, rr(0, 6), P.girth * rr(.9, 1.1), P.height * rr(.8, 1.05), P.girth * rr(.9, 1.1), 0, wood().clone().multiplyScalar(rr(.9, 1.1)), rr(-.05, .05), rr(-.05, .05)); markBlocked(p.x, p.z, .32); }
+    posts.add(p.x, heightAt(p.x, p.z) - .3, p.z, rr(0, 6), P.girth * rr(.9, 1.1), P.height * rr(.8, 1.05), P.girth * rr(.9, 1.1), 0, wood().clone().multiplyScalar(rr(.9, 1.1)), rr(-.05, .05), rr(-.05, .05)); }
 }
 // log steps laid on the rampart's inner slope, up to the wall-walk → [geometry, x, z]
 function logSteps(F, u, K) {

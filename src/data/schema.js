@@ -187,7 +187,7 @@ export const CONFIG_SHAPE = {
   trade: { buyMany: 'int>0', sellRatio: '0..1', confirmValue: N, buyback: 'int>0' },
   cooking: { time: P, maxStack: 'int>0', range: P, input: 'text', output: 'text' },
   death: { fadeDelay: N, fadeTime: N, holdTime: N, wakeFade: N, health: '0..1', message: 'text' },
-  spawning: { minHeroDistance: N, screenMargin: N, safeDistance: N },
+  spawning: { minHeroDistance: N, screenMargin: N, safeDistance: N, groups: 'spawnGroups' },
   npc: { talkRange: P, leaveRange: P },
   mount: { range: P, reachBonus: N, hitchRange: N, walkSpeed: P },
   testMerchant: 'bool',

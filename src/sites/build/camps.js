@@ -11,7 +11,6 @@ import { M4, jitter, merge, paint } from '../../utils/geometry.js';
 import { C } from '../../world/constants.js';
 import { ChunkedMerge } from '../../world/chunks.js';
 import { heightAt } from '../../world/worldData.js';
-import { GN, cellCenter, forCircle, markBlocked, markOccupied, markRect, occupied } from '../../nav/grid.js';
 import { logGeo } from './stoneWall.js';
 import { campFires } from './firePits.js';
 import { buildCampSmoke } from './campSmoke.js';
@@ -23,15 +22,12 @@ export function buildCamp(scene, P) {
   const statics = new ChunkedMerge(), smoke = [], K = P.K;
   for (const q of P.items) { const make = THINGS[q.kind](q, P), m = q.pad || UPRIGHT.has(q.kind) ? M4(q.x, heightAt(q.x, q.z), q.z, 0, q.ry, 0) : lay(q);
     for (const s of make.smoke || []) { const p = new THREE.Vector3(s[0], s[1], s[2]).applyMatrix4(m); smoke.push({ x: p.x, y: p.y, z: p.z, k: s[3] }); }
-    statics.add(merge(make.parts), q.x, q.z, m);
-    if (q.r) { markBlocked(q.x, q.z, q.r + (q.kind === 'stump' ? 0 : .1)); markOccupied(q.x, q.z, q.r + .5); } else { markRect(q.x, q.z, q.w / 2, q.d / 2, q.ry, .1); } }
-  const F = P.fire, y = heightAt(F.x, F.z); statics.add(merge(fireParts()), F.x, F.z, M4(F.x, y, F.z, 0, rr(0, 6), 0)); markBlocked(F.x, F.z, F.r + .15); markOccupied(F.x, F.z, F.r + .8); smoke.push({ x: F.x, y: y + 1.1, z: F.z, k: .8 });
+    statics.add(merge(make.parts), q.x, q.z, m); }
+  const F = P.fire, y = heightAt(F.x, F.z); statics.add(merge(fireParts()), F.x, F.z, M4(F.x, y, F.z, 0, rr(0, 6), 0)); smoke.push({ x: F.x, y: y + 1.1, z: F.z, k: .8 });
   const flames = [], m1 = new THREE.MeshBasicMaterial({ color: C.flameOuter }), m2 = new THREE.MeshBasicMaterial({ color: C.flameInner });
   for (let i = 0; i < 4; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(.2 - i * .035, .62 - i * .08, 5), i % 2 ? m2 : m1); f.position.set(F.x + rr(-.09, .09), y + .4, F.z + rr(-.09, .09)); f.rotation.y = rr(0, 6); scene.add(f); flames.push(f); }
   campFires.push({ id: P.id, flames });
   chips(statics, P); statics.build(scene); buildCampSmoke(scene, smoke, CONFIG.sites.campSmoke);
-  // no grass on the trodden ground and the soot
-  forCircle(P.x, P.z, P.ring.reach + 2, k => { const x = cellCenter(k % GN), z = cellCenter(Math.floor(k / GN)); if (P.trodden(x, z) > .55 || P.items.some(q => q.kind === 'kiln' && Math.hypot(x - q.x, z - q.z) < q.r + K.soot * .7)) occupied[k] = 1; });
 }
 const UPRIGHT = new Set(['stump', 'block', 'barrel', 'tools']);   // these stand straight on any ground
 // a thing lying on the ground as it slopes: turned by ry, then tilted with the ground under its footprint

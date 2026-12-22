@@ -10,7 +10,6 @@ import { C } from '../../world/constants.js';
 import { matVC } from '../../world/materials.js';
 import { ChunkedInstances } from '../../world/chunks.js';
 import { heightAt } from '../../world/worldData.js';
-import { GN, cellCenter, forCircle, markBlocked, markOccupied, markRect, occupied } from '../../nav/grid.js';
 import { buildCourt, buildGranary } from './court.js';
 import { buildFirePit } from './firePits.js';
 import { workshopGeo } from './town.js';
@@ -37,13 +36,12 @@ export function updateSmoke(t) { smokeTime.value = t;
     s.m.scale.setScalar(.12 + p * .45); s.m.rotation.set(p * 3, p * 2, 0); s.m.material.opacity = Math.sin(Math.PI * p) * .2; }
 }
 export function buildHouse(scene, H) {
-  if (H.type === 'workshop') return placeProp(scene, [workshopGeo(H)], H.x, H.z, H.ry), markRect(H.x, H.z, H.w / 2 + .3, H.d / 2 + .3, H.ry);
+  if (H.type === 'workshop') return placeProp(scene, [workshopGeo(H)], H.x, H.z, H.ry);
   if (H.type === 'granary') return buildGranary(scene, H);
   const { w, d } = H, { geo, yR } = houseGeometry(H.type === 'barn' ? { ...H, type: 'wattle' } : H);
   const mesh = new THREE.Mesh(geo, matVC); mesh.castShadow = mesh.receiveShadow = true;   // no chimneys anywhere
   mesh.position.set(H.x, heightAt(H.x, H.z) - .05, H.z); mesh.rotation.y = H.ry; scene.add(mesh);
   if (H.smoke) { mesh.updateMatrixWorld(true); smokeSources.push(mesh.localToWorld(new THREE.Vector3(w * .18, yR + .3, .15))); }   // smoke seeping through the thatch
-  markRect(H.x, H.z, w / 2 + .35, d / 2 + .35, H.ry);
 }
 export const vanes = [];
 // log tower with gate passage, open doors, lookout gallery, shingled pyramid roof, finial + vane, steps up from the causeway.
@@ -89,8 +87,7 @@ export function buildFortification(scene, V) {
   const posts = new ChunkedInstances(palisadePostGeo());   // closed ring of sharpened logs on the rampart crest, joining both towers (the look's posts)
   for (let a = 0; a < Math.PI * 2; a += KR.postSpacing / R.R(a)) {
     const p = R.point(a), x = p.x, z = p.z; if (!wall(a) || R.info(x, z).lat < KR.towerHalf + .12) continue;
-    posts.add(x, heightAt(x, z) - .25, z, rr(0, 6), rr(.9, 1.1), rr(.85, 1.12), rr(.9, 1.1), 0, pickR(C.palisade).clone().multiplyScalar(rr(.9, 1.1)), rr(-.05, .05), rr(-.05, .05));
-    markBlocked(x, z, .3); }
+    posts.add(x, heightAt(x, z) - .25, z, rr(0, 6), rr(.9, 1.1), rr(.85, 1.12), rr(.9, 1.1), 0, pickR(C.palisade).clone().multiplyScalar(rr(.9, 1.1)), rr(-.05, .05), rr(-.05, .05)); }
   posts.build(scene);
   V.gates.forEach(g => buildGateTower(scene, g, { B: KR.towerHalf, P: KR.passageHalf, steps: KR.steps, footing: KR.footing }));
   const cand = [];   // small shallow puddles in the lowest spots of the ditch
@@ -99,7 +96,6 @@ export function buildFortification(scene, V) {
   const pm = new THREE.MeshLambertMaterial({ color: C.fordWater, transparent: true, opacity: .8, flatShading: true }), used = [];
   for (const c of cand) { if (used.length >= RING.puddles) break; if (used.some(u => Math.abs(angDiff(u.a, c.a)) < .5)) continue; used.push(c);
     const m = new THREE.Mesh(new THREE.CircleGeometry(rr(.4, .7), 6).rotateX(-Math.PI / 2), pm); m.scale.set(rr(1.2, 1.8), 1, 1); m.rotation.y = -c.a + Math.PI / 2; m.position.set(c.x, c.h + .04, c.z); m.receiveShadow = true; scene.add(m); }
-  forCircle(cx, cz, R.reach + 6, k => { const x = cellCenter(k % GN), z = cellCenter(Math.floor(k / GN)), I = R.info(x, z); if (I.s > -3.4 && I.s < 4.8 && wall(I.a)) occupied[k] = 1; });   // no scenery on the earthworks
 }
 export function placeProp(scene, parts, x, z, ry = 0) { const m = new THREE.Mesh(merge(parts), matVC); m.position.set(x, heightAt(x, z), z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; scene.add(m); return m; }
 export function wellParts() {
@@ -109,17 +105,14 @@ export function wellParts() {
     paint(new THREE.BoxGeometry(2.4, .1, 1.0), C.thatch, M4(0, 2.05, -.35, -.6, 0, 0)), paint(new THREE.CylinderGeometry(.16, .13, .26, 6), C.woodLight, M4(0, 1.15, 0))];
 }
 export function buildVillageProps(scene, V) {
-  if (V.well) { const wp = V.well; placeProp(scene, wellParts(), wp.x, wp.z, wp.ry); markBlocked(wp.x, wp.z, 1.05); markOccupied(wp.x, wp.z, 1.6); }
+  if (V.well) { const wp = V.well; placeProp(scene, wellParts(), wp.x, wp.z, wp.ry); }
   buildFirePit(scene, V.id);   // the settlement's fire pit (data/settlements.json firePit)
   for (const p of V.logStacks) { const parts = [];
     for (let r = 0; r < 3; r++) for (let c = 0; c < 4 - r; c++) parts.push(paint(new THREE.CylinderGeometry(.17, .17, 1.8, 6), r % 2 ? C.woodLight : C.wood, M4(0, .17 + r * .3, (c - (3 - r) / 2) * .36, 0, 0, Math.PI / 2)));   // the logs lie along x, stacked across z
-    placeProp(scene, parts, p.x, p.z, p.ry); markRect(p.x, p.z, .95, .8, p.ry, .1); }
+    placeProp(scene, parts, p.x, p.z, p.ry); }
   V.gardens.forEach(G => buildVillageGarden(scene, G));
-  for (const F of V.fields) forRect(F, .5, (x, z) => markOccupied(x, z, .5));   // no grass, flowers or bushes on the fields
   V.jetties.forEach(J => buildJetty(scene, J));
 }
-const forRect = (R, step, fn) => { const c = Math.cos(R.ry), s = Math.sin(R.ry);
-  for (let lx = -R.w / 2; lx <= R.w / 2; lx += step) for (let lz = -R.d / 2; lz <= R.d / 2; lz += step) fn(R.x + lx * c + lz * s, R.z - lx * s + lz * c); };
 function buildVillageGarden(scene, GARDEN) {   // fenced garden (entrance gap on one side)
   const gp = [], { w, d } = GARDEN, corners = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]];
   const rail = (x0, z0, x1, z1) => { const len = Math.hypot(x1 - x0, z1 - z0), a = Math.atan2(z1 - z0, x1 - x0); for (const y of [.4, .75]) gp.push(paint(new THREE.BoxGeometry(len, .06, .06), C.woodLight, M4((x0 + x1) / 2, y, (z0 + z1) / 2, 0, -a, 0))); };
@@ -129,9 +122,7 @@ function buildVillageGarden(scene, GARDEN) {   // fenced garden (entrance gap on
   for (let r = -d / 2 + .8; r < d / 2 - .5; r += .8) for (let c = -w / 2 + .8; c < w / 2 - .5; c += .7) gp.push(paint(new THREE.IcosahedronGeometry(.2, 0), rand() < .5 ? C.canopyLight : C.grassShade, M4(c, .15, r + .4)));
   placeProp(scene, gp, GARDEN.x, GARDEN.z, GARDEN.rot);
   const c = Math.cos(GARDEN.rot), s = Math.sin(GARDEN.rot), toW = (lx, lz) => [GARDEN.x + lx * c + lz * s, GARDEN.z - lx * s + lz * c];
-  for (let si = 0; si < 4; si++) { const [x0, z0] = corners[si], [x1, z1] = corners[(si + 1) % 4];
-    for (let t = 0; t <= 1; t += .05) { if (si === 3 && t > .3 && t < .7) continue; const [x, z] = toW(lerp(x0, x1, t), lerp(z0, z1, t)); markBlocked(x, z, .2); } }
-  for (let lx = -w / 2; lx <= w / 2; lx += .5) for (let lz = -d / 2; lz <= d / 2; lz += .5) { const [x, z] = toW(lx, lz); markOccupied(x, z, .5); }
+  for (let si = 0; si < 4; si++) { const [x0, z0] = corners[si], [x1, z1] = corners[(si + 1) % 4]; }
 }
 function buildJetty(scene, J) {   // a plank jetty on piles from the shore into the lake (local x along the jetty)
   const parts = [], y = J.y, ry = Math.atan2(-J.dz, J.dx);
@@ -149,13 +140,13 @@ export function buildDummies(scene, V) {
       paint(new THREE.BoxGeometry(.7, .08, .12), C.wood, M4(0, .04, 0)), paint(new THREE.BoxGeometry(.12, .08, .7), C.wood, M4(0, .04, 0))];
     const mat = matVC.clone(), mesh = new THREE.Mesh(merge(parts), mat); mesh.castShadow = mesh.receiveShadow = true;
     const g = new THREE.Group(); g.position.set(x, heightAt(x, z), z); g.rotation.y = rr(0, 6); g.add(mesh); scene.add(g);
-    dummySpawns.push({ x, z, g, mat }); markBlocked(x, z, .45); markOccupied(x, z, 1.2); }
+    dummySpawns.push({ x, z, g, mat }); }
 }
 
 export function buildVillage(scene, V) {
   const smoke0 = smokeSources.length;
   V.houses.forEach(H => buildHouse(scene, H)); if (V.court) buildCourt(scene, V.court); buildSmoke(scene, smoke0);
   if (V.palisade) buildFortification(scene, V);
-  buildVillageProps(scene, V); buildDummies(scene, V); markOccupied(V.x, V.z, 4);
+  buildVillageProps(scene, V); buildDummies(scene, V);
   buildLandmarks(scene, V);
 }

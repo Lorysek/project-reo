@@ -28,12 +28,19 @@
 //     vectors.json, project.json); body { base64, mtime?, force? } for a PNG (must be a PNG), { text, mtime?, force? } for JSON
 //     (must parse). Same conflict check (409), backup (layers/backup/, last 10 per file) and atomic replace as /api/data;
 //     layers/ is created when missing.
+// - GET  /api/bake[?target=map] → { ok: true, target, status: { state, why }, job }: is the baked world up to date (tools/bake/bake.js --status, in a
+//     process of its own, so it always sees the files as they are): state ok | missing | outdated | partial | damaged. job: the bake running now, or
+//     the last one: { target, percent, text, done, ok, log }. target "game" (default): CONFIG.world.layers → world/, what the game loads;
+//     "map": layers/ → world-map/, the map editor's bakes. With ?job=1 only the job is answered (quick: for following the progress).
+// - POST /api/bake              → starts a bake. Body: JSON { target?, regions?: [[rx, rz], …] } (Content-Type application/json). Answer 202 { ok, job };
+//     409 while another bake runs.
 // Security: listens on 127.0.0.1 only, and the API answers only requests whose Host is localhost / 127.0.0.1.
 'use strict';
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const DATA = path.join(ROOT, 'data');
@@ -231,6 +238,41 @@ function listResults(res, prefix) {
   sendJson(res, 200, { ok: true, files });
 }
 
+/* ---------- baking the world (tools/bake/bake.js) ---------- */
+const BAKE = path.join(ROOT, 'tools', 'bake', 'bake.js'), BAKE_TARGETS = { game: [], map: ['--layers', 'layers', '--out', 'world-map'] };
+let bakeJob = null;
+function runBake(args, onLine = () => {}) {   // → { code, out: [lines] }
+  return new Promise(resolve => {
+    const p = spawn(process.execPath, [BAKE, ...args], { cwd: ROOT, windowsHide: true }), out = []; let rest = '';
+    const eat = d => { rest += d; const l = rest.split(/\r?\n/); rest = l.pop(); for (const s of l) { out.push(s); onLine(s); } };
+    p.stdout.setEncoding('utf8').on('data', eat); p.stderr.setEncoding('utf8').on('data', eat);
+    p.on('error', e => { out.push(e.message); resolve({ code: -1, out }); });
+    p.on('close', code => { if (rest) { out.push(rest); onLine(rest); } resolve({ code, out }); });
+  });
+}
+async function bakeStatus(res, target, jobOnly) {
+  if (!Object.hasOwn(BAKE_TARGETS, target)) return fail(res, 400, `no bake target "${target}" (game, map)`);
+  if (jobOnly) return sendJson(res, 200, { ok: true, target, job: bakeJob });
+  const R = await runBake([...BAKE_TARGETS[target], '--status', '--json']); let status = null;
+  for (const l of R.out) { try { const j = JSON.parse(l); if (j?.state) status = { state: j.state, why: j.why || [] }; } catch { /* another line */ } }
+  if (!status) return fail(res, 500, R.out.join('\n') || 'tools/bake/bake.js --status gave no answer');
+  sendJson(res, 200, { ok: true, target, status, job: bakeJob });
+}
+async function startBake(req, res) {
+  if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return fail(res, 415, 'the body must be application/json');
+  let body;
+  try { body = JSON.parse(await readBody(req) || '{}'); } catch (e) { return fail(res, e.status || 400, e.status ? e.message : `the body is not valid JSON: ${e.message}`); }
+  const target = body?.target ?? 'game', regions = body?.regions ?? [];
+  if (!Object.hasOwn(BAKE_TARGETS, target)) return fail(res, 400, `no bake target "${target}" (game, map)`);
+  if (!Array.isArray(regions) || regions.length > 256 || !regions.every(r => Array.isArray(r) && r.length === 2 && r.every(n => Number.isInteger(n) && n >= 0 && n < 1000))) return fail(res, 400, 'regions: a list of [rx, rz]');
+  if (bakeJob && !bakeJob.done) return sendJson(res, 409, { ok: false, error: 'a bake is running already', job: bakeJob });
+  const job = bakeJob = { target, regions, percent: 0, text: 'starting', done: false, ok: null, log: [] };
+  runBake([...BAKE_TARGETS[target], ...regions.flatMap(r => ['--region', r.join(',')]), '--progress'], l => {
+    const m = /^@@ (\d+) (.*)$/.exec(l); if (m) { job.percent = +m[1]; job.text = m[2]; } else if (l.trim()) job.log.push(l);
+  }).then(R => { job.done = true; job.ok = R.code === 0; if (job.ok) job.percent = 100; job.text = job.log.at(-1) || ''; console.log(`bake (${target}): ${job.text}`); });
+  sendJson(res, 202, { ok: true, job });
+}
+
 /* ---------- the server ---------- */
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -244,6 +286,11 @@ const server = http.createServer((req, res) => {
       if (req.method !== 'PUT') { res.setHeader('Allow', 'PUT'); return fail(res, 405, 'use PUT to save a result'); }
       let name; try { name = decodeURIComponent(rm[1]); } catch { return fail(res, 400, 'bad file name'); }
       return saveResult(req, res, name).catch(e => fail(res, 500, e.message, e.code));
+    }
+    if (p === '/api/bake') {
+      if (req.method === 'GET') return bakeStatus(res, url.searchParams.get('target') || 'game', url.searchParams.has('job')).catch(e => fail(res, 500, e.message, e.code));
+      if (req.method === 'POST') return startBake(req, res).catch(e => fail(res, 500, e.message, e.code));
+      res.setHeader('Allow', 'GET, POST'); return fail(res, 405, 'use GET for the state, POST to bake');
     }
     if (p === '/api/layers' && req.method === 'GET') return listLayers(res);
     const lm = /^\/api\/layers\/([^/]+)$/.exec(p);

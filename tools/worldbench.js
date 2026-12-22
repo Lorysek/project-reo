@@ -11,7 +11,8 @@ const SIZES = [   // area multiples of today's 256 × 256 world; the side is a m
 const QUICK = ['1×', '4×', '16×'];
 const KEY = 'worldbench.plan', BASE = 256;
 const LIM = { fpsGreen: 55, fpsOrange: 30, loadGreen: 10, loadOrange: 30 };   // the colour limits of the tables (FPS, load s)
-const MODES = { A: 'A · as now (whole world at startup)', B: 'B · chunked (streaming prototype)' };
+const MODES = { A: 'A · as now (whole world at startup)', B: 'B · chunked (streaming prototype)', C: 'C · baked (world/ files, whole at startup)' };
+const sizesOf = (m, quick) => SIZES.filter(s => m === 'C' ? s.id === '1×' : !quick || QUICK.includes(s.id));   // only today's world exists baked
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const loadPlan = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
@@ -70,9 +71,12 @@ async function runner() {
   try {
     const { CONFIG } = await import('../src/config.js');
     const V = await (await fetch('../' + CONFIG.world.layers + 'vectors.json', { cache: 'no-cache' })).json();
-    scaleConfig(CONFIG, size.side, V);
+    scaleConfig(CONFIG, size.side, V); if (c.mode === 'C') CONFIG.world.fromBaked = CONFIG.world.baked;   // world/landform.js: the baked files instead of the layers
+    onProgress(c.mode === 'C' ? 'The baked world' : 'The map layers'); const t0 = performance.now();
+    try { await import('../src/world/landform.js'); } catch (e) { throw c.mode === 'C' ? new Error(`${e.message}; bake it with node tools/bake/bake.js`) : e; }
+    const dataMs = performance.now() - t0;
     const { runCase } = await import('./worldbench-case.js');
-    r = await runCase({ mode: c.mode, dur: plan.dur, onProgress, timerLoop: !!plan.timerLoop, heapBase });
+    r = await runCase({ mode: c.mode, dur: plan.dur, onProgress, timerLoop: !!plan.timerLoop, heapBase, dataMs });
   } catch (e) { r = { reason: `error: ${e?.message || e}`, error: e?.stack || String(e) }; }
   if (r.error) console.error(r.error);
   const p = loadPlan(); if (!p?.running) return;   // stopped meanwhile
@@ -90,7 +94,7 @@ async function results() {
   if (plan?.running && params.has('done')) { plan.running = false; savePlan(plan); }
   if (plan?.running) {   // a queue in progress (e.g. the page was opened by hand): continue it
     $('saveState').textContent = 'A run is in progress…'; return location.replace(`worldbench.html?case=${plan.next}`); }
-  const update = () => { const q = $('quick').checked, m = $('modes').value, n = (q ? QUICK.length : SIZES.length) * m.length, d = +$('dur').value;
+  const update = () => { const q = $('quick').checked, m = $('modes').value, n = [...m].reduce((k, a) => k + sizesOf(a, q).length, 0), d = +$('dur').value;
     $('estimate').textContent = `${n} cases · about ${Math.round(n * (d + 35) / 60)}–${Math.round(n * (d + 75) / 60)} min`; };
   for (const id of ['quick', 'dur', 'modes']) $(id).addEventListener('change', update); update();
   $('start').onclick = start;
@@ -109,8 +113,8 @@ async function results() {
 
 async function start() {
   $('start').disabled = true; $('start').textContent = 'Preparing…';
-  const quick = $('quick').checked, modes = [...$('modes').value], sizes = SIZES.filter(s => !quick || QUICK.includes(s.id));
-  const cases = []; for (const m of modes) for (const s of sizes) cases.push({ size: s.id, mode: m });
+  const quick = $('quick').checked, modes = [...$('modes').value];
+  const cases = []; for (const m of modes) for (const s of sizesOf(m, quick)) cases.push({ size: s.id, mode: m });
   const meta = await collectMeta(); meta.quick = quick; meta.dur = +$('dur').value; meta.modes = modes.join('');
   savePlan({ running: true, next: 0, cases, results: [], dur: meta.dur, meta, saved: false });
   location.replace('worldbench.html?case=0');
@@ -151,7 +155,7 @@ const COLS = [
   { h: 'Size', g: 'World', v: r => r.size, l: true }, { h: 'Side (units)', g: 'World', v: r => r.side }, { h: 'Area ×', g: 'World', v: r => r.area, d: 2 },
   { h: 'Status', g: 'World', v: r => r.status, l: true },
   { h: 'Load (s)', g: 'Startup', v: r => s(r.load?.total), d: 1, rate: 'load' },
-  { h: 'Terrain', g: 'Startup', v: r => s(r.load?.groups?.terrain), d: 2 }, { h: 'Shore SDF', g: 'Startup', v: r => s(r.load?.groups?.shore), d: 2 },
+  { h: 'World files', g: 'Startup', v: r => s(r.load?.groups?.data), d: 2 }, { h: 'Terrain', g: 'Startup', v: r => s(r.load?.groups?.terrain), d: 2 }, { h: 'Shore SDF', g: 'Startup', v: r => s(r.load?.groups?.shore), d: 2 },
   { h: 'Nav grid', g: 'Startup', v: r => s(r.load?.groups?.nav), d: 2 }, { h: 'Map image', g: 'Startup', v: r => s(r.load?.groups?.map), d: 2 },
   { h: 'Veg. + rocks', g: 'Startup', v: r => s(r.load?.groups?.vegetation), d: 2 }, { h: 'Buildings', g: 'Startup', v: r => s(r.load?.groups?.buildings), d: 2 },
   { h: 'Entities', g: 'Startup', v: r => s(r.load?.groups?.entities), d: 2 }, { h: 'Shaders', g: 'Startup', v: r => s(r.load?.groups?.shaders), d: 2 },
@@ -192,7 +196,7 @@ function show(run) {
     (meta.dur < 60 ? ' · <span class="warn">shorter than the 60 s benchmark</span>' : '');
   const groups = [...new Set(COLS.map(c => c.g))];
   let html = '';
-  for (const m of ['A', 'B']) {
+  for (const m of ['A', 'B', 'C']) {
     const rows = R.filter(r => r.mode === m); if (!rows.length) continue;
     html += `<h3>Mode ${MODES[m]}</h3><div class="scroll"><table><thead><tr>${groups.map(g => `<th class="grp" colspan="${COLS.filter(c => c.g === g).length}">${g}</th>`).join('')}</tr><tr>${COLS.map(c => `<th class="${c.l ? 'l' : ''}">${c.h}</th>`).join('')}</tr></thead><tbody>`;
     for (const r of rows) {
@@ -219,7 +223,7 @@ function toCsv(run) {
 /* =====================================================================
    CHARTS: one measure each (FPS, load time, JS heap, GPU memory), x = world size, A and B as two lines
    ===================================================================== */
-const SERIES = { A: { name: 'A · as now', color: '#257de0' }, B: { name: 'B · chunked', color: '#f47230' } };
+const SERIES = { A: { name: 'A · as now', color: '#257de0' }, B: { name: 'B · chunked', color: '#f47230' }, C: { name: 'C · baked', color: '#1A7F5A' } };
 function charts(R) {
   const box = $('charts'); box.innerHTML = '';
   const sizes = SIZES.filter(sz => R.some(r => r.size === sz.id)).map(sz => sz.id);
@@ -233,7 +237,7 @@ function charts(R) {
   for (const D of defs) box.appendChild(lineChart(D, sizes, m => sizes.map(sz => val(D.fn, m, sz)), R));
 }
 function lineChart(D, sizes, data, R) {
-  const W = 420, H = 230, L = 44, Rt = 76, T = 10, Bm = 30, modes = ['A', 'B'].filter(m => R.some(r => r.mode === m));
+  const W = 420, H = 230, L = 44, Rt = 76, T = 10, Bm = 30, modes = ['A', 'B', 'C'].filter(m => R.some(r => r.mode === m));
   const vals = modes.flatMap(m => data(m)).filter(v => v != null), refs = D.refs.filter(([v]) => v <= Math.max(...vals, 0) * 1.6 || D.u === 'FPS');
   let top = Math.max(1, ...vals, ...refs.map(r => r[0])); const step = niceStep(top / 4); top = Math.ceil(top / step) * step;
   const X = i => L + (sizes.length < 2 ? (W - L - Rt) / 2 : i * (W - L - Rt) / (sizes.length - 1)), Y = v => T + (H - T - Bm) * (1 - v / top);
@@ -249,13 +253,13 @@ function lineChart(D, sizes, data, R) {
     v.forEach((y, i) => { if (y == null) { pen = false; return; } path += `${pen ? 'L' : 'M'}${X(i).toFixed(1)},${Y(y).toFixed(1)}`; pen = true; pts.push({ x: X(i), y: Y(y), m, sz: sizes[i], v: y }); });
     svg += `<path d="${path}" fill="none" stroke="${S.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
     const li = v.map((y, i) => [y, i]).filter(([y]) => y != null).pop();
-    if (li) svg += `<text x="${X(li[1]) + 8}" y="${Y(li[0]) + (m === 'A' ? -6 : 12)}" font-size="11" fill="#3E2C1E">${m}</text>`;
+    if (li) svg += `<text x="${X(li[1]) + 8}" y="${Y(li[0]) + ({ A: -6, B: 12, C: 3 })[m]}" font-size="11" fill="#3E2C1E">${m}</text>`;
   }
   for (const p of pts) svg += `<circle cx="${p.x}" cy="${p.y}" r="4" fill="${SERIES[p.m].color}" stroke="#FFFDF6" stroke-width="2"/>`;
   for (const [k, p] of pts.entries()) svg += `<circle data-k="${k}" cx="${p.x}" cy="${p.y}" r="11" fill="transparent" style="cursor: default"/>`;
   // failed / skipped: a cross on the axis
   for (const m of modes) sizes.forEach((sz, i) => { const r = R.find(x => x.mode === m && x.size === sz); if (r && r.status !== 'ok' && D.fn(r) == null)
-    svg += `<text x="${X(i) + (m === 'A' ? -5 : 5)}" y="${H - Bm - 3}" text-anchor="middle" font-size="11" fill="${SERIES[m].color}"><title>${m} ${sz}: ${esc(r.reason || r.status)}</title>✕</text>`; });
+    svg += `<text x="${X(i) + ({ A: -8, B: 0, C: 8 })[m]}" y="${H - Bm - 3}" text-anchor="middle" font-size="11" fill="${SERIES[m].color}"><title>${m} ${sz}: ${esc(r.reason || r.status)}</title>✕</text>`; });
   svg += '</svg>';
   el.innerHTML = `<h4>${esc(D.t)}</h4><div class="legend">${modes.map(m => `<span><i style="background:${SERIES[m].color}"></i>${SERIES[m].name}</span>`).join('')}<span style="opacity:.7">✕ = failed / skipped</span></div>${svg}<div class="tip" hidden></div>`;
   const tip = el.querySelector('.tip'), svgEl = el.querySelector('svg');
@@ -269,8 +273,9 @@ function niceStep(x) { const p = 10 ** Math.floor(Math.log10(x || 1)), f = x / p
 /* =====================================================================
    CONCLUSION: written from the numbers (largest playable size, the first bottleneck, what would need to change)
    ===================================================================== */
-const GROUP_NAMES = { terrain: 'terrain (heightmap, paths, colours, meshes)', shore: 'the shoreline distance field', nav: 'the walk grid', map: 'the map image and fog of war', vegetation: 'vegetation and rocks', buildings: 'buildings (towns)', entities: 'entities', shaders: 'shader compilation', stream: 'the first streamed chunks' };
+const GROUP_NAMES = { data: 'reading the world files', terrain: 'terrain (heightmap, paths, colours, meshes)', shore: 'the shoreline distance field', nav: 'the walk grid', map: 'the map image and fog of war', vegetation: 'vegetation and rocks', buildings: 'buildings (towns)', entities: 'entities', shaders: 'shader compilation', stream: 'the first streamed chunks' };
 const FIX = {
+  data: 'load only the regions near the hero, unpacked in a worker',
   terrain: 'generate the heightmap and its derived layers per chunk (or bake them offline and load them), instead of one world-sized pass',
   shore: 'compute the shoreline distance field per chunk (only chunks with water) instead of a world-wide 0.5-unit grid',
   nav: 'build the walk grid per chunk / region and use hierarchical pathfinding (HPA*) between regions',
@@ -301,7 +306,7 @@ function conclude(R, meta) {
     if (f.k === 'heap' || (f.k === 'fail' && /heap|crash/.test(f.t))) return ' The world data (heightmap layers, shore field, walk grid, terrain geometry kept in JS) grows with the area.';
     return '';
   };
-  for (const m of ['A', 'B']) {
+  for (const m of ['A', 'B', 'C']) {
     const rows = by(m); if (!rows.length) continue;
     const ok = rows.filter(r => r.status === 'ok'), playable = ok.filter(r => r.run?.avgFps >= LIM.fpsOrange && r.load.total / 1000 < LIM.loadOrange).pop(),
       green = ok.filter(r => r.run?.avgFps >= LIM.fpsGreen && r.load.total / 1000 < LIM.loadGreen).pop(), first = rows.find(r => issues(r).length);
@@ -338,7 +343,8 @@ copies of every spawn point. Paths are planned only between today's points.</p>
 <p><b>Mode A</b> builds everything at startup, like the game. <b>Mode B</b> still generates the world data whole (heightmap, shores, walk grid, placement), but keeps meshes only in
 the 64 × 64 chunks within 2 chunks of the hero (5 × 5): terrain chunks are built when their chunk loads and dropped when it unloads; the other objects are added on load and
 removed on unload with their GPU buffers and unused materials disposed; at most 2 chunks load per frame. Entities outside the loaded chunks are frozen and hidden.</p>
-<p><b>Startup</b> = the sum of the generation steps (without the pauses that let the page repaint), split by system. <b>Memory</b>: the JS heap (performance.memory, Chrome / Edge; a reload on the
+<p><b>Mode C</b> is A with the baked world (<code>world/</code>, <code>node tools/bake/bake.js</code>) instead of the generator, as the game loads it; only today's 1× world is baked.</p>
+<p><b>Startup</b> = reading the world's files (the map layers, or the baked world; with the few modules that do it) + the sum of the generation steps (without the pauses that let the page repaint), split by system. <b>Memory</b>: the JS heap (performance.memory, Chrome / Edge; a reload on the
 same site keeps the browser process, so each case first waits up to 25 s for the previous case's memory to be freed and counts its heap from there: approximate),
 an estimate of GPU memory (all geometry and instance buffers in the scene, textures, the shadow map), the renderer's geometry / texture / program counts.
 <b>Run</b>: after a 2 s warm-up the hero glides along a loop through the four corners of the world at 12 units/s (no path search), 20 enemies are kept close ahead of him and

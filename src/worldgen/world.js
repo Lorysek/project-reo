@@ -4,17 +4,17 @@
 // Pure: no three.js, no CONFIG; the grid is described by { size: [sx, sz], origin: [ox, oz], cell, refine, shoreRes }.
 import { clamp, lerp } from '../utils/math.js';
 
-export function createWorldData({ size, origin, cell = 1, refine = 4, shoreRes = .5 }) {
+export function createWorldData({ size, origin, cell = 1, refine = 4, shoreRes = .5, alloc = (T, n) => new T(n), fresh = true }) {   // alloc(type, n): the arrays' memory (the baker shares it among its workers; fresh: false there, the arrays are in use)
   const [sx, sz] = size, [ox, oz] = origin, NX = Math.round(sx / cell), NZ = Math.round(sz / cell), VNX = NX + 1, VNZ = NZ + 1, NV = VNX * VNZ;
   const SR = refine, FNX = NX * SR, FNZ = NZ * SR, FVX = FNX + 1, FC = cell / SR;
   const SNX = Math.round(sx / shoreRes) + 1, SNZ = Math.round(sz / shoreRes) + 1;
-  const f32 = n => new Float32Array(n);
+  const f32 = n => alloc(Float32Array, n), u8 = n => alloc(Uint8Array, n);
   const Wd = {
     sx, sz, ox, oz, cell, NX, NZ, VNX, VNZ, SR, FNX, FNZ, FVX, FC, SNX, SNZ, shoreRes,
     vx: i => ox + i * cell, vz: j => oz + j * cell,                     // vertex i / j → world x / z
     TH: f32(NV),                     // heights of the 1-unit vertices
     TPM: f32(NV),                    // path mask 0…1
-    TRD: f32(NV).fill(999),          // distance to the nearest river's centre line
+    TRD: f32(NV),          // distance to the nearest river's centre line
     TRS: f32(NV),                    // where along that river (0 source … 1 mouth)
     TRH: f32(NV),                    // that river's half-width there
     TFM: f32(NV),                    // forest density 0…1 (all types)
@@ -22,11 +22,12 @@ export function createWorldData({ size, origin, cell = 1, refine = 4, shoreRes =
     WLV: f32(NV),                    // the water surface of the lakes and rivers (no site water), per vertex
     VCOL: f32(NV * 3),               // terrain colour (linear RGB)
     RW: f32(NV), WV: f32(NV),        // rock-face weight; the same, zero on every vertex touching a non-rock cell
-    shoreCell: new Uint8Array(NX * NZ), rockCell: new Uint8Array(NX * NZ),
+    shoreCell: u8(NX * NZ), rockCell: u8(NX * NZ),
     FH: f32(FVX * (FNZ + 1)),        // heights of the refined shore cells (SR × SR per cell)
     SDF: f32(SNX * SNZ), SREED: f32(SNX * SNZ),   // signed distance to the shore (+ on land), reed shallows mask
     hooks: { siteWater: null },      // siteWater(x, z) → a site's own water level (a moat) or null
   };
+  if (fresh) Wd.TRD.fill(999);
   const TH = Wd.TH, FH = Wd.FH, shoreCell = Wd.shoreCell;
   Wd.sampleV = (arr, x, z) => { let fx = (x - ox) / cell, fz = (z - oz) / cell; fx = clamp(fx, 0, NX - 1e-4); fz = clamp(fz, 0, NZ - 1e-4);
     const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, a = j * VNX + i; return lerp(lerp(arr[a], arr[a + 1], u), lerp(arr[a + VNX], arr[a + VNX + 1], u), v); };

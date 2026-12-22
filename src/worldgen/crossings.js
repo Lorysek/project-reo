@@ -64,3 +64,26 @@ export function stampFord(Wd, c, F) {
 export function addCrossings(water, list) {
   for (const c of list) { const i = water.crossings.findIndex(q => q.id === c.id); if (i >= 0) water.crossings[i] = c; else water.crossings.push(c); }
 }
+
+/* ---------- the crossings as the walk grid and the builders take them ---------- */
+// A crossing as a straight line across the river; its `near` end faces the nearest settlement (settled: [{ x, z }]).
+export function makeCrossing(c, settled = []) {
+  let ax = c.ax, az = c.az; const hl = c.hl;
+  // a bridge laid between two points: its near end is the first of them (a gate's); its deck, where the water lies under it, the gate's floor
+  if (c.laid) return { id: c.id, type: c.type, laid: true, cx: c.cx, cz: c.cz, ax, az, hl, tx: c.tx, tz: c.tz, level: c.level, depth: c.depth, hw: c.hw, deckHalf: c.deckHalf, off: c.off, span: c.span, yNear: c.yNear, gate: c.gate, near: c.ends[0], far: c.ends[1] };
+  let S = null, bd = Infinity; for (const s of settled) { const d = Math.hypot(s.x - c.cx, s.z - c.cz); if (d < bd) { bd = d; S = s; } }
+  if (S && Math.hypot(c.cx + ax * hl - S.x, c.cz + az * hl - S.z) > Math.hypot(c.cx - ax * hl - S.x, c.cz - az * hl - S.z)) { ax = -ax; az = -az; }
+  return { id: c.id, type: c.type, ...(c.wide ? { wide: c.wide } : {}), cx: c.cx, cz: c.cz, ax, az, hl, tx: c.tx, tz: c.tz, level: c.level, depth: c.depth, hw: c.hw,
+           near: { x: c.cx + ax * hl, z: c.cz + az * hl }, far: { x: c.cx - ax * hl, z: c.cz - az * hl } };   // (tx,tz) = downstream
+}
+export const isBridge = c => c.type === 'bridge' || c.type === 'stoneBridge';   // wooden or stone: a deck to walk on
+// all crossings on a river → { list, bridges (hw: half the deck), fords, zone (a ford's half-width along the river) }; K: CONFIG.layout
+export function crossingLists(crossings, settled, K) {
+  const list = crossings.filter(c => c.river).map(c => makeCrossing(c, settled)), bridges = list.filter(isBridge), fords = list.filter(c => !isBridge(c));
+  for (const B of bridges) B.hw = B.deckHalf ?? (B.type === 'stoneBridge' ? K.stoneBridge : K.bridge).halfWidth;
+  return { list, bridges, fords, zone: K.ford.zone };
+}
+// a point in a bridge's frame: [along the bridge (across the river), across the deck]
+export function bridgeLocal(B, x, z) { const dx = x - B.cx, dz = z - B.cz; return [dx * B.ax + dz * B.az, -dx * B.az + dz * B.ax]; }
+export const bridgeAtIn = (bridges, x, z) => { for (const B of bridges) { const [lx, lz] = bridgeLocal(B, x, z); if (Math.abs(lx) <= B.hl + .3 && Math.abs(lz) <= B.hw) return B; } return null; };
+export const fordAtIn = (fords, x, z, zone) => { for (const F of fords) { const dx = x - F.cx, dz = z - F.cz; if (Math.abs(dx * F.ax + dz * F.az) <= F.hl && Math.abs(dx * F.tx + dz * F.tz) <= zone + 1) return F; } return null; };
