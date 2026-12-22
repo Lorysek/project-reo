@@ -3,7 +3,7 @@
 // the site's banner on a pole and its shield over the door (the colours of the site's look: banner, bannerTrim, siteShield, siteShieldRim,
 // wood). L: the slot (w, d: its footprint, h: the stone body's height). Local frame: the footprint's centre on the ground, the door
 // toward +z. Draws from the landmark's own stream (landmarks/index.js).
-// No world imports (tools/sites.html builds it too).
+// No world imports.
 import * as THREE from 'three';
 import { pickR, rand, rr } from '../../utils/random.js';
 import { M4, merge, paint } from '../../utils/geometry.js';

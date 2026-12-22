@@ -32,13 +32,16 @@ export function buildWaterBodies(L, P, noise, guide) {
     R.level = lv;
   }
   for (const R of rivers) if (!R.level) R.level = R.floor.map(f => Math.max(P.waterBase, f - P.riverDrop));   // a loop of rivers: give up
+  // a town on both banks (sites/bothBanks.js) has a stone bridge at its centre: where the vectors name none near it, it gets one
+  const STONE = P.stoneBridge || { halfWidth: 1.7, reach: 5 }, list = [...L.V.crossings];
+  for (const s of L.V.sites || []) if (s.params?.riverMode === 'bothBanks' && !list.some(c => c.type === 'stoneBridge' && Math.hypot(c.at.x - s.x, c.at.z - s.z) < 45)) list.push({ id: s.id + '-bridge', type: 'stoneBridge', at: { x: s.x, z: s.z } });
   // crossings snapped to the nearest river: centre on the line, axis across it (ax, az), downstream tangent (tx, tz)
-  const crossings = L.V.crossings.map(c => {
+  const crossings = list.map(c => {
     let best = null; for (const R of rivers) { const q = nearestOnLine(R.line, c.at.x, c.at.z); if (!best || q.d < best.q.d) best = { R, q }; }
     if (!best) return { ...c, river: null, cx: c.at.x, cz: c.at.z, ax: 1, az: 0, tx: 0, tz: 1, hw: 2, hl: 5.6, level: P.waterBase };
     const { R, q } = best, p = R.line[q.seg], p1 = R.line[q.seg + 1];
-    const hw = lerp(p.w, p1.w, q.t) / 2, ford = (c.type || c.id) === 'ford';   // hl: half the length of the crossing (bank to bank, with the approaches)
-    return { ...c, type: ford ? 'ford' : 'bridge', river: R, cx: q.x, cz: q.z, ax: -q.tz, az: q.tx, tx: q.tx, tz: q.tz, hw, hl: hw + (ford ? P.ford.widen + 3.5 : 3.6), depth: lerp(p.d, p1.d, q.t), level: lerp(R.level[q.seg], R.level[q.seg + 1], q.t) };
+    const hw = lerp(p.w, p1.w, q.t) / 2, ford = (c.type || c.id) === 'ford', stone = c.type === 'stoneBridge';   // hl: half the length of the crossing (bank to bank, with the approaches)
+    return { ...c, type: ford ? 'ford' : stone ? 'stoneBridge' : 'bridge', ...(stone ? { deckHalf: STONE.halfWidth } : {}), river: R, cx: q.x, cz: q.z, ax: -q.tz, az: q.tx, tx: q.tx, tz: q.tz, hw, hl: hw + (ford ? P.ford.widen + 3.5 : stone ? STONE.reach : 3.6), depth: lerp(p.d, p1.d, q.t), level: lerp(R.level[q.seg], R.level[q.seg + 1], q.t) };
   });
   return { rivers, lakes, crossings, lakeAt };
 }

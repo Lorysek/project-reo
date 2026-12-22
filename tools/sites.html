@@ -23,7 +23,8 @@
   .err { margin-top: 6px; font-size: 11px; white-space: pre-wrap; word-break: break-word; }
   main { display: grid; grid-template-rows: 1fr 1fr; min-height: 0; }
   main > div { position: relative; min-height: 0; border-bottom: 1px solid #C9B58C; }
-  canvas { display: block; width: 100%; height: 100%; }
+  canvas, iframe { display: block; width: 100%; height: 100%; border: 0; }
+  #view3d { background: #1D1F1C; } #view3d iframe { position: absolute; inset: 0; } #view3d .tag { z-index: 1; }
   .tag { position: absolute; left: 10px; top: 8px; padding: 2px 8px; border-radius: 6px; background: rgba(250, 246, 236, .85); color: #5A3B22; font-weight: 600; pointer-events: none; }
   .legend { position: absolute; right: 10px; top: 8px; padding: 4px 8px; border-radius: 6px; background: rgba(250, 246, 236, .85); font-size: 12px; pointer-events: none; }
   .legend i { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 8px; vertical-align: -1px; border-radius: 2px; }
@@ -33,40 +34,37 @@
 <aside>
   <h1>Site prefabs</h1>
   <p class="sub">The village, town and rock-town prefabs (src/sites/) on test ground, with the game's CONFIG.sites. ARCHITECTURE-WORLD.md §9.</p>
+  <label>Real town <select id="real" title="the towns of ARCHITECTURE-WORLD.md §9.2 with their planned params"><option value="">(none)</option></select></label>
   <label>Prefab <select id="prefab"><option>village</option><option>town</option><option>rocktown</option></select></label>
   <label>Seed <input id="seed" type="number" value="1"></label>
   <label>Ground <select id="ground">
     <option value="flat">flat</option><option value="slope">slope (6°)</option><option value="steep">steep slope (14°)</option>
-    <option value="river">river bank</option><option value="lake">lake shore</option><option value="hill">hill top</option></select></label>
-  <label>Road from (°) <input id="road" type="number" value="90" title="the direction a road comes from (world angle, atan2(z, x)); empty: no road"></label>
+    <option value="river">river bank</option><option value="falls">river bank, falling river</option><option value="lake">lake shore</option><option value="hill">hill top</option></select></label>
+  <label>Road from (°) <input id="road" value="90" title="the direction a road comes from (world angle, atan2(z, x)); empty: no road; several with commas: a town on streets, a road from each"></label>
   <h2>Params</h2>
   <label>size <select id="size"><option value="">(seeded)</option><option>small</option><option>medium</option><option>large</option></select></label>
   <label>palisade <select id="palisade"><option value="">(seeded)</option><option value="true">yes</option><option value="false">no</option></select></label>
   <label>gates <select id="gates"><option value="">(seeded)</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
   <label>court <input id="court" type="checkbox"></label>
   <label>moat (town) <select id="moat"><option value="">(by the ground)</option><option>none</option><option>dug</option><option>river</option><option>lake</option></select></label>
+  <label>urban core <input id="urbanCore" type="checkbox" title="params.urbanCore: streets with closed rows of houses (town)"></label>
+  <label>river mode <select id="riverMode"><option value="">one bank</option><option value="bothBanks">both banks (stone bridge)</option></select></label>
   <h2>Look</h2>
   <label>style <select id="style"><option value="">(none: the default look)</option></select></label>
   <label>building set <select id="buildingSet"><option value="">(none: the prefab's mix)</option></select></label>
   <label>landmark <select id="landmark"><option value="">(none)</option><option value="hilltop">stone tower · hilltop</option><option value="riverbank">stone tower · riverbank</option>
     <option value="centre">stone tower · centre</option><option value="gate">stone tower · gate</option></select></label>
-  <label>3D view <select id="view3d"><option value="built">built (the style's houses, palisade, landmarks)</option><option value="blocks">blocks</option></select></label>
+  <label>plants <input id="plants" type="checkbox" checked title="grass, flowers, bushes and trees in the 3D view"></label>
   <label>more (JSON) <textarea id="more" placeholder='{ "dummies": true, "hitching": true, "gateAt": [30, 210], "courtAt": 300 }'></textarea></label>
-  <div class="row"><button id="go">Plan</button><button id="next">Next seed</button></div>
+  <div class="row"><button id="go">Plan</button><button id="next">Next seed</button><button id="home" title="the 3D view from the game's isometric direction">Game camera</button></div>
   <h2>Result</h2>
   <div id="out" class="meta"></div>
 </aside>
 <main>
   <div><canvas id="plan"></canvas><span class="tag">Plan (2D)</span>
-    <span class="legend"><i style="background:#3C5A7A"></i>water<i style="background:#2B2118"></i>wall<i style="background:#9B7A55"></i>building<i style="background:#C9B27A"></i>yard<i style="background:#8E6B45"></i>field<i style="background:#B23A2A"></i>gate<i style="background:#2A1D12;box-shadow:0 0 0 2px #7A5E40 inset"></i>pit</span></div>
-  <div><canvas id="view"></canvas><span class="tag">3D (drag to turn, wheel to zoom)</span></div>
+    <span class="legend"><i style="background:#3C5A7A"></i>water<i style="background:#2B2118"></i>wall<i style="background:#9B7A55"></i>building<i style="background:#C9B27A"></i>yard<i style="background:#8E6B45"></i>field<i style="background:#B23A2A"></i>gate<i style="background:#D9C79A"></i>street<i style="background:#9AA0A6"></i>stone bridge<i style="background:#2A1D12;box-shadow:0 0 0 2px #7A5E40 inset"></i>pit</span></div>
+  <div id="view3d"><span class="tag">3D, as the game builds it (drag to turn, wheel to zoom) <span id="viewstate"></span></span></div>
 </main>
-<script type="importmap">
-{ "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
-} }
-</script>
 <script type="module" src="sites.js"></script>
 <script>
   if (location.protocol === 'file:') document.body.innerHTML = '<p style="padding:20px">Start the dev server (spustit.bat or node tools/devserver.js) and open http://localhost:3000/tools/sites.html</p>';

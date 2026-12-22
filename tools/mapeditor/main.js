@@ -2,7 +2,7 @@
 // map as the background, and saves them through the dev server (tools/devserver.js, PUT /api/layers/<file>).
 import {
   WORLD, LAYER_W, LAYER_H, PX_PER_UNIT, SCREEN, MIN_HEIGHT, MAX_HEIGHT, MILES_PER_UNIT, RASTERS, FOREST_CHANNELS, GROUND_CLASSES,
-  VECTOR_KINDS, RIVER_DEFAULTS, RIDGE_DEFAULTS, SITE_PREFABS, LABEL_KINDS, defaultProject, emptyVectors, normalizeVectors, round1,
+  VECTOR_KINDS, RIVER_DEFAULTS, RIDGE_DEFAULTS, SITE_PREFABS, CROSSING_TYPES, LABEL_KINDS, defaultProject, emptyVectors, normalizeVectors, round1,
 } from './format.js';
 import { RasterLayer, Stroke, applyRasterEntry, floodFill, RAMPS, RAMP_CHOICES } from './raster.js';
 import { View, render, widthHandle } from './view.js';
@@ -246,7 +246,7 @@ function renderToolOpts() {
   } else if (k === 'label') {
     box.appendChild(row('Kind', select(LABEL_KINDS, o.labelKind, v => { o.labelKind = v; saveUi(); })));
   } else if (k === 'crossing') {
-    box.appendChild(row('Type', select(['ford', 'bridge', 'none'], o.crossingType, v => { o.crossingType = v; saveUi(); })));
+    box.appendChild(row('Type', select(CROSSING_TYPES, o.crossingType, v => { o.crossingType = v; saveUi(); })));
   }
 }
 

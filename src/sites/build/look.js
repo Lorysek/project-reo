@@ -4,9 +4,10 @@
 // the palisade's posts, shields on the gate towers), which the shared builders read (houseParts.js, village.js, town.js,
 // landmarks/). The default look (no params.style) changes nothing: fn runs as it always did. Builders read C and LOOK while they
 // build (never later), so nothing of one site's look leaks into the next.
-// No world imports: tools/sites.html builds with these too.
+// No world imports.
 import * as THREE from 'three';
 import { M4, merge, paint } from '../../utils/geometry.js';
+import { CONFIG } from '../../config.js';
 import { C } from '../../world/constants.js';
 
 const BASE = () => ({ roof: { th: .38, rag: 1, ridge: .34 }, wall: 1, pitch: 0, palisade: { height: 1, post: 'pointed' }, shields: false });
@@ -20,6 +21,15 @@ export function withLook(look, fn) {
     saved[k] = C[k]; C[k] = Array.isArray(v) ? v.map(c => new THREE.Color(c)) : new THREE.Color(v); }
   Object.assign(LOOK, { roof: look.roof, wall: look.house.wall, pitch: look.house.pitch, palisade: look.palisade, shields: look.shields });
   try { return fn(); } finally { Object.assign(C, saved); Object.assign(LOOK, BASE()); }
+}
+
+// builds with another roof material (a key of CONFIG.sites.roofs) for the length of fn: a town's shingled houses among the thatched
+// ones; a site whose own look has a roof (highland, quarry) keeps that one everywhere
+export function withRoof(kind, fn) {
+  const R = CONFIG.sites.roofs[kind]; if (!R?.colors || (LOOK.roof.kind ?? 'thatch') !== 'thatch') return fn();
+  const saved = {}, roof = LOOK.roof; for (const [k, v] of Object.entries(R.colors)) { saved[k] = C[k]; C[k] = new THREE.Color(v); }
+  LOOK.roof = { kind, th: R.th, rag: R.rag, ridge: R.ridge };
+  try { return fn(); } finally { Object.assign(C, saved); LOOK.roof = roof; }
 }
 
 // one palisade post (instanced: white, tinted per instance), its foot at y 0: a round log with a pointed top, a flat-cut log, or a

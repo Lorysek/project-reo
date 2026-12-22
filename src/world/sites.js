@@ -16,7 +16,8 @@ const K = () => ({ ...CONFIG.sites, rocktown: { r: 15 } });   // a rock town wit
 export function siteXZ(id, at = [0, 0]) {
   const s = SITES?.byId[id] || LAYERS.site(id);
   if (!s) { console.warn(`[sites] no site "${id}"`); return { x: at[0], z: at[1] }; }
-  return { x: s.x + at[0], z: s.z + at[1] };
+  const o = s.at && s.net ? s.at : s;   // a town on both banks is planned round its bridge: the data's points stay at the site's own place
+  return { x: o.x + at[0], z: o.z + at[1] };
 }
 
 // the points the data puts at each site: the buildings keep clear of them
@@ -35,6 +36,8 @@ export function planWorldSites() {
   if (SITES.notes.length) console.info('[sites]', SITES.notes.join('; '));
   return SITES;
 }
+// the tools' test ground (tools/siteWorld.js): the sites planned elsewhere stand in for the world's own; the game never calls it
+export function useSites(S) { SITES = S; }
 // the site water (a town's moat) for waterLevelAt
 Wd.hooks.siteWater = (x, z) => SITES ? SITES.water(x, z) : null;
 

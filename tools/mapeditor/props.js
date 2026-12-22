@@ -1,6 +1,6 @@
 // The Selection panel of the map editor: a form for the selected feature (and its selected vertex).
 // Every change goes through ctx.edit(fn), one undo step each.
-import { VECTOR_KINDS, RIVER_DEFAULTS, LABEL_KINDS, SITE_PREFABS, MILES_PER_UNIT, siteRadius, round1 } from './format.js';
+import { VECTOR_KINDS, RIVER_DEFAULTS, LABEL_KINDS, SITE_PREFABS, CROSSING_TYPES, MILES_PER_UNIT, siteRadius, round1 } from './format.js';
 import { featurePoints, pointPos, setPointPos, geomOf, idFollowsName } from './model.js';
 import { polylineLength, polygonArea } from './geom.js';
 
@@ -125,6 +125,8 @@ export function renderProps(box, s, ctx) {
       box.append(row('Size', sel(['medium', 'large'], p.size || 'large', val => setP('size', val))));
       box.append(row('Gates', num(p.gates, val => setP('gates', val))));
       box.append(row('Moat', sel(['none', 'dug', 'river', 'lake'], p.moat || 'none', val => setP('moat', val))));
+      box.append(row('River', sel([['', 'one bank'], ['bothBanks', 'both banks']], p.riverMode === 'bothBanks' ? 'bothBanks' : '', val => setP('riverMode', val))));
+      box.append(row('Urban core', check(p.urbanCore, val => setP('urbanCore', val || undefined))));
       box.append(row('Court', check(p.court, val => setP('court', val || undefined))));
       box.append(row('Market', tri(p.market, val => setP('market', val))));
       box.append(row('Twin', check(p.twin, val => setP('twin', val || undefined))));
@@ -153,9 +155,9 @@ export function renderProps(box, s, ctx) {
     box.append(row('Height', num(o.height, val => set('height', val), 1)));
     position(box, kind, o, v, edit);
   } else if (kind === 'crossing') {
-    box.append(row('Type', sel(['ford', 'bridge', 'none'], o.type, val => set('type', val))));
+    box.append(row('Type', sel(CROSSING_TYPES, o.type, val => set('type', val))));
     position(box, kind, o, v, edit);
-    box.append(el('div', { className: 'help', textContent: 'Overrides the automatic crossing where a road meets a river (within 16 units).' }));
+    box.append(el('div', { className: 'help', textContent: 'Overrides the automatic crossing where a road meets a river (within 16 units). A stoneBridge stands in the middle of a town on both banks (its River param); without one here the baker puts it there itself.' }));
   }
 
   box.append(el('div', { className: 'btns' }, btn('Zoom to', ctx.onZoom), btn(g !== 'point' && s.vertex != null ? 'Delete vertex' : 'Delete', ctx.onDelete, 'Delete key')));

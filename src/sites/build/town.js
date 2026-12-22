@@ -2,7 +2,7 @@
 // reeds and lilies, houses, workshops, stalls, the well, storage pits, woodpiles, gardens, the cart, the princely court with its
 // enclosure, the fire pit. Built in the site's own stream, before the vegetation (its footprints keep trees and grass away). Draw calls stay low: the palisade logs (town ring and the court's enclosure)
 // are instanced per chunk; houses, workshops, stalls, props, the wall-walk and the bridges are merged into one mesh per
-// chunk; the moat is one water mesh, its reeds and cattails one instanced mesh each, its lily pads instanced per chunk.
+// chunk (a dense town's rows of houses, sheds and yard fences too: buildRows); the moat is one water mesh, its reeds and cattails one instanced mesh each, its lily pads instanced per chunk.
 import * as THREE from 'three';
 import { CONFIG } from '../../config.js';
 import { inStream, pickR, rand, rr } from '../../utils/random.js';
@@ -15,6 +15,8 @@ import { ChunkedInstances, ChunkedMerge, chunkOf } from '../../world/chunks.js';
 import { heightAt } from '../../world/worldData.js';
 import { GN, cellCenter, forCircle, markBlocked, markOccupied, markRect, occupied } from '../../nav/grid.js';
 import { buildGateTower, buildSmoke, houseGeometry, roofParts, smokeSources, wellParts } from './village.js';
+import { footing } from './houseParts.js';
+import { closerGeometry, cornerTowerGeometry, townHouseGeometry, yardFenceGeometry, yardShedGeometry } from './townHouse.js';
 import { buildCourt } from './court.js';
 import { buildFirePit } from './firePits.js';
 import { palisadePostGeo } from './look.js';
@@ -42,11 +44,12 @@ export function buildTown(scene, plan) {
   for (const G of T.gates) buildGateTower(scene, { crest: G.tower, dx: G.dx, dz: G.dz }, { B: LR.towerHalf, P: LR.passageHalf, wallH: LR.wallH, passH: LR.passH, steps: 0, footing: LR.footing });
   for (const Bd of T.bridges) buildMoatBridge(statics, Bd);
   if (T.wet) buildMoat(scene);
-  for (const H of T.houses) { const { geo, yR } = houseGeometry(H), y = heightAt(H.x, H.z) - .05, m = M4(H.x, y, H.z, 0, H.ry, 0);
+  if (T.net) buildRows(statics);
+  for (const H of T.houses) { if (H.soft) continue; const { geo, yR } = houseGeometry(H), y = heightAt(H.x, H.z) - .05, m = M4(H.x, y, H.z, 0, H.ry, 0);
     statics.add(geo, H.x, H.z, m); markRect(H.x, H.z, H.w / 2 + .35, H.d / 2 + .35, H.ry);
     if (H.smoke) smokeSources.push(new THREE.Vector3(H.w * .18, yR + .3, .15).applyMatrix4(m)); }
   for (const W of T.workshops) statics.add(workshopGeo(W), W.x, W.z, M4(W.x, heightAt(W.x, W.z) - .03, W.z, 0, W.ry, 0)), markRect(W.x, W.z, W.w / 2 + .3, W.d / 2 + .3, W.ry);
-  for (const S of T.stalls) statics.add(stallGeo(S), S.x, S.z, M4(S.x, heightAt(S.x, S.z), S.z, 0, S.ry, 0)), markRect(S.x, S.z, S.w / 2 + .3, S.d / 2 + .35, S.ry);
+  for (const S of T.stalls) statics.add(S.soft ? onSlope(stallGeo(S), S) : stallGeo(S), S.x, S.z, M4(S.x, heightAt(S.x, S.z), S.z, 0, S.ry, 0)), markRect(S.x, S.z, S.w / 2 + .3, S.d / 2 + .35, S.ry);
   if (T.well) { const LWELL = T.well; statics.add(merge(wellParts()), LWELL.x, LWELL.z, M4(LWELL.x, heightAt(LWELL.x, LWELL.z), LWELL.z, 0, rr(0, 3), 0)); markBlocked(LWELL.x, LWELL.z, 1.05); markOccupied(LWELL.x, LWELL.z, 1.6); }
   T.pits.forEach((p, i) => { const ry = rr(0, 6);   // the turn from the town's stream (one draw, as before); the pit's own faces from its own
     statics.add(inStream(['site', T.id, 'pit', i], storagePitGeo), p.x, p.z, M4(p.x, heightAt(p.x, p.z), p.z, 0, ry, 0)); markBlocked(p.x, p.z, 1.05); markOccupied(p.x, p.z, 1.5); });
@@ -58,16 +61,35 @@ export function buildTown(scene, plan) {
   statics.build(scene);
   buildSmoke(scene, smoke0);
   buildLandmarks(scene, T);
+  if (T.net) for (const w of T.net.ways) for (let i = 0; i + 1 < w.pts.length; i++) forCircle((w.pts[i].x + w.pts[i + 1].x) / 2, (w.pts[i].z + w.pts[i + 1].z) / 2, w.hw[i] + .4, k => { occupied[k] = 1; });   // the streets
   // no scenery on the earthworks and the moat; the streets and yards stay clear of grass through the path mask and the footprints
   if (T.market) forCircle(T.market.x, T.market.z, T.market.r - 1.5, k => { occupied[k] = 1; });   // the bare market square
   forCircle(T.x, T.z, T.ring.reach + LR.lip + 2, k => { const x = cellCenter(k % GN), z = cellCenter(Math.floor(k / GN)), I = T.ring.info(x, z); if (I.s > LR.rampart[0] - .5 && I.s < LR.lip + .5 && wallAt(I.a)) occupied[k] = 1; });
 }
 
+/* ---------- a town on streets: the rows of houses, the yards behind them, the towers where the wall meets the river ---------- */
+function buildRows(statics) {
+  T.houses.forEach((H, i) => { if (!H.soft) return;   // on its stone footing, its floor at its door; every house's details from its own stream
+    const F = footing(H, heightAt), { geo, yR } = inStream(['site', T.id, 'house', i], () => H.type === 'town' ? townHouseGeometry({ ...H, foot: F.foot }) : houseGeometry({ ...H, foot: F.foot }));
+    const m = M4(H.x, F.y, H.z, 0, H.ry, 0); statics.add(geo, H.x, H.z, m); markRect(H.x, H.z, H.w / 2, H.d / 2, H.ry); for (const e of [.5, 1.2]) markOccupied(H.x + Math.sin(H.ry) * (H.d / 2 + e), H.z + Math.cos(H.ry) * (H.d / 2 + e), .9);   // no bush before the door
+    if (H.smoke) smokeSources.push((H.gable ? new THREE.Vector3(.12, yR + .3, -H.d * .2) : new THREE.Vector3(H.w * .2, yR + .3, .1)).applyMatrix4(m)); });
+  T.sheds.forEach((Q, i) => { const F = footing(Q, heightAt); statics.add(inStream(['site', T.id, 'shed', i], () => yardShedGeometry({ ...Q, foot: F.foot })), Q.x, Q.z, M4(Q.x, F.y, Q.z, 0, Q.ry, 0)); markRect(Q.x, Q.z, Q.w / 2, Q.d / 2, Q.ry, .1); });
+  T.yards.forEach((Y, i) => { if (Y.what === 'garden') return; const c = Math.cos(Y.ry), s = Math.sin(Y.ry), toW = (lx, lz) => [Y.x + lx * c + lz * s, Y.z - lx * s + lz * c], y0 = heightAt(Y.x, Y.z);
+    statics.add(inStream(['site', T.id, 'yard', i], () => yardFenceGeometry(Y, (lx, lz) => heightAt(...toW(lx, lz)) - y0)), Y.x, Y.z, M4(Y.x, y0, Y.z, 0, Y.ry, 0));
+    for (let t = -1; t <= 1; t += .1) markBlocked(...toW(t * Y.w / 2, -Y.d / 2), .12); });
+  T.closers.forEach((Q, i) => { const c = Math.cos(Q.ry), s = Math.sin(Q.ry), y0 = heightAt(Q.x, Q.z);
+    statics.add(inStream(['site', T.id, 'closer', i], () => closerGeometry(Q, i, lx => heightAt(Q.x + lx * c, Q.z - lx * s) - y0)), Q.x, Q.z, M4(Q.x, y0, Q.z, 0, Q.ry, 0)); for (let t = -.5; t <= .5; t += .1) markBlocked(Q.x + t * Q.w * c, Q.z - t * Q.w * s, .15); });
+  const K = T.K.bothBanks.corner;
+  for (const [i, q] of T.corners.entries()) { let lo = Infinity; for (const a of [-1, 1]) for (const b of [-1, 1]) lo = Math.min(lo, heightAt(q.x + a * K.half, q.z + b * K.half));
+    const y = heightAt(q.x, q.z); statics.add(inStream(['site', T.id, 'corner', i], () => cornerTowerGeometry({ ...K, footing: Math.max(K.footing, y - lo + .8) })), q.x, q.z, M4(q.x, y, q.z, 0, q.ry, 0)); markRect(q.x, q.z, K.half + .15, K.half + .15, q.ry); }
+}
+
 /* ---------- town wall: sharpened logs on the rampart crest, the wall-walk on posts behind them, stairs and ladders ---------- */
 function buildPalisade(posts, statics) {
   const P = LR.posts, W = LR.walkway, wc = () => pickR(C.palisade);
-  for (let a = 0; a < TAU; a += P.spacing / T.ring.R(a)) {
-    const p = T.ring.point(a); if (!wallAt(a) || nearGate(p.x, p.z, .12)) continue;
+  const turnIn = a => { const v = Math.hypot(1, (T.ring.R(a + 1e-3) - T.ring.R(a - 1e-3)) / 2e-3 / T.ring.R(a)); return v > P.steep ? v : 1; };
+  for (let a = 0; a < TAU; a += P.spacing / T.ring.R(a) / turnIn(a)) {
+    const p = T.ring.point(a); if (!wallAt(a) || nearGate(p.x, p.z, .12) || (T.corners || []).some(q => Math.hypot(q.x - p.x, q.z - p.z) < T.K.bothBanks.corner.half - .1)) continue;
     posts.add(p.x, heightAt(p.x, p.z) - .3, p.z, rr(0, 6), P.girth * rr(.9, 1.1), P.height * rr(.88, 1.1), P.girth * rr(.9, 1.1), 0, wc().clone().multiplyScalar(rr(.9, 1.1)), rr(-.04, .04), rr(-.04, .04));
     markBlocked(p.x, p.z, .32);
   }
@@ -75,7 +97,7 @@ function buildPalisade(posts, statics) {
   const s0 = -W.inset, s1 = -W.inset - W.width, n = Math.ceil(TAU * T.R / W.postStep);
   let prev = null;
   for (let i = 0; i <= n; i++) {
-    const a = i / n * TAU, F = ringFrame(a), o = F.at(s0), q = F.at(s1), yd = heightAt(F.P.x, F.P.z) + W.y, gap = nearGate(F.P.x, F.P.z, .5) || !wallAt(a);
+    const a = i / n * TAU, F = ringFrame(a), o = F.at(s0), q = F.at(s1), yd = heightAt(F.P.x, F.P.z) + W.y, gap = nearGate(F.P.x, F.P.z, .5) || !wallAt(a) || (T.corners || []).some(q => Math.hypot(q.x - F.P.x, q.z - F.P.z) < T.K.bothBanks.corner.half + .4) || (T.river && T.river.clear(F.P.x, F.P.z) < T.K.bothBanks.corner.at);
     const cur = gap ? null : { o, q, yd, a };
     if (cur) {
       const parts = [postGeo(o.x, heightAt(o.x, o.z) - .2, yd - .06, o.z, .09, C.wood), postGeo(q.x, heightAt(q.x, q.z) - .2, yd - .06, q.z, .09, C.wood),
@@ -90,7 +112,7 @@ function buildPalisade(posts, statics) {
     prev = cur;
   }
   const a0 = T.gates[0].a + Math.PI / W.stairs;   // stairs and ladders spread round the ring, between the gates
-  for (let i = 0; i < W.stairs; i++) { const a = a0 + i / W.stairs * TAU, F = ringFrame(a); if (!wallAt(a) || nearGate(F.P.x, F.P.z, 3)) continue; statics.add(i % 2 ? ladderGeo(F) : stairGeo(F), F.P.x, F.P.z); }
+  for (let i = 0; i < W.stairs; i++) { const a = a0 + i / W.stairs * TAU, F = ringFrame(a); if (!wallAt(a) || nearGate(F.P.x, F.P.z, 3) || (T.river && T.river.clear(F.P.x, F.P.z) < 9)) continue; statics.add(i % 2 ? ladderGeo(F) : stairGeo(F), F.P.x, F.P.z); }
 }
 function stairGeo(F) {   // a steep flight down the rampart's inner slope, from the wall-walk's inner edge
   const W = LR.walkway, top = F.at(-W.inset - W.width), yTop = heightAt(F.P.x, F.P.z) + W.y, run = 3.4, foot = F.at(-W.inset - W.width - run), yFoot = heightAt(foot.x, foot.z);
@@ -113,9 +135,10 @@ function ladderGeo(F) {   // a leaning ladder against the wall-walk
 function buildMoat(scene) {
   // the water: a flat strip at the moat's level, one mesh per world chunk (culled like the rest)
   const N = 720, ring = [], strips = new Map(), wmat = new THREE.MeshLambertMaterial({ color: C.moatWater, transparent: true, opacity: .88, flatShading: true, side: THREE.DoubleSide });
-  const WM = T.WM, siltAt = T.siltAt, wetAt = a => T.sideAt(a).ditch > .5, lhotaDeckAt = T.bridges.length ? (x, z) => { for (const B of T.bridges) { const ox = x - B.x0, oz = z - B.z0, t = ox * B.ax + oz * B.az; if (t > -.2 && t < B.len + .2 && Math.abs(-ox * B.az + oz * B.ax) <= B.hw) return 1; } return null; } : () => null;
+  const levelAt = T.waterAt || (() => T.WM), edge = T.river ? .32 : .5, siltAt = T.siltAt, wetAt = a => T.sideAt(a).ditch > edge, lhotaDeckAt = T.bridges.length ? (x, z) => { for (const B of T.bridges) { const ox = x - B.x0, oz = z - B.z0, t = ox * B.ax + oz * B.az; if (t > -.2 && t < B.len + .2 && Math.abs(-ox * B.az + oz * B.ax) <= B.hw) return 1; } return null; } : () => null;
   for (let i = 0; i <= N; i++) { const F = ringFrame(i / N * TAU); ring.push([F.at(LM.inner[0] - .2), F.at(LM.outer[1] + .3)]); }
-  for (let i = 0; i < N; i++) { if (!wetAt((i + .5) / N * TAU)) continue; const [a0, b0] = ring[i], [a1, b1] = ring[i + 1], k = chunkOf((a0.x + b1.x) / 2, (a0.z + b1.z) / 2);
+  // (a moat joined to a river or lake is drawn by its water planes: world/water.js)
+  for (let i = 0; i < N && !T.join; i++) { if (!wetAt((i + .5) / N * TAU)) continue; const [a0, b0] = ring[i], [a1, b1] = ring[i + 1], k = chunkOf((a0.x + b1.x) / 2, (a0.z + b1.z) / 2), WM = levelAt((a0.x + b1.x) / 2, (a0.z + b1.z) / 2);
     let pos = strips.get(k); if (!pos) strips.set(k, pos = []);
     pos.push(a0.x, WM, a0.z, b0.x, WM, b0.z, a1.x, WM, a1.z, a1.x, WM, a1.z, b0.x, WM, b0.z, b1.x, WM, b1.z); }
   for (const pos of strips.values()) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals();
@@ -125,7 +148,7 @@ function buildMoat(scene) {
   const reeds = new ChunkedInstances(reedTuftGeo(), false, mat), cats = new ChunkedInstances(cattailGeo(), false, mat);
   let n = 0, nc = 0;
   for (let t = 0; t < MAXR * 12 && n < MAXR; t++) {
-    const a = rand() * TAU, F = ringFrame(a), s = rr(LM.inner[0] + .6, LM.outer[1] - .6), p = F.at(s), h = heightAt(p.x, p.z), silt = siltAt(a);
+    const a = rand() * TAU, F = ringFrame(a), s = rr(LM.inner[0] + .6, LM.outer[1] - .6), p = F.at(s), h = heightAt(p.x, p.z), silt = siltAt(a), WM = levelAt(p.x, p.z);
     if (!wetAt(a) || h > WM + .2 || h < WM - .9 || lhotaDeckAt(p.x, p.z) !== null || nearGate(p.x, p.z, 2.5)) continue;
     const bankI = 1 - smooth(.6, 2.2, s - LM.inner[1] + 1), bankO = smooth(LM.outer[0] - 1.6, LM.outer[0] + .2, s);
     const patch = smooth(.42, .62, vnoise(Math.cos(a) * 9 + s * .2, Math.sin(a) * 9));
@@ -143,14 +166,14 @@ function buildMoat(scene) {
     new ChunkedInstances(merge([paint(padG.clone(), C.lily, null, .08), paint(new THREE.OctahedronGeometry(.07, 0), C.lilyFlower, M4(.05, .05, .05, 0, 0, 0, 1, .7, 1), .04)]), false)];
   const placed = [];
   for (let i = 0, t = 0; i < 46 && t < 5000; t++) {   // lily pads in small groups on the open water
-    const a = rand() * TAU, F = ringFrame(a), p = F.at(rr(LM.inner[1] + .3, LM.outer[0] - .3));
+    const a = rand() * TAU, F = ringFrame(a), p = F.at(rr(LM.inner[1] + .3, LM.outer[0] - .3)), WM = levelAt(p.x, p.z);
     if (!wetAt(a) || heightAt(p.x, p.z) > WM - .35 || siltAt(a) > .3 || lhotaDeckAt(p.x, p.z) !== null || nearGate(p.x, p.z, 1.5) || placed.some(q => Math.hypot(q.x - p.x, q.z - p.z) < .7)) continue;
     if (vnoise(Math.cos(a) * 14, Math.sin(a) * 14) < .45) continue;
     pads[rand() < .2 ? 1 : 0].add(p.x, WM + .045, p.z, rr(0, TAU), rr(.7, 1.3), 1, undefined, .1); placed.push(p); i++; }
   pads.forEach(c => c.build(scene));
 }
 function buildMoatBridge(statics, Bd) {   // sturdy plank bridge on piles: local x along the bridge (outward), z across
-  const WM = T.WM, parts = [], L = Bd.len, hw = Bd.hw, y = t => { const u = t / L; return lerp(Bd.y0, Bd.y1, u) + LR.bridge.rise * Math.sin(Math.PI * u); };
+  const WM = T.waterAt ? T.waterAt(Bd.cx, Bd.cz) : T.WM, parts = [], L = Bd.len, hw = Bd.hw, y = t => { const u = t / L; return lerp(Bd.y0, Bd.y1, u) + LR.bridge.rise * Math.sin(Math.PI * u); };
   for (let t = .18; t < L; t += .38) parts.push(paint(new THREE.BoxGeometry(.34, .14, hw * 2 + .4), rand() < .5 ? C.wood : C.woodLight, M4(t, y(t) - .07, 0, 0, 0, rr(-.025, .025))));
   for (const l of [-hw + .25, 0, hw - .25]) for (let k = 0; k < 4; k++) { const t0 = k * L / 4, t1 = (k + 1) * L / 4;   // stringers under the deck
     parts.push(paint(new THREE.BoxGeometry(Math.hypot(t1 - t0, y(t1) - y(t0)) + .05, .22, .2), C.wood, M4((t0 + t1) / 2, (y(t0) + y(t1)) / 2 - .25, l, 0, 0, Math.atan2(y(t1) - y(t0), t1 - t0)))); }
@@ -198,6 +221,12 @@ function basketGeo(x, z, fruit) {
   for (let i = 0; i < 5; i++) p.push(paint(new THREE.IcosahedronGeometry(.08, 0), fruit, M4(x + rr(-.1, .1), .25, z + rr(-.1, .1)), .1));
   return p;
 }
+// a stall without a pad: its feet, and what stands on the ground, follow the slope, the counter and the awning stay level
+function onSlope(geo, S) {
+  const p = geo.attributes.position, c = Math.cos(S.ry), s = Math.sin(S.ry), y0 = heightAt(S.x, S.z);
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); p.setY(i, y + (heightAt(S.x + x * c + z * s, S.z - x * s + z * c) - y0) * Math.min(1, Math.max(0, 1 - y / .86))); }
+  return geo;
+}
 function stallGeo(S) {   // market stall: four posts, a counter with baskets, a sloping two-tone awning, barrels and sacks
   const parts = [], { w, d } = S, cloth = pickR(C.stallCloth), cloth2 = cloth.clone().lerp(C.daub, .45);
   for (const sx of [-1, 1]) { parts.push(paint(new THREE.BoxGeometry(.12, 2.2, .12), C.wood, M4(sx * (w / 2 - .06), 1.1, d / 2 - .06)), paint(new THREE.BoxGeometry(.12, 2.6, .12), C.wood, M4(sx * (w / 2 - .06), 1.3, -d / 2 + .06))); }
@@ -229,7 +258,7 @@ function storagePitGeo() {
 }
 function woodpileGeo(block) {   // stacked split logs; some with a chopping block and an axe
   const parts = [];
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 4 - r; c++) parts.push(paint(new THREE.CylinderGeometry(.17, .17, 1.8, 6), r % 2 ? C.woodLight : C.wood, M4(0, .17 + r * .3, (c - (3 - r) / 2) * .36, Math.PI / 2, 0, 0)));
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 4 - r; c++) parts.push(paint(new THREE.CylinderGeometry(.17, .17, 1.8, 6), r % 2 ? C.woodLight : C.wood, M4(0, .17 + r * .3, (c - (3 - r) / 2) * .36, 0, 0, Math.PI / 2)));   // along x, stacked across z
   if (block) parts.push(paint(new THREE.CylinderGeometry(.3, .34, .5, 7), C.wood, M4(1.4, .25, .3)), paint(new THREE.CylinderGeometry(.025, .025, .75, 4), C.woodLight, M4(1.4, .7, .3, 0, 0, .5)), paint(new THREE.BoxGeometry(.06, .18, .16), C.iron, M4(1.25, .5, .3, 0, 0, .5)));
   return merge(parts);
 }
@@ -241,8 +270,9 @@ function buildGarden(statics, G) {   // wattle-fenced plot (entrance gap toward 
     if (gate) { rail(x0, z0, lerp(x0, x1, .3), lerp(z0, z1, .3)); rail(lerp(x0, x1, .7), lerp(z0, z1, .7), x1, z1); } else rail(x0, z0, x1, z1); }
   for (let r = -d / 2 + .8; r < d / 2 - .5; r += .8) for (let c = -w / 2 + .8; c < w / 2 - .5; c += .7) gp.push(paint(new THREE.IcosahedronGeometry(.2, 0), rand() < .5 ? C.canopyLight : C.grassShade, M4(c, .15, r + .1)));
   for (let c = -w / 2 + .9; c < w / 2 - .5; c += .9) gp.push(paint(new THREE.CylinderGeometry(.02, .02, 1.1, 3), C.woodLight, M4(c, .55, -d / 2 + .45)), paint(new THREE.IcosahedronGeometry(.16, 0), C.lush, M4(c, .7, -d / 2 + .45, 0, 0, 0, 1, 2.2, 1)));   // beans on sticks
-  statics.add(merge(gp), G.x, G.z, M4(G.x, heightAt(G.x, G.z), G.z, 0, G.rot, 0));
-  const c = Math.cos(G.rot), s = Math.sin(G.rot), toW = (lx, lz) => [G.x + lx * c + lz * s, G.z - lx * s + lz * c];
+  const c = Math.cos(G.rot), s = Math.sin(G.rot), toW = (lx, lz) => [G.x + lx * c + lz * s, G.z - lx * s + lz * c], geo = merge(gp), y0 = heightAt(G.x, G.z);
+  if (G.soft) { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + heightAt(...toW(p.getX(i), p.getZ(i))) - y0); }   // a yard's garden has no pad: it lies on the slope
+  statics.add(geo, G.x, G.z, M4(G.x, y0, G.z, 0, G.rot, 0));
   for (let si = 0; si < 4; si++) { const [x0, z0] = corners[si], [x1, z1] = corners[(si + 1) % 4];
     for (let t = 0; t <= 1; t += .05) { if (si === 2 && t > .3 && t < .7) continue; const [x, z] = toW(lerp(x0, x1, t), lerp(z0, z1, t)); markBlocked(x, z, .2); } }
   for (let lx = -w / 2; lx <= w / 2; lx += .5) for (let lz = -d / 2; lz <= d / 2; lz += .5) { const [x, z] = toW(lx, lz); markOccupied(x, z, .5); }

@@ -91,9 +91,12 @@ export function normalizeVectors(v) {
 }
 
 // Footprint radius of a site in world units: the overlap check and the circle the editor draws (prefabs refine it in step 4).
+// overrides of the automatic crossings; a stoneBridge is the one crossing of a town on both banks (site params riverMode: "bothBanks")
+export const CROSSING_TYPES = ['ford', 'bridge', 'stoneBridge', 'none'];
+
 export function siteRadius(site) {
   const size = site.params?.size;
-  if (site.prefab === 'town') return size === 'medium' ? 40 : 52;
+  if (site.prefab === 'town') return Math.round((size === 'medium' ? 40 : 52) * (site.params?.riverMode === 'bothBanks' ? 1.24 : site.params?.urbanCore ? 1.1 : 1));   // CONFIG.sites.town: bothBanks.ring, urban.ring
   if (site.prefab === 'rocktown') return 40;
   return size === 'small' ? 14 : size === 'large' ? 32 : 22;
 }

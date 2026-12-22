@@ -22,7 +22,7 @@ export const GEN = {
   elevationBase: PJ.elevationBase ?? 0, maxHeight: PJ.maxHeight ?? TER.maxHeight, elevationBlur: PJ.elevationBlur ?? 0, snowLine: PJ.snowLine ?? 99,
   upland: TER.upland, noiseScale: TER.noiseScale, octaves: TER.octaves, reliefAmp: TER.reliefAmp, fineAmp: TER.fineAmp,
   valleyWidth: TER.valleyWidth, waterBase: W.waterLevel, riverDrop: TER.riverDrop, lakeShoreRise: TER.lakeShoreRise, lakeDepth: TER.lakeDepth,
-  basinWidth: TER.basinWidth, ford: { widen: LAY.ford.widen, depth: TER.fordDepth, bankWiden: LAY.ford.bankWiden }, reeds: LAY.lake.reeds,
+  basinWidth: TER.basinWidth, ford: { widen: LAY.ford.widen, depth: TER.fordDepth, bankWiden: LAY.ford.bankWiden }, stoneBridge: LAY.stoneBridge, reeds: LAY.lake.reeds,
   dryHeight: TER.dryHeight, rockyHeight: TER.rockyHeight,
 };
 // guide(x, z): the blurred elevation layer in world units; uplandAt(x, z): 0 lowland … 1 upland (by the guide height)

@@ -21,7 +21,7 @@ export const reedInfo = BED ? BED.info : () => ({ m: 0, along: 99, din: 0, W: 0 
 export const reedPos = BED ? BED.pos : () => ({ x: 0, z: 0 });
 // a crossing as a straight line across the river; its `near` end faces the nearest settlement (vectors.json sites)
 const SETTLED = LAYERS.V.sites.filter(s => s.prefab === 'village' || s.prefab === 'town');
-function makeCrossing(c) {
+export function makeCrossing(c) {
   let ax = c.ax, az = c.az; const hl = c.hl;
   let S = null, bd = Infinity; for (const s of SETTLED) { const d = Math.hypot(s.x - c.cx, s.z - c.cz); if (d < bd) { bd = d; S = s; } }
   if (S && Math.hypot(c.cx + ax * hl - S.x, c.cz + az * hl - S.z) > Math.hypot(c.cx - ax * hl - S.x, c.cz - az * hl - S.z)) { ax = -ax; az = -az; }
@@ -29,7 +29,8 @@ function makeCrossing(c) {
            near: { x: c.cx + ax * hl, z: c.cz + az * hl }, far: { x: c.cx - ax * hl, z: c.cz - az * hl } };   // (tx,tz) = downstream
 }
 export const CROSSING_LIST = CROSSINGS.map(makeCrossing);
-export const BRIDGES = CROSSING_LIST.filter(c => c.type === 'bridge'), FORDS = CROSSING_LIST.filter(c => c.type !== 'bridge');
-for (const B of BRIDGES) B.hw = LAY.bridge.halfWidth;
+export const isBridge = c => c.type === 'bridge' || c.type === 'stoneBridge';   // wooden or stone: a deck to walk on
+export const BRIDGES = CROSSING_LIST.filter(isBridge), FORDS = CROSSING_LIST.filter(c => !isBridge(c));
+for (const B of BRIDGES) B.hw = (B.type === 'stoneBridge' ? LAY.stoneBridge : LAY.bridge).halfWidth;
 // the first ford: the water shaders' single ford uniform (shaders/shore.js, water.js)
 export const FORD = FORDS[0] || null;

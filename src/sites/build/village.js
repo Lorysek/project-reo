@@ -17,7 +17,7 @@ import { workshopGeo } from './town.js';
 import { houseGeometry } from './houseParts.js';
 import { LOOK, palisadePostGeo, shieldGeo } from './look.js';
 import { buildLandmarks } from '../landmarks/index.js';
-export { houseGeometry, roofParts, thatchSlabGeo } from './houseParts.js';   // (moved: shared with tools/sites.html)
+export { houseGeometry, roofParts, thatchSlabGeo } from './houseParts.js';   // (moved)
 
 const RING = CONFIG.sites.village.ring;   // the gate towers' defaults
 
@@ -112,7 +112,7 @@ export function buildVillageProps(scene, V) {
   if (V.well) { const wp = V.well; placeProp(scene, wellParts(), wp.x, wp.z, wp.ry); markBlocked(wp.x, wp.z, 1.05); markOccupied(wp.x, wp.z, 1.6); }
   buildFirePit(scene, V.id);   // the settlement's fire pit (data/settlements.json firePit)
   for (const p of V.logStacks) { const parts = [];
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 4 - r; c++) parts.push(paint(new THREE.CylinderGeometry(.17, .17, 1.8, 6), r % 2 ? C.woodLight : C.wood, M4(0, .17 + r * .3, (c - (3 - r) / 2) * .36, Math.PI / 2, 0, 0)));
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4 - r; c++) parts.push(paint(new THREE.CylinderGeometry(.17, .17, 1.8, 6), r % 2 ? C.woodLight : C.wood, M4(0, .17 + r * .3, (c - (3 - r) / 2) * .36, 0, 0, Math.PI / 2)));   // the logs lie along x, stacked across z
     placeProp(scene, parts, p.x, p.z, p.ry); markRect(p.x, p.z, .95, .8, p.ry, .1); }
   V.gardens.forEach(G => buildVillageGarden(scene, G));
   for (const F of V.fields) forRect(F, .5, (x, z) => markOccupied(x, z, .5));   // no grass, flowers or bushes on the fields

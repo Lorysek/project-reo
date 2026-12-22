@@ -9,6 +9,7 @@ import { HALF, W } from '../world/constants.js';
 import { TERRAIN_CELL as TC, forestAt, inFordZone, onBridge, rockFaceAt, smoothHeightAt, vcolAt, waterLevelAt } from '../world/worldData.js';
 import { TOWN_LOBES, lobeGapAt } from '../sites/build/rocktown.js';
 import { SITES, inRockTown, sitesOf } from '../world/sites.js';
+import { bridgeAt } from '../nav/ground.js';
 import { hash2, vnoise } from '../utils/noise.js';
 import { clamp, lerp, smooth } from '../utils/math.js';
 
@@ -58,7 +59,8 @@ export function buildMapImage() {
       mix(c, tmp, 1);
       if (inFordZone(x, z)) { mix(c, K.ford, .8); if (hash2(Math.floor(x * 2.5), Math.floor(z * 2.5)) > .8) mix(c, K.rock, .5); }
     }
-    if (onBridge(x, z) || SITES.deckAt(x, z) !== null) { mix(c, K.bridge, 1); if ((Math.floor(px / ppu * 2.2) & 1) === 0) mix(c, K.buildingEdge, .25); }
+    if (onBridge(x, z) && bridgeAt(x, z).type === 'stoneBridge') { mix(c, K.rock, 1); if ((Math.floor(px / ppu * 1.6) + Math.floor(py / ppu * 1.6)) & 1) mix(c, K.buildingEdge, .12); }   // grey paving
+    else if (onBridge(x, z) || SITES.deckAt(x, z) !== null) { mix(c, K.bridge, 1); if ((Math.floor(px / ppu * 2.2) & 1) === 0) mix(c, K.buildingEdge, .25); }
     // the palisades (a dark line along each ring, open at the gates)
     if (SITES.wallAt(x, z)) mix(c, K.palisade, 1);
     // hillshading: the slope's light against flat ground, kept subtle

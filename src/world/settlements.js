@@ -8,21 +8,24 @@ import { CONFIG } from '../config.js';
 import { SITES } from './sites.js';
 import { cellCenter, cellOf, nearestFree } from '../nav/grid.js';
 
-let defs = null, list = null;
+let defs = null, list = null, of = null;   // of: the sites they were made from (tools/siteWorld.js plans others)
 
 // → [{ id (the site's), name, type ('village' | 'town'), x, z, radius, respawnAt: { x, z }, firePit: { x, z } }] in world coordinates
 export function settlementDefs() {
-  if (defs) return defs;
+  if (defs && of === SITES) return defs;
+  of = SITES; list = null;
   const data = new Map(CONFIG.settlements.map(S => [S.site, S]));
   for (const S of CONFIG.settlements) if (!SITES.byId[S.site]) console.warn(`[settlements] data/settlements.json: no site "${S.site}"`);
-  defs = SITES.settlements.map(P => { const S = data.get(P.id) || {}, at = v => ({ x: P.x + (v?.[0] ?? 0), z: P.z + (v?.[1] ?? 0) });
+  defs = SITES.settlements.map(P => { const S = data.get(P.id) || {}, O = P.net ? P.at : P, spot = P.net ? P.firePit || P.net.centre : P;   // a town on streets: its fire pit on the market, unless the data says where
+    const at = v => { const p = { x: O.x + (v?.[0] ?? 0), z: O.z + (v?.[1] ?? 0) }; if (!P.net || (v && !(P.river?.clear(p.x, p.z) < 2))) return p;
+      if (v) console.warn(`[settlements] ${P.id}: a point of data/settlements.json lies in the river, the market is used`); return { x: spot.x, z: spot.z }; };
     return { id: P.id, name: S.name || P.name, type: P.prefab, x: P.x, z: P.z, radius: S.radius ?? P.settlement.radius, respawnAt: at(S.respawnPoint), firePit: at(S.firePit) }; });
   return defs;
 }
 
 // → [{ id, name, type, x, z, radius, respawn: { x, z }, firePit }]
 export function getSettlements() {
-  if (list) return list;
+  if (list && of === SITES) return list;
   list = settlementDefs().map(S => { const r = S.respawnAt, c = nearestFree(cellOf(r.x), cellOf(r.z), 12);
     return { ...S, respawn: c ? { x: cellCenter(c[0]), z: cellCenter(c[1]) } : { ...r } }; });
   return list;

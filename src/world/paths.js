@@ -16,7 +16,7 @@ export let ROAD_REPORT = null;   // { found: river crossings a road needed and t
 // the moat bridge, entered from the side the road comes from), '<site>/market', '<site>/court' (the court's gate)
 export function planPaths() {
   const R = planRoads(Wd, [...LAYERS.V.mainRoads, ...LAYERS.V.roads], { cell: W.pathGridCell, halfWidth: LAY.pathHalfWidth, maxGrade: LAY.pathMaxGrade,
-    gradeCost: LAY.pathGradeCost, reuse: LAY.pathReuse, water: WATER, resolve: (tok, prevP, prevTok) => SITES.anchor(tok, prevTok), bad: SITES.roadBad, keep: SITES.roadKeep });
+    gradeCost: LAY.pathGradeCost, reuse: LAY.pathReuse, water: WATER, resolve: (tok, prevP, prevTok, nextTok) => SITES.anchor(tok, prevTok, prevP, nextTok), bad: SITES.roadBad, keep: SITES.roadKeep });
   PATHS.push(...R.paths); ROAD_REPORT = { found: R.found, problems: R.problems };
   if (R.problems.length || R.found.length) console.warn('[roads]', [...R.problems, ...R.found.map(f => `road ${f.road} crosses river ${f.river} at ${f.x.toFixed(1)}, ${f.z.toFixed(1)} without a crossing`)].join('; '));
 }

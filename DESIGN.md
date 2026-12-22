@@ -49,7 +49,7 @@ Every module exports plain functions/constants/classes and imports exactly what 
 | `world/worldData.js` | **The world-data facade** (§2.2): `heightAt`, `coarseHeightAt`, `smoothHeightAt`, `slopeAt`, `groundY`, `onBridge`, `inFordZone`, `waterLevelAt`, `waterBodyLevelAt`, `waterDepthAt`, `WATER_BASE`, `shoreDistAt`, `forestAt`, `pathMaskAt`, `riverDistAt`, `vcolAt`, `rockFaceAt`, `isBlocked`, the world's extent. |
 | `world/landform.js` | The layer set `CONFIG.world.layers` read once at boot (top-level await), the generator's parameters, `guide` and `uplandAt` (0 lowland … 1 upland), the water bodies (`WATER`), the world-data object `Wd`, the river crossings (`CROSSINGS`) (§3.1). |
 | `world/sites.js` | The game's side of the sites (§8): `planWorldSites()` (the probe, then every site's plan: `SITES`, `PROBE`), `siteXZ(id, at)` (a site-relative data position in the world), `sitesOf(prefab)`, `inRockTown`; the points the data reserves at each site; `Wd.hooks.siteWater`. |
-| `sites/` | **The prefabs** (§8, pure): `index.js` (`PREFABS`, `planSites`, `combine`: the hooks of all sites, `roadsAt`), `village.js`, `town.js`, `rocktown.js` (the plans), `probe.js`, `ring.js`, `terrace.js`, `place.js` (rects, picking), `style.js` (`resolveStyle`, `resolveBuildingSet`), `slots.js` (the landmark slots); `build/` the meshes (`index.js` `buildSites`, `buildHitchingPost`; `village.js`, `town.js`, `houseParts.js`, `look.js` (`withLook`, `LOOK`), `court.js`, `hitching.js`, `rocktown.js`, `firePits.js`); `landmarks/` (`index.js` `buildLandmarks`, `geo.js` `LANDMARK_GEO`, `stoneTower.js`); `crossings/` (`bridge.js`, `ford.js`, `index.js` `buildCrossings`). |
+| `sites/` | **The prefabs** (§8, pure): `index.js` (`PREFABS`, `planSites`, `combine`: the hooks of all sites, `roadsAt`), `village.js`, `town.js`, `rocktown.js` (the plans), `probe.js`, `ring.js`, `terrace.js`, `moat.js` (a moat joined to a river or lake, §8.0.7), `place.js` (rects, picking), a town on streets (§8.0.6): `streets.js` (the network), `urban.js` (the market, the court's street), `rows.js` (the rows and yards), `bothBanks.js` (a river through the middle); `style.js` (`resolveStyle`, `resolveBuildingSet`), `slots.js` (the landmark slots); `build/` the meshes (`index.js` `buildSites`, `buildHitchingPost`; `village.js`, `town.js`, `townHouse.js` (the two-storey house, the yard shed and fences, the corner tower), `houseParts.js`, `look.js` (`withLook`, `LOOK`), `court.js`, `hitching.js`, `rocktown.js`, `firePits.js`); `landmarks/` (`index.js` `buildLandmarks`, `geo.js` `LANDMARK_GEO`, `stoneTower.js`); `crossings/` (`bridge.js`, `ford.js`, `stoneBridge.js` with `stoneDeck.js` (its curve, pure) and `stoneBridgeGeo.js`, `index.js` `buildCrossings`). |
 | `world/waterLevel.js` | The water surface per point (§9): `waterLevelAt(x, z)` (site water such as a town's moat, else the lakes' and rivers'), `waterBodyLevelAt(x, z)` (lakes and rivers only: what the water planes draw), `WATER_BASE` (the lake's level, for the shader constants). |
 | `world/materials.js`, `world/chunks.js` | Shared vertex-colour material `matVC`; **chunks** (`ChunkedInstances` (optional own material), `ChunkedMerge`: static geometries merged into one mesh per chunk, `chunkOf`). |
 | `world/layout.js` | The water and the sites from the layer set in the shapes the builders use: the river line (`RIVER`, `RH`), the lake (`LAKE`, `lakeEdgeDist`) and its reed bed (`reedInfo`, `reedPos`), the crossings (`CROSSING_LIST`, `BRIDGES`, `FORDS`, `FORD` = the first ford). The sites are in `world/sites.js`. |
@@ -327,7 +327,7 @@ and a new village is a new site entry.
 - **Terrain adaptation** (`sites/terrace.js`, `worldgen/elevation.js` `flattenPads`; `CONFIG.sites.<prefab>.terrace`,
   `CONFIG.sites.pads`): a plane is fitted to the natural ground under the site.
   - **Gentle ground** (up to `flatSlope` .114, ≈ 6.5°): one terrace, tilted at most `maxTilt` (village .02, town .01), blended out
-    to the natural ground over `blend` beyond the wall. A town's moat holds water only here.
+    to the natural ground over `blend` beyond the wall. A town's moat holds water only here; by a river or lake it joins it (§8.0.7).
   - **Steeper ground: the natural slope, no terraces.** Inside the ring the ground keeps its own shape, smoothed (its difference
     from the fitted plane blurred over `smoothR` 6: the small bumps go, a ridge or a hollow stays) and eased to at most `maxGrade`
     .18 (≈ 10°), so a lane straight up the slope stays under 12°; the difference blends out beyond the wall like the terrace.
@@ -415,6 +415,8 @@ and a new village is a new site entry.
 | | `moat` | `none` / `dug` / `river` / `lake` (default: river near a river, lake near a lake, else dug); a dry ditch on sloping ground (over ≈ 6.5°) |
 | | `court`, `courtAt` | no; placed first, on high ground (on a slope: above or below the centre, no mound) away from the gates, the streets and the water, on a low mound; `courtAt` pins its direction |
 | | `market` | yes |
+| | `urbanCore` | no; a dense centre on a street network (§8.0.6) |
+| | `riverMode` | `oneBank`; `bothBanks`: the river through the middle, one stone bridge (§8.0.6) |
 | rocktown | `r` | its radius (15) |
 
 ### 8.0.2 Radim and Lhota in the test world (`tools/bake/fromLayout.js` writes their entries)
@@ -430,18 +432,28 @@ and a new village is a new site entry.
   `CONFIG.world.start`.
 
 ### 8.0.3 The debug page (`tools/sites.html`, `tools/sites.js`)
-One site on test ground (flat, a 6° slope, a 14° slope, a river bank, a lake shore, a hill top; `tools/sitesGround.js`, shared with
+One site on test ground (flat, a 6° slope, a 14° slope, a river bank, a river bank whose river falls 2 % toward +x, a lake shore, a hill top; `tools/sitesGround.js`, shared with
 `tools/bake/verify.js`) with a road from any direction: the prefab, the seed and the params on the left; the 2D plan (the ground after
-the stamps and pads, water, the wall, the shapes the map draws, gates, the storage pits, the reach), a 3D view of the same as blocks,
+the stamps and pads, water, the wall, the shapes the map draws, gates, the storage pits, the reach), a **3D view that is the game's own build**,
 and the plan's numbers (the size asked for if it was raised, the ring's growth, the buildings left out, the ground: one terrace
 with its tilt or the natural slope eased to its grade, and the ground check of §8.0.4: the steepest lane, the steepest slope inside,
 the buildings not level, its flags listed with the problems), problems and notes. The prefabs run unchanged, as at boot.
-**Look** (§8.0.5): the style, the building set and a stone tower by each position rule; the 3D view "built" draws the houses, the
-palisade and the landmarks with the game's own geometry in the site's look (`houseParts.js`, `look.js`, `landmarks/geo.js`; the
-rest stays blocks), "blocks" as before. Result lists the look, the house types and where the landmark went (by which rule).
-`window.siteResult`, `window.siteErrors` and `window.siteView` (camera and controls, for fixed screenshots) are there for checks.
-The rock town shows
-its sandstone disk only (its pillars need the game world). A failing stage (plan, report, 2D, 3D) does not blank the others; its
+**The 3D view** (`tools/siteView.html`, `tools/siteView.js`) has no geometry of its own: it runs the boot passes of `src/main.js` in
+their order (terrain and its colours, shores, water, roads, rocks, `buildSites`, `buildCrossings`, reeds, plants, the walk grid, the
+hitching post) with the game's materials, lights, fog, sky and isometric camera ("Game camera" returns to it), and the moving parts
+(water, smoke, flames, vanes, banners). Only the shadow camera differs: it covers the whole site. `tools/siteWorld.js` puts the plan into the game's
+world: `openTestWorld` opens an empty 256-unit meadow in place of the painted layers, `installPlan` fills in the plan's ground, water,
+roads and sites before the world modules load. The modules keep the world in module state, so every plan gets a fresh iframe, swapped in when it is
+ready (the camera stays while only the seed changes). "plants" hides the vegetation. Not shown, and said so in Result: people,
+animals, and what comes from the painted layers (the forest and the sandstone floor of the rock town).
+**Look** (§8.0.5): the style, the building set and a stone tower by each position rule. Result lists the look, the house types and
+where the landmark went (by which rule), and the **parts check** of §8.0.4.
+**Towns on streets** (§8.0.6): `urban core` and `river mode`; "Real town" fills in the planned params of Kamenný Brod, Velenov, Dvojhradí,
+Králův Dvůr and Erkendela with the test ground nearest their place; the road field takes several directions ("205, 330, 95"). The plan shows the
+streets, the market's polygon, each house's door side, the yards and the main roads' way in; Result the street checks of §8.0.4.
+**Water moats** (§8.0.7): Result says where the moat joins the river or lake, the largest level step and the levels, and lists the flags of the moat check.
+`window.siteResult`, `window.siteErrors` and `window.siteView` (camera, controls and parts of the shown view, for fixed screenshots) are
+there for checks. The plan of the rock town is its sandstone disk only (the builder places the pillars). A failing stage (plan, report, 2D, 3D) does not blank the others; its
 full error and stack show in Result. The 2D canvas is sized in whole device pixels (with a fractional `devicePixelRatio` such as
 1.25, CSS size × ratio is fractional and the pixel loop overran the buffer: "offset is out of bounds").
 
@@ -455,7 +467,43 @@ after the stamps, pads and lanes):
   35°);
 - a **building not level on its pad**: houses, workshops, stalls and the court's buildings, the ground under the footprint (a grid
   cell in from its edge) varying by more than 0.15;
-- a **gap under a gate tower**: the ground below the bottom of its footing.
+- a **gap under a gate tower**: the ground below the bottom of its footing;
+- a **hole**: a ground vertex with no height. (Found and fixed in 2026-12: a vertex exactly on a pad's bank edge, as with a court at
+  exactly 90°, divided 0 by 0 in `flattenPads`: 9 of 240 test plans had one.)
+
+The **parts check** (`tools/siteParts.js`, the same code in the debug page): the plan's sites are built by the game's own builders (in Node
+with three.js of the version in `index.html`, fetched from the CDN into memory by `tools/bake/three.js`; `tools/bake/parts.js`), a
+recorder takes every mesh and every piece of the towns' merged chunk meshes, and each piece is measured in the frame of its footprint
+(place, turn). A failure:
+- a **part outside its footprint**: roof, porch, fence, awning, steps or gate leaf reaching beyond the plan's w × d by more than the eaves
+  of its kind (`EAVES`: just over the measured ones, from 0.03 to 1.9). So a part turned another way than its building is caught: of 125
+  buildings of a test town with their upper part turned on purpose, 45 are flagged at 3°, 83 at 5°, 115 at 20° (round and
+  square things cannot show a small turn);
+- a planned building or prop that was **not built**;
+- a town court's hall, granary or shed through the court's enclosure.
+
+Checked: houses of every type, workshops, stalls, sheds, yard and row fences, gardens, the court's hall with its porch and yard, granary, shed
+and gate, gate and corner towers, moat bridges, jetties, the stone bridge, landmarks, wells, storage pits, log stacks, woodpiles, the cart. It found one
+real fault: the logs of the **log stacks and woodpiles** lay across their stack (end to end in one thin row, sticking 0.39 out of their
+footprint); they now lie side by side along it. If three.js cannot be fetched, the run says "parts check NOT DONE" and
+exits with 1; `--no-parts` leaves it out.
+
+A town on streets also has the **street check** (`checkTown`, §8.0.6); a flag of it is a failure:
+- no building **overlaps a street** or a square, and none another building;
+- every **row house faces its street**: walking out of its door one comes to a street (or the market) before any other building, and the
+  front stands within 30° of that street's direction;
+- **every gate** (its inner and outer end) and the court can be **walked to from the market** on a 0.5-unit grid; with the gates shut
+  nothing gets in;
+- **the bridge joins the halves**: with it the other bank's gates are reached, without it none of them is;
+- the **roads** from outside come in through a gate and reach the market.
+
+A town with a water moat also has the **moat check** (`checkMoat`, on the finished ground and water, 0.5-unit grid; not the planner's own data):
+- **connected**: walking round outside the wall every direction crosses water (a gate that faces the water and an open lake waterfront are
+  let off), and no part of the moat lies within 3 units of the river or lake without flowing into it. A moat of its own far from any water
+  may have dry, silted stretches where a town's terrace tilts on a slope: counted, not a failure;
+- **level**: no two neighbouring places of the water (moat, river, lake) differ by 0.05 or more;
+- **walking**: with the gates shut there is no way out of the town, and every gate leads out over the moat.
+The planner as it was before §8.0.7 fails it: Kamenný Brod with four dry gaps of 11.5, Dvojhradí with a step of 3.24.
 
 Growth, raised sizes and the other problems are listed, not failures.
 - `node tools/bake/verify.js`: the sites of the layer set the game uses, planned as at boot.
@@ -464,8 +512,13 @@ Growth, raised sizes and the other problems are listed, not failures.
 - `--slopes [n]`: villages and towns only, every size, gate count and court on / off on the 6° and the 14° slope × seeds 1…n:
   720 plans, about 75 s.
 - `--real [n]`: the planned real sites: Brod nad Šumnou (village, large, court, palisade, 2 gates; river, flat and slope ground),
-  Kamenný Brod (town, large, 3 gates, river moat, court), Dvojhradí (town, large, 4 gates, river moat, court), Králův Dvůr (town,
-  large, 2 gates, no moat, court, 14° slope).
+  Kamenný Brod, Velenov, Dvojhradí, Králův Dvůr and Erkendela with their planned params and roads (`REAL_TOWNS` in `tools/sitesGround.js`,
+  ARCHITECTURE-WORLD.md §9.2).
+- `--urban [n]`: towns on streets (§8.0.6): flat, river and both slopes × seeds 1…n × one bank / both banks × size × court; and both
+  banks without `urbanCore`.
+- `--moats [n]`: towns with a water moat by a river (level, and falling 2 %) and by a lake (§8.0.7): Kamenný Brod, Dvojhradí, Velenov and
+  Erkendela with their planned params, every size, looser and on streets, both banks, moat river / lake / dug: 310 plans for 10 seeds.
+- `--no-parts`: without the parts check. `--part i/k`: only every k-th case, to run the parts side by side.
 - `--json <file>`: every plan's result.
 
 **Result** (2026-12-21, the natural slope, the ground check and the water sites kept off their banks): `--sweep 10`, 2 220
@@ -491,7 +544,10 @@ steepest slope inside, buildings not level):
   stamps are unchanged; only the rings by a lake and the open villages' rings by any water are drawn back. That costs room: by a
   lake the ring may grow `grow.slope` × further, and no building is left out. The jetties are the same (138 on the 60 lakeside
   test villages, all reaching the water).
-- `--slopes 10` (720 plans): the same 2 flags. `--real 10` (60 plans): no failure. Králův Dvůr (14°): lanes ≤ 11.3°, nothing
+- **With the parts check** (2026-12-22): `--sweep 10` the same 2 flags, `--slopes 10` the same 2, `--urban 10` and `--real 10` none; in all of
+  them (3 390 plans) every planned building and prop was built and none has a part outside its footprint. In the game itself, with
+  Radim's and Lhota's `courtAt` taken away or set to ten odd directions (27 boots, courts at 19 different angles): none either.
+- `--slopes 10` (720 plans): the same 2 flags. `--real 10` (then 60 plans, before the towns had streets): no failure. Králův Dvůr (14°): lanes ≤ 11.3°, nothing
   steeper than 36° inside. Brod nad Šumnou grows ×1.04–1.28 (15–20 houses); every town has its 4 stalls.
 
 Ring growth, plans grown / all, mean and largest factor of those grown (on the 14° slope and by a lake the rings grow more):
@@ -571,6 +627,61 @@ The real towns are not designed yet: the presets below are examples of the mecha
 
 The village builder's look (`sites/build/village.js`; in the default look: a style changes its colours and shapes, §8.0.5):
 
+### 8.0.6 Towns on streets: `urbanCore` and `riverMode: "bothBanks"` (`CONFIG.sites.town.urban`, `.bothBanks`)
+Both are off by default; a town without them is planned exactly as before (its random streams are untouched). The new passes have
+their own streams.
+- **Streets** (`sites/streets.js`): the **main street** runs from gate to gate through the **market**, an irregular polygon of 5–6 sides;
+  the other gates and the court join it by their own streets. **Side streets** grow from them (every 16–26 units, 18–56 long, at least
+  17 apart), slightly curved and of varying width (half-widths: main 2.1, gate 1.75, court 1.5, side 1.4), and end or join where they
+  meet another; ground no street reaches gets one more (`street.fill`). Two junctions widen into small squares. A street keeps off the
+  court, the landmark slots, the wall and the water.
+- **Rows** (`sites/rows.js`): along both sides of every street and round the market the houses stand side by side, their doors to the
+  street, 0.12–0.4 behind its edge, with narrow gaps, now and then a passage to the yards; a plank fence with a wicket closes many of
+  the gaps. How dense: `core` (1 to 0.6 of the way to the wall, 0 at 0.93) sets the chance of a **two-storey town house**; toward the
+  wall single-storey houses, workshops, gardens and pits take over and the gaps widen. Behind the houses small yards with a shed, a
+  garden, a woodpile or a pit.
+- **No pads under the rows**: a row house, a shed, a yard's garden and a market stall are `soft`. They stand on the ground as it is, on a stone footing with
+  the floor at the door (`footing`), so a row climbs a slope without gaps. A garden lies on the slope, a stall's posts
+  reach down to it. Workshops, the well, the court and the landmarks keep their pads.
+  The streets are eased along their whole length on a slope (bent ramps in `flattenPads`).
+- **The town house** (`build/townHouse.js`): a log or timber-framed daub ground floor, a plank-clad upper floor overhanging by 0.22–0.4 on
+  joist ends, a steep shingle or thatch roof, shuttered windows, the door to the street; three variants (`narrow`, `middle`, `broad`)
+  with their own widths and heights, gable or eave side to the street.
+- **The market** keeps its well, stalls and fire pit (free of the streets). Without a position in `settlements.json` (or with one in the river)
+  the fire pit and the respawn point are there (`P.firePit`, `net.centre`).
+- **Both banks** (`sites/bothBanks.js`): the site moves to the nearest river within 45 units; the ring (×1.24) encloses both halves, the
+  palisade ends at the water in a **corner tower** (log, on a stone footing) on each bank, four in all, with a
+  row of posts from it down the bank into the shallows. The towers stand on the bank's shoulder (`corner.at` 4.9 from the water) beside the moat's
+  mouths, which open into the river (§8.0.7). By a lake such a town has no open waterfront: the palisade runs along the shore too. Each half has its own terrace and at least one gate. The market lies at one bridgehead,
+  a small square at the other. It works without `urbanCore` too (streets, but the looser houses).
+- **Gates**: every road that reaches the town gets one, the rest spread round, none where the wall stands in the water.
+- **Checked** (`tools/bake/verify.js --urban 10`: 340 plans: flat, river, 6° and 14° slope × seeds 1–10 × both river modes × size × court,
+  2–4 gates): no failure; every row house faces its street (13 900 of them), 20–55 two-storey houses a town, the fronts of the core's
+  streets closed to about 65 %, streets under 12° on every slope. `--real 10` (110 plans): no failure. Landmarks in all four slots with
+  streets (48 plans): all placed. The runs can be split: `--part i/k`.
+
+### 8.0.7 A moat joined to a river or lake (`sites/moat.js`, `CONFIG.sites.town.ring.moat.join`)
+A town's water moat that reaches a river or lake is **one water with it**. (Before, the moat had a level of its own 1.1 under the town's
+ground, up to 3.2 above the river, and its ends faded out 11 units before the river of a town on both banks.)
+- **Where it joins.** Round the ring the moat goes on until its bed lies in the river's channel (`deep`); it cuts through the bank, there is no
+  dry strip. By a lake the ring stops at the open waterfront: a short curved **channel** leads from the moat's end there out into the lake
+  (`turn`, `search`, `into`, `half`, `flare`). Where a strip of land narrower than `gap` (3) lies between the moat and the water, one channel cuts it.
+  A **gate that faces the water** is a landing: the ground before it stays (`causeway`), and the moat opens into the water on both sides of it.
+- **The level** is the river's own (`Wd.WLV`) at every mouth. Between two mouths it falls evenly along the moat, as the river does beside it, so
+  there is no step anywhere; near the water the two blend over `blend` units. By a lake it is the lake's level.
+- **The shape**: the banks run down from the town's plateau to that level (`inner`, `outer`), the bed 1.8 under the water, .4 on the silted
+  stretches, no silt near a mouth. The moat keeps its true distance to the wall's line (`ring.s` is no distance where the ring turns in sharply).
+- **One surface.** The town writes the level into `WLV` with its terrain stamp (`P.level`, before the ground is cut: `applyStamps`), so the river's water planes draw the moat as well
+  (`world/water.js`: a plane whose level changes has its vertices at the level), with the same waves, shore field and bank
+  zones; walking, the map and the plants ask `waterLevelAt` as everywhere. `sites/build/town.js` adds only reeds, cattails and lily pads.
+- A moat that touches no water (**Lhota's**, `dug`) is untouched: its own level and its own water mesh (§34.2). `dug` by a river joins it only where
+  it breaks into it.
+- **Walking**: the moat is water, so the town is reached only over the gates' bridges, and in a town on both banks over the stone bridge between the halves.
+- **Checked** by the moat check (§8.0.4): `--moats 10`, 310 plans, all joined, no dry gap, the largest difference between neighbouring places .5 apart
+  0.02 (a river that falls 2 %). In the test world only the river's two eastern water planes changed: they now follow its fall (2.04 → 2.0).
+- Where the ring turns in sharply (toward a shore) the **palisade's posts** keep their spacing along the wall (`posts.steep`); before, they stood up to
+  several units apart there.
+
 ### 8.1 Houses
 - **Houses** (the count by size, §8.0.1), each facing the village centre on a levelled pad; besides the kinds below, workshops (§34.4), granaries and barns:
   - 2 **log houses**: round log walls with interlocking corners.
@@ -618,10 +729,14 @@ The village builder's look (`sites/build/village.js`; in the default look: a sty
 - **Collision:** walls, fences, outbuildings and the porch posts are blocked. The courtyard is reached through its gateway (checked with A*).
 - `buildCourt(scene, K)` builds the plan's court (a village's or a town's, §34.5).
 
-### 8.5 Crossings: bridge and ford (`sites/crossings/`)
+### 8.5 Crossings: bridge, stone bridge and ford (`sites/crossings/`)
 The crossings of the layer set (`vectors.json` `crossings`, snapped to the river) are not sites: `buildCrossings(scene)` builds every one, each in its own stream `['site', id]` (the ford's stones and foam, §9; `world/layout.js` `BRIDGES`, `FORDS`; the near end faces the nearest village or town).
 - A wooden plank bridge with an arched deck, railings and piles. It crosses the river at the crossing `bridge` of the layer set (snapped to the river), perpendicular to the flow.
 - The deck is walkable. `groundY()` follows the deck height.
+- **`stoneBridge`** (`CONFIG.layout.stoneBridge`): the one crossing of a town on both banks (§8.0.6); where the vectors name none within 45
+  units of such a town, `worldgen/water.js` adds it. 2 arches over a river up to 9 wide, 3 over a wider one, with voussoirs, piers with
+  cutwaters, stone parapets with end posts and a paved roadway 3.4 wide (a cart), gently humped and level with the street at both ends.
+  `stoneDeck.js` (pure) has its curve for the meshes, `groundY()` and the page; the map draws it grey.
 
 ### 8.6 Hitching post (`sites/build/hitching.js`, `CONFIG.hitching`, `params.hitching`)
 An úvazník inside the palisade beside gate A (`CONFIG.sites.village.hitching`: 28° from the gate, at 0.76 of the ring's radius), facing the village: a wooden rail (`length` 5.2, `height` 1.05) on three posts with a lower rail between them, a rope ring at each of the three slots (`slots`, along the rail), a heap of hay at one end and a wooden water trough with water at the other. The riding animals stand in the slots `stand` (1.3) in front of the rail, heads to it, each tied by a rope from its halter to its ring (§30.6). The rail, the hay and the trough block their cells on the walk grid. Built after `finalizeGrid` without `rand` (the hay tufts come from a hash), so the world is unchanged. Neither the post nor the animals can be targeted or attacked.
@@ -630,8 +745,8 @@ An úvazník inside the palisade beside gate A (`CONFIG.sites.village.hitching`:
 
 ## 9. Water: river, ford and lake
 
-- **Water levels** (`world/waterLevel.js`, §2.2): `waterLevelAt(x, z)` gives the surface at a point: Lhota's moat (`moatLevelAt`, 1.1 below the hilltop) inside its banks, else the lakes' and rivers' level (`waterBodyLevelAt`, today `CONFIG.world.waterLevel` 2.0 everywhere). The water planes below and the skirt's glass band draw the lakes and rivers; the moat draws its own water (§34).
-- **Water surfaces:** one translucent plane per chunk that actually contains water (`#7FE3D0`, opacity 0.72, flat-shaded, 32 × 32 segments, about 1 unit). Vertex waves (amplitude ±0.06 per term) are computed from **world** coordinates, so the waves are seamless across chunks.
+- **Water levels** (`world/waterLevel.js`, §2.2): `waterLevelAt(x, z)` gives the surface at a point: Lhota's moat (`moatLevelAt`, 1.1 below the hilltop; a moat of its own) inside its banks, else the lakes' and rivers' level (`waterBodyLevelAt`, today `CONFIG.world.waterLevel` 2.0 everywhere). The water planes below and the skirt's glass band draw the lakes and rivers, and a town's moat joined to one (§8.0.7: its level is written into `WLV`); a moat of its own draws its own water (§34).
+- **Water surfaces:** one translucent plane per chunk that actually contains water (`#7FE3D0`, opacity 0.72, flat-shaded, 32 × 32 segments, about 1 unit). Vertex waves (amplitude ±0.06 per term) are computed from **world** coordinates, so the waves are seamless across chunks. Where the level changes across a chunk (a falling river, a joined moat) the vertices follow it.
   - **Calm at the shore:** the vertex shader samples the shoreline distance texture, and the wave amplitude fades to zero within 2.5 units of the edge (and to 10% among the reeds). The water line on the terrain is therefore the smooth zero line of the distance field.
 - **River:** the river `reka` of the layer set, a centripetal Catmull-Rom line from the east map edge to the lake with a width and depth per point (6.4 wide, 1.4 deep). Its level falls from about 2.04 to the lake's 2.0. **Not walkable** except at the bridge and the ford.
 - **Ford** (the crossing `ford` of the layer set, on the road Gate B → Lhota):
@@ -816,7 +931,7 @@ The bound keys skip their browser default (F5 reload, F3 find). The left HUD lis
 
 Water is tested with `heightAt`, which includes the finer shore cells, so the walkable edge follows the smoothed shoreline.
 
-The bridge deck and Lhota's two moat bridges are always walkable (`groundY` stands on their decks).
+The bridge decks (wooden and stone) and Lhota's two moat bridges are always walkable (`groundY` stands on their decks).
 
 **Hero A\*:**
 - 8 directions, no corner cutting, octile heuristic, up to 150,000 iterations.
@@ -1973,7 +2088,7 @@ test world from `layers-test/`, a layer set in the same format (§3.1). (Step 2 
   file means all zero; the editor creates it on the first save.
 - **`vectors.json`**: rivers (points `[x, z, width, depth]` in the flow direction, `class` major / stream, optional `gorge`), lakes
   (polygon, `level`, islands with `height`, reeds), ridges (points `[x, z, height, width]`, `profile` ridge / plateau, `cliffs`), roads
-  (`via`, class road / path / track), `autoRoads`, crossing overrides, `mainRoads` by site ids, `navRules` (barrier polygons with
+  (`via`, class road / path / track), `autoRoads`, crossing overrides (`ford`, `bridge`, `stoneBridge`, `none`), `mainRoads` by site ids, `navRules` (barrier polygons with
   `minHeight` / `toWater` / `gates`, `mustConnect`, `separate`), peaks, sites (`prefab` village / town / rocktown, `name`, `x, z`, `rot`,
   `params`), spawn zones, spawners, labels. Ids are stable strings. Written compactly (short objects and every point on one line) so
   git diffs stay readable; unknown keys are kept.

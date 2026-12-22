@@ -1,21 +1,12 @@
 // The site prefabs' debug page (tools/sites.html): one site planned by its prefab (src/sites/) on test ground, with the game's
-// CONFIG.sites: the plan in 2D (the ground after the site's stamps and pads, water, the wall, the shapes the map draws), a 3D view of
-// the same as plain blocks, and the plan's numbers and problems. The ground is made here (no layer set): flat, a slope, a river
-// bank, a lake shore, a hill top, with the site at (0, 0). The prefabs' own code runs unchanged, as in the game's boot
-// (world/sites.js, world/heightmap.js): probe → planSites → applyStamps → flattenPads.
-// The Look picker (params.style, buildingSet, landmarks; DESIGN.md §8.0.5): the 3D view "built" draws the houses, the palisade
-// and the landmarks with the game's own geometry (sites/build/houseParts.js, look.js, sites/landmarks/) in the site's look; the
-// rest stays blocks.
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+// CONFIG.sites: the plan in 2D (a schematic drawing: the ground after the site's stamps and pads, water, the wall, the shapes the map
+// draws), the site in 3D exactly as the game builds it (tools/siteView.js: the game's own passes and builders), and the plan's
+// numbers and problems, with the check that every building's parts stay on its footprint (tools/siteParts.js). The ground is made here (no layer
+// set): flat, a slope, a river bank, a lake shore, a hill top, with the site at (0, 0). The prefabs' own code runs unchanged, as
+// in the game's boot (world/sites.js, world/heightmap.js): probe → planSites → applyStamps → flattenPads.
 import { CONFIG } from '../src/config.js';
 import { clamp, lerp } from '../src/utils/math.js';
-import { pickR } from '../src/utils/random.js';
-import { C } from '../src/world/constants.js';
-import { houseGeometry } from '../src/sites/build/houseParts.js';
-import { withLook, palisadePostGeo } from '../src/sites/build/look.js';
-import { LANDMARK_GEO } from '../src/sites/landmarks/geo.js';
-import { HALFN, N, WL, planOn, checkGround } from './sitesGround.js';
+import { HALFN, N, REAL_TOWNS, WL, planOn, checkGround, checkMoat, checkTown } from './sitesGround.js';
 
 const $ = id => document.getElementById(id);
 
@@ -25,6 +16,8 @@ function readParams() {
   if ($('palisade').value) P.palisade = $('palisade').value === 'true';
   if ($('gates').value) P.gates = +$('gates').value;
   if ($('court').checked) P.court = true;
+  if ($('urbanCore').checked) P.urbanCore = true;
+  if ($('riverMode').value) P.riverMode = $('riverMode').value;
   if ($('style').value) P.style = $('style').value;
   if ($('buildingSet').value) P.buildingSet = $('buildingSet').value;
   if ($('landmark').value) P.landmarks = [{ kind: 'stoneTower', name: 'stone tower', at: $('landmark').value }];
@@ -32,7 +25,7 @@ function readParams() {
   return P;
 }
 
-const plan = () => planOn({ prefab: $('prefab').value, ground: $('ground').value, seed: +$('seed').value | 0, params: readParams(), road: $('road').value });
+const plan = () => planOn({ prefab: $('prefab').value, ground: $('ground').value, seed: +$('seed').value | 0, params: readParams(), road: /,/.test($('road').value) || $('urbanCore').checked || $('riverMode').value ? $('road').value.split(',').filter(s => s.trim()).map(Number) : $('road').value });
 
 /* ---------- 2D plan ---------- */
 function drawPlan(R) {
@@ -54,17 +47,23 @@ function drawPlan(R) {
   }
   g.putImageData(img, 0, 0);
   g.setTransform(sc, 0, 0, sc, ox, oz); g.lineWidth = 1 / sc * devicePixelRatio;
-  const fill = { field: 'rgba(142,107,69,.55)', garden: 'rgba(110,84,52,.6)', yard: 'rgba(201,178,122,.85)', building: '#9B7A55', tower: '#2B2118', deck: '#8A6440', market: 'rgba(201,178,122,.6)' };
+  const fill = { field: 'rgba(142,107,69,.55)', garden: 'rgba(110,84,52,.6)', yard: 'rgba(201,178,122,.85)', building: '#9B7A55', tower: '#2B2118', deck: '#8A6440', market: 'rgba(201,178,122,.6)', plot: 'rgba(150,122,82,.45)' };
+  if (P.net) for (const w of P.net.ways) { g.strokeStyle = w.kind === 'bridge' ? '#9AA0A6' : '#D9C79A'; g.lineCap = w.kind === 'bridge' ? 'butt' : 'round'; for (let i = 0; i + 1 < w.pts.length; i++) { g.lineWidth = w.hw[i] + w.hw[i + 1]; g.beginPath(); g.moveTo(w.pts[i].x, w.pts[i].z); g.lineTo(w.pts[i + 1].x, w.pts[i + 1].z); g.stroke(); } }
+  g.lineWidth = 1 / sc * devicePixelRatio;
   for (const s of P.mapShapes?.() || []) {
     if (s.kind === 'fence') { g.strokeStyle = '#2B2118'; g.beginPath(); for (let i = 0; i <= 96; i++) { const p = s.court.fenceAt(i / 96 * Math.PI * 2); i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z); } g.stroke(); continue; }
-    if (s.kind === 'market') { g.fillStyle = fill.market; g.beginPath(); g.arc(s.x, s.z, s.r, 0, Math.PI * 2); g.fill(); continue; }
+    if (s.kind === 'street') continue;
+    if (s.kind === 'market') { g.fillStyle = fill.market; g.beginPath(); if (s.poly) { s.poly.forEach((p, i) => i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z)); g.closePath(); } else g.arc(s.x, s.z, s.r, 0, Math.PI * 2); g.fill(); continue; }
     g.save(); g.translate(s.x, s.z); g.rotate(-(s.ry ?? s.rot ?? 0)); g.fillStyle = fill[s.kind] || '#999'; g.fillRect(-s.w / 2, -s.d / 2, s.w, s.d);
-    if (s.kind === 'building') { g.strokeStyle = '#4A3520'; g.strokeRect(-s.w / 2, -s.d / 2, s.w, s.d); } g.restore();
+    if (s.kind === 'building') { g.strokeStyle = '#4A3520'; g.strokeRect(-s.w / 2, -s.d / 2, s.w, s.d); if (P.net) { g.beginPath(); g.moveTo(-.5, s.d / 2); g.lineTo(.5, s.d / 2); g.lineWidth *= 3; g.stroke(); g.lineWidth /= 3; } } g.restore();
   }
   if (P.ring) { g.strokeStyle = 'rgba(43,33,24,.35)'; g.setLineDash([.8, .8]); g.beginPath(); for (let i = 0; i <= 180; i++) { const p = P.ring.point(i / 180 * Math.PI * 2); i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z); } g.stroke(); g.setLineDash([]); }
   g.strokeStyle = 'rgba(154,46,30,.5)'; g.setLineDash([2, 2]); g.beginPath(); g.arc(P.x, P.z, P.reach || P.R || 10, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
   for (const Gt of P.gates || []) { const p = Gt.crest || Gt.tower || Gt.P; g.fillStyle = '#B23A2A'; g.beginPath(); g.arc(p.x, p.z, 1.4, 0, Math.PI * 2); g.fill(); }
-  if (R.ra != null) { g.strokeStyle = 'rgba(122,90,60,.8)'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(Math.cos(R.ra) * 100, Math.sin(R.ra) * 100); g.lineTo(Math.cos(R.ra) * (P.R || 20), Math.sin(R.ra) * (P.R || 20)); g.stroke(); }
+  g.strokeStyle = '#5A4028'; g.lineWidth = .35; for (const Q of P.closers || []) { g.beginPath(); g.moveTo(Q.a.x, Q.a.z); g.lineTo(Q.b.x, Q.b.z); g.stroke(); }
+  if (P.firePit) { g.fillStyle = '#D9622A'; g.beginPath(); g.arc(P.firePit.x, P.firePit.z, .9, 0, Math.PI * 2); g.fill(); }
+  const RP = R.town?.roadPaths; if (RP) { g.strokeStyle = 'rgba(178,58,42,.75)'; g.lineWidth = .7; for (const p of RP) { g.beginPath(); p.pts.forEach((q, i) => i ? g.lineTo(q.x, q.z) : g.moveTo(q.x, q.z)); g.stroke(); } }
+  else if (R.ra != null) { g.strokeStyle = 'rgba(122,90,60,.8)'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(Math.cos(R.ra) * 100, Math.sin(R.ra) * 100); g.lineTo(Math.cos(R.ra) * (P.R || 20), Math.sin(R.ra) * (P.R || 20)); g.stroke(); }
   for (const q of P.dummies || []) { g.fillStyle = '#6B4A2F'; g.fillRect(q[0] - .4, q[1] - .4, .8, .8); }
   if (P.hitch) { g.fillStyle = '#3E2C1E'; g.fillRect(P.hitch.x - .6, P.hitch.z - .6, 1.2, 1.2); }
   for (const q of P.pits || []) { g.fillStyle = '#7A5E40'; g.beginPath(); g.arc(q.x, q.z, 1.25, 0, Math.PI * 2); g.fill(); g.fillStyle = '#2A1D12'; g.beginPath(); g.arc(q.x, q.z, .8, 0, Math.PI * 2); g.fill(); }   // storage pits
@@ -72,68 +71,24 @@ function drawPlan(R) {
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
 
-/* ---------- 3D view: the ground, the water, the site as blocks ---------- */
-const view = { renderer: null, scene: null, camera: null, controls: null, group: null };
-window.siteView = view;   // for checks and screenshots: a fixed camera (view.camera, view.controls)
-function initView() {
-  const cv = $('view'); view.renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true }); view.renderer.setPixelRatio(devicePixelRatio);
-  view.scene = new THREE.Scene(); view.scene.background = new THREE.Color('#BFD3DA');
-  view.camera = new THREE.PerspectiveCamera(40, 1, .5, 2000); view.camera.position.set(110, 120, 140);
-  view.controls = new OrbitControls(view.camera, cv); view.controls.target.set(0, 6, 0);
-  view.scene.add(new THREE.HemisphereLight('#FFF6E0', '#5A6A4A', 1.4));
-  const sun = new THREE.DirectionalLight('#FFF1D6', 2.2); sun.position.set(-60, 120, -40); view.scene.add(sun);
-  const loop = () => { const w = cv.clientWidth, h = cv.clientHeight; if (cv.width !== Math.floor(w * devicePixelRatio) || cv.height !== Math.floor(h * devicePixelRatio)) { view.renderer.setSize(w, h, false); view.camera.aspect = w / h; view.camera.updateProjectionMatrix(); }
-    view.controls.update(); view.renderer.render(view.scene, view.camera); requestAnimationFrame(loop); };
-  loop();
-}
+/* ---------- 3D view: the game's own world with this site in it (tools/siteView.js), a fresh document for every plan ---------- */
+let current = null, frameOf = null, pending = 0;   // the view shown, its iframe
 function buildView(R) {
-  if (view.group) { view.scene.remove(view.group); view.group.traverse(o => o.geometry?.dispose()); }
-  const grp = view.group = new THREE.Group(), { S, P, Wd } = R, h = Wd.coarseHeightAt, flat = c => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-  const geo = new THREE.PlaneGeometry(N, N, N / 2, N / 2); geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), cA = new THREE.Color('#7FA04E'), cB = new THREE.Color('#C4B47A'), cW = new THREE.Color('#2B2118'), cS = new THREE.Color('#D6BC8A'), c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), z = pos.getZ(i), y = h(x, z); pos.setY(i, y); c.copy(cA).lerp(cB, clamp((y - 4) / 14, 0, 1)); if (P.prefab === 'rocktown' && P.inside(x, z)) c.lerp(cS, .7); if (S.wallAt(x, z)) c.copy(cW); c.toArray(col, i * 3); }
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
-  grp.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
-  // water: the lakes' and river's level, and the site's own (a moat) where it has one
-  const wg = new THREE.PlaneGeometry(N, N, N / 2, N / 2); wg.rotateX(-Math.PI / 2); const wp = wg.attributes.position; let wet = false;
-  for (let i = 0; i < wp.count; i++) { const x = wp.getX(i), z = wp.getZ(i), m = S.water(x, z); if (m != null) wet = true; wp.setY(i, m ?? (R.G.river || R.G.lake ? WL : h(x, z) - 1)); }
-  if (wet || R.G.river || R.G.lake) grp.add(new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ color: '#3C6E86', transparent: true, opacity: .72 })));
-  const built = $('view3d').value === 'built' && P.prefab !== 'rocktown';
-  if (built) buildStyled(grp, R);
-  const drawn = new Set(built ? (P.houses || []).filter(H => HOUSE_TYPES.has(H.type)).map(H => H.x + ',' + H.z) : []);
-  // the site's shapes as blocks (built: what buildStyled did not draw)
-  const tall = { building: 3.2, tower: 6, deck: .4, yard: .12, garden: .2, field: .08, market: .05 }, cols = { building: '#9B7A55', tower: '#3E2C1E', deck: '#8A6440', yard: '#C9B27A', garden: '#6E5434', field: '#A88A55' };
-  for (const s of P.mapShapes?.() || []) { if (!tall[s.kind] || s.kind === 'market' || s.landmark && built || (s.kind === 'building' && drawn.has(s.x + ',' + s.z))) continue;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(s.w, tall[s.kind], s.d), flat(cols[s.kind])); const y = s.kind === 'deck' ? (S.deckAt?.(s.x, s.z) ?? h(s.x, s.z)) : h(s.x, s.z);
-    m.position.set(s.x, y + tall[s.kind] / 2, s.z); m.rotation.y = s.ry ?? s.rot ?? 0; grp.add(m);
-    if (s.kind === 'building') { const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(s.w, s.d) / 2 * .8, 2.4, 4), flat(built ? P.look?.palette?.thatch ?? '#C8A15A' : '#C8A15A')); roof.position.set(s.x, y + tall.building + 1.2, s.z); roof.rotation.y = (s.ry ?? 0) + Math.PI / 4; roof.scale.set(s.w / Math.hypot(s.w, s.d) * 1.6, 1, s.d / Math.hypot(s.w, s.d) * 1.6); grp.add(roof); } }
-  for (const q of P.pits || []) { const y = h(q.x, q.z), rim = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.25, .3, 10), flat('#7A5E40')), hole = new THREE.Mesh(new THREE.CylinderGeometry(.8, .8, .32, 10), flat('#2A1D12')),
-    cover = new THREE.Mesh(new THREE.ConeGeometry(1.12, .62, 9), flat('#C8A15A')); rim.position.set(q.x, y + .12, q.z); hole.position.set(q.x, y + .13, q.z); cover.position.set(q.x, y + 1.24, q.z); grp.add(rim, hole, cover); }   // storage pits
-  // the wall: a post on every half-unit cell it covers
-  const posts = []; if (!built) for (let z = -HALFN; z < HALFN; z += .75) for (let x = -HALFN; x < HALFN; x += .75) if (S.wallAt(x, z)) posts.push([x, z]);
-  const im = new THREE.InstancedMesh(new THREE.BoxGeometry(.7, 3.4, .7), flat('#4A3A2A'), posts.length), M = new THREE.Matrix4();
-  posts.forEach(([x, z], i) => { M.makeTranslation(x, h(x, z) + 1.7, z); im.setMatrixAt(i, M); }); grp.add(im);
-  view.scene.add(grp);
+  const me = ++pending, box = $('view3d'), f = document.createElement('iframe'), kind = [R.P?.prefab, R.P?.size, $('ground').value, $('real').value].join(), wait = $('viewstate');
+  const drop = () => { f.remove(); };
+  wait.textContent = 'building …'; for (const old of box.querySelectorAll('iframe')) if (old !== frameOf) old.remove();
+  window.siteView = null; f.title = '3D view'; f.style.visibility = 'hidden';
+  window.siteHost = { R, pose: current?.kind === kind ? current.pose() : null,   // the same site again (another seed): the camera stays
+    ready(v) { if (me !== pending) { v.close(); drop(); return; }
+      const old = current, oldF = frameOf; v.kind = kind; current = window.siteView = v; frameOf = f; f.style.visibility = ''; v.plants.visible = $('plants').checked; old?.close(); oldF?.remove(); wait.textContent = ''; reportParts(v); },
+    failed(e) { if (me !== pending) return drop(); wait.textContent = 'failed'; window.siteErrors.push(errorText('3D view', e)); $('parts').innerHTML = `<div class="bad err">${esc(errorText('3D view', e))}</div>`; } };
+  f.src = 'siteView.html'; box.append(f);
 }
-
-// the houses, the palisade and the landmarks with the game's geometry, in the site's look (withLook: its colours and shapes)
-const HOUSE_TYPES = new Set(['log', 'wattle', 'pit', 'long', 'barn']);
-function buildStyled(grp, R) {
-  const { P, Wd } = R, h = Wd.coarseHeightAt, mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-  withLook(P.look, () => {
-    for (const H of P.houses || []) { if (!HOUSE_TYPES.has(H.type)) continue;
-      const { geo } = houseGeometry(H.type === 'barn' ? { ...H, type: 'wattle' } : H), m = new THREE.Mesh(geo, mat);
-      m.position.set(H.x, h(H.x, H.z) - .05, H.z); m.rotation.y = H.ry; grp.add(m); }
-    for (const L of P.landmarks || []) { const make = LANDMARK_GEO[L.kind]; if (!make) continue;
-      const m = new THREE.Mesh(make(L), mat); m.position.set(L.x, h(L.x, L.z) - .05, L.z); m.rotation.y = L.ry; grp.add(m); }
-    // the palisade: its posts round the ring (not at the gates, not on a lake side), tinted as the game tints them
-    if (P.ring && (P.prefab === 'town' || P.palisade)) {
-      const KR = P.K.ring, spacing = KR.posts?.spacing ?? KR.postSpacing, hk = KR.posts?.height ?? 1, pts = [];
-      for (let a = 0; a < Math.PI * 2; a += spacing / P.ring.R(a)) { const p = P.ring.point(a); if (P.sideAt(a).wall < .5 || P.ring.info(p.x, p.z).lat < KR.towerHalf + .12) continue; pts.push(p); }
-      const im = new THREE.InstancedMesh(palisadePostGeo(), new THREE.MeshLambertMaterial({ flatShading: true }), pts.length), M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-      pts.forEach((p, i) => { q.setFromAxisAngle(up, i * 2.3); s.set(1, hk * (.92 + (i * 37 % 17) / 85), 1); M.compose(new THREE.Vector3(p.x, h(p.x, p.z) - .25, p.z), q, s); im.setMatrixAt(i, M); im.setColorAt(i, pickR(C.palisade).clone()); });
-      grp.add(im); }
-  });
+// what the builders made, against the plan
+function reportParts(v) {
+  const C = v.parts; if (!C) return;
+  $('built').textContent = `built    by the game's builders, no stand-ins (${v.ms.toFixed(0)} ms)\n         not shown: people, animals, and the painted layers round the site (forest, sandstone)\n` + (C.n ? `parts    ${C.built} of ${C.n} buildings and props built, ${C.out.length ? C.out.length + ' with a part' : 'every part'} ${C.out.length ? 'outside' : 'inside'} its footprint\n` : '');
+  $('parts').innerHTML = C.flags.map(t => `<div class="bad">• parts: ${esc(t)}</div>`).join('');
 }
 
 /* ---------- numbers and problems ---------- */
@@ -153,15 +108,19 @@ function report(R) {
   if (P.fields) lines.push(`fields   ${P.fields.length}`);
   if (P.pits) lines.push(`pits     ${P.pits.length} storage pits`);
   if (P.jetties?.length) lines.push(`jetties  ${P.jetties.length}`);
-  if (P.prefab === 'rocktown') lines.push(`ground   sandstone disk r ${P.r.toFixed(1)}, forest kept ${(P.reach - P.r).toFixed(0)} units off`, `pillars  not drawn here: the game's builder (sites/build/rocktown.js) places them from the world's ground`);
+  if (P.prefab === 'rocktown') lines.push(`ground   sandstone disk r ${P.r.toFixed(1)}, forest kept ${(P.reach - P.r).toFixed(0)} units off`, `pillars  in the 3D view only: the builder (sites/build/rocktown.js) places them from the world's ground`);
   // the ground check (tools/sitesGround.js): lanes ≤ 12°, nothing steeper than 40° inside, every building level on its pad
   const C = P.prefab === 'rocktown' ? null : checkGround(P, R.Wd);
   if (C) lines.push(`check    lanes ≤ ${C.lane.toFixed(1)}°, steepest inside ${C.step.toFixed(0)}°, ${C.unlevel} building${C.unlevel === 1 ? '' : 's'} not level`);
+  // a town on streets: its own checks (tools/sitesGround.js checkTown)
+  const T2 = R.town; if (T2) { lines.push(`streets  ${P.net.ways.filter(w => w.kind !== 'bridge').length}, ${P.net.squares.length + 1} squares${P.river ? ', stone bridge' : ''}; yards ${P.yards.length}`, `rows     ${T2.facing}/${T2.rows} face their street; ${Math.round(T2.coverage * 100)} % of the core's fronts built`, `reached  ${T2.unreached ? T2.unreached + ' gates or courts NOT' : 'every gate, and the court,'} from the market`); if (C) C.flags.push(...T2.flags.map(f => 'streets: ' + f)); }
+  // the water moat and the river or lake it joins (checkMoat)
+  const M2 = R.moat; if (M2) { const lv = M2.levels.map(v => v.toFixed(2)); lines.push(`water    ${M2.joined ? `the moat joins the ${R.G.lake ? 'lake' : 'river'} in ${M2.joins} place${M2.joins === 1 ? '' : 's'}, no level step over ${M2.step.toFixed(2)}` : 'a moat of its own'}; level ${lv[0] === lv[1] ? lv[0] : lv.join(' … ')}`); if (C) C.flags.push(...M2.flags); }
   lines.push(`planned  ${R.ms.toFixed(0)} ms (plan + stamps + pads)`);
   const probs = (C?.flags.length ? C.flags.map(p => `<div class="bad">• ground: ${p}</div>`).join('') : '')
     + (S.problems.length ? S.problems.map(p => `<div class="bad">• ${p.replace(/^site "test" \(\w+\): /, '')}</div>`).join('') : C?.flags.length ? '' : '<div class="ok">no problems</div>')
     + S.notes.map(p => `<div class="note">· ${p.replace(/^site "test" \(\w+\): /, '')}</div>`).join('');
-  $('out').innerHTML = lines.join('\n') + '\n\n' + probs;
+  $('out').innerHTML = lines.join('\n') + '\n<span id="built">built    …\n</span>\n' + probs + '<div id="parts"></div>';
 }
 
 // a failure in one stage does not blank the others; each is shown in Result with its full message and stack
@@ -172,14 +131,17 @@ function run() {
   const errors = [], stage = (name, fn) => { try { return fn(); } catch (e) { errors.push(errorText(name, e)); console.error(e); } };
   const R = stage('plan', plan);
   window.siteResult = R || null; window.siteErrors = errors;
-  if (R) { stage('report', () => report(R)); stage('2D plan', () => drawPlan(R)); stage('3D view', () => buildView(R)); }
-  else { const cv = $('plan'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); if (view.group) { view.scene.remove(view.group); view.group = null; } $('out').innerHTML = ''; }
+  if (R) { if (R.P?.net) R.town = stage('checks', () => checkTown(R)); R.moat = stage('moat check', () => checkMoat(R)); stage('report', () => report(R)); stage('2D plan', () => drawPlan(R)); stage('3D view', () => buildView(R)); }
+  else { const cv = $('plan'); cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); pending++; current?.close(); frameOf?.remove(); current = frameOf = window.siteView = null; $('viewstate').textContent = ''; $('out').innerHTML = ''; }
   if (errors.length) $('out').innerHTML += errors.map(t => `<div class="bad err">${esc(t)}</div>`).join('');
 }
-initView();
 for (const [id, keys] of [['style', Object.keys(CONFIG.sites.styles).filter(k => k !== 'default')], ['buildingSet', Object.keys(CONFIG.sites.buildingSets)]])
   for (const k of keys) $(id).append(new Option(k, k));
-for (const id of ['prefab', 'seed', 'ground', 'road', 'size', 'palisade', 'gates', 'court', 'moat', 'style', 'buildingSet', 'landmark', 'view3d']) $(id).addEventListener('change', run);
+for (const name of Object.keys(REAL_TOWNS)) $('real').append(new Option(name, name));
+$('real').onchange = () => { const T = REAL_TOWNS[$('real').value]; if (!T) return; const P = T.params; $('prefab').value = 'town'; $('ground').value = T.grounds[0]; $('road').value = T.roads.join(', ');
+  for (const k of ['size', 'gates', 'moat', 'riverMode']) $(k).value = P[k] ?? ''; for (const k of ['court', 'urbanCore']) $(k).checked = !!P[k]; $('palisade').value = $('style').value = $('buildingSet').value = $('landmark').value = $('more').value = ''; run(); };
+for (const id of ['urbanCore', 'riverMode', 'prefab', 'seed', 'ground', 'road', 'size', 'palisade', 'gates', 'court', 'moat', 'style', 'buildingSet', 'landmark']) $(id).addEventListener('change', run);
 $('go').onclick = run; $('next').onclick = () => { $('seed').value = +$('seed').value + 1; run(); };
+$('plants').onchange = () => { if (current) current.plants.visible = $('plants').checked; }; $('home').onclick = () => current?.home();
 addEventListener('resize', () => { if (window.siteResult) try { drawPlan(window.siteResult); } catch (e) { console.error(e); } });
 run();

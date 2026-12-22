@@ -106,6 +106,15 @@ export function runChecks(v, field) {
     }
   }
 
+  // a town on both banks needs a river through its middle and crosses it by its one stone bridge
+  const toRiver = (x, z) => Math.min(Infinity, ...(v.rivers || []).filter(r => r.points?.length > 1).map(r => nearestSegment(x, z, r.points).d));
+  for (const s of sl) { if (s.prefab !== 'town' || s.params?.riverMode !== 'bothBanks') continue;
+    const near = (v.crossings || []).filter(c => c.at && Math.hypot(c.at[0] - s.x, c.at[1] - s.z) < 45), ref = { ref: { kind: 'site', obj: s } };
+    if (toRiver(s.x, s.z) > 45) add('error', `Town ${name(s)} is on both banks, but no river passes within 45 units of its centre`, [s.x, s.z], ref);
+    if (near.some(c => c.type !== 'stoneBridge')) add('warning', `Town ${name(s)} on both banks has a crossing that is not its stone bridge`, [s.x, s.z], ref);
+    if (near.filter(c => c.type === 'stoneBridge').length > 1) add('warning', `Town ${name(s)} has more than one stone bridge`, [s.x, s.z], ref); }
+  for (const c of v.crossings || []) if (c.at && c.type === 'stoneBridge' && toRiver(...c.at) > 16) add('warning', 'A stone bridge away from any river', c.at, { ref: { kind: 'crossing', obj: c } });
+
   // references by id
   for (const m of v.mainRoads || []) for (const s of m.via || []) if (typeof s === 'string' && !sites.has(s))
     add('error', `Main road ${m.id || ''} goes via "${s}", which is not a site id`, null);

@@ -199,7 +199,7 @@ function drawFeature(view, st, { kind, obj }, sel) {
     circle(ctx, x, y + 4, 2); ctx.fillStyle = sel ? SEL : 'rgba(74, 53, 32, .5)'; ctx.fill();
   } else if (kind === 'crossing') {
     circle(ctx, x, y, 7); ctx.fillStyle = '#FAF6EC'; ctx.fill(); ctx.strokeStyle = sel ? SEL : '#2A5A8A'; ctx.stroke();
-    text(ctx, { ford: 'F', bridge: 'B', none: '×' }[obj.type] || '?', x, y + 4, '600 11px system-ui', '#2A5A8A', 'center', false);
+    text(ctx, { ford: 'F', bridge: 'B', stoneBridge: 'S', none: '×' }[obj.type] || '?', x, y + 4, '600 11px system-ui', '#2A5A8A', 'center', false);
   } else if (kind === 'spawner') {
     ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 6, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 6, y); ctx.closePath();
     ctx.fillStyle = sel ? SEL : '#C0302A'; ctx.fill();

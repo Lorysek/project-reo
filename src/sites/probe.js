@@ -29,15 +29,17 @@ export function makeProbe(Wd, water) {
       return Infinity;
     },
     // a plane fitted to the natural heights within radius R (dry samples only): { h0, gx, gz, slope }
-    plane(cx, cz, R, n = 160) {
-      let S = 0, Sx = 0, Sz = 0, Sxx = 0, Szz = 0, Sxz = 0, Sh = 0, Sxh = 0, Szh = 0;
-      for (let k = 0; k < n; k++) { const a = k * 2.39996, r = R * Math.sqrt((k + .5) / n), x = r * Math.cos(a), z = r * Math.sin(a);
-        if (obstacle(cx + x, cz + z)) continue; const hv = h(cx + x, cz + z);
-        S++; Sx += x; Sz += z; Sxx += x * x; Szz += z * z; Sxz += x * z; Sh += hv; Sxh += x * hv; Szh += z * hv; }
-      if (S < 6) return { h0: h(cx, cz), gx: 0, gz: 0, slope: 0 };
-      const mx = Sx / S, mz = Sz / S, mh = Sh / S, cxx = Sxx / S - mx * mx, czz = Szz / S - mz * mz, cxz = Sxz / S - mx * mz, cxh = Sxh / S - mx * mh, czh = Szh / S - mz * mh;
-      const det = cxx * czz - cxz * cxz || 1e-9, gx = (cxh * czz - czh * cxz) / det, gz = (czh * cxx - cxh * cxz) / det;
-      return { h0: mh - gx * mx - gz * mz, gx, gz, slope: Math.hypot(gx, gz) };
-    },
+    plane: (cx, cz, R, n = 160) => fitPlane(h, obstacle, cx, cz, R, n),
   };
+}
+// the plane under a footprint: see makeProbe plane (also over a part of the ground: obstacle(x, z) leaves samples out)
+export function fitPlane(h, obstacle, cx, cz, R, n) {
+  let S = 0, Sx = 0, Sz = 0, Sxx = 0, Szz = 0, Sxz = 0, Sh = 0, Sxh = 0, Szh = 0;
+  for (let k = 0; k < n; k++) { const a = k * 2.39996, r = R * Math.sqrt((k + .5) / n), x = r * Math.cos(a), z = r * Math.sin(a);
+    if (obstacle(cx + x, cz + z)) continue; const hv = h(cx + x, cz + z);
+    S++; Sx += x; Sz += z; Sxx += x * x; Szz += z * z; Sxz += x * z; Sh += hv; Sxh += x * hv; Szh += z * hv; }
+  if (S < 6) return { h0: h(cx, cz), gx: 0, gz: 0, slope: 0 };
+  const mx = Sx / S, mz = Sz / S, mh = Sh / S, cxx = Sxx / S - mx * mx, czz = Szz / S - mz * mz, cxz = Sxz / S - mx * mz, cxh = Sxh / S - mx * mh, czh = Szh / S - mz * mh;
+  const det = cxx * czz - cxz * cxz || 1e-9, gx = (cxh * czz - czh * cxz) / det, gz = (czh * cxx - cxh * cxz) / det;
+  return { h0: mh - gx * mx - gz * mz, gx, gz, slope: Math.hypot(gx, gz) };
 }

@@ -1,8 +1,10 @@
-// The houses' and roofs' geometry, shared by the village, the town and tools/sites.html: thatch slabs, the roof (two slabs, a bundled
+// The houses' and roofs' geometry, shared by the village and the town: thatch slabs, the roof (two slabs, a bundled
 // ridge, the gables) and a whole house (log, long, wattle, barn as wattle, pit house). The site's look (look.js LOOK, params.style)
 // sets the roof's material (its colours come through the palette: thatch, thatchTop, thatchUnder), thickness, ragged eaves and ridge,
 // the walls' height and the roofs' pitch; the default look builds them exactly as before.
-// No world imports (tools/sites.html builds with these).
+// No world imports.
+// footing(H, h): how a row house (a dense town's: soft, no level pad) stands on the ground h(x, z): its floor at its door, its stone
+// footing down to the lowest corner → { y, foot }
 import * as THREE from 'three';
 import { smooth } from '../../utils/math.js';
 import { hash2, vnoise } from '../../utils/noise.js';
@@ -10,6 +12,11 @@ import { M4, _col, merge, paint } from '../../utils/geometry.js';
 import { C } from '../../world/constants.js';
 import { LOOK } from './look.js';
 
+export function footing(H, h) {
+  const c = Math.cos(H.ry), s = Math.sin(H.ry), at = (lx, lz) => h(H.x + lx * c + lz * s, H.z - lx * s + lz * c), hw = H.w / 2, hd = H.d / 2;
+  const y = Math.max(at(0, hd + .3), at(-hw * .5, hd + .2), at(hw * .5, hd + .2)); let lo = y; for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) lo = Math.min(lo, at(a * hw, b * hd));
+  return { y, foot: y - lo + .3 };
+}
 // Thick straw thatch slab (local: x along the ridge, z from ridge (−) to eave (+), y = thickness).
 // Ragged, drooping eave and gable edges; smooth colours: golden straw, weathered toward the ridge, dark underside. rag: how ragged
 // (1 straw; the look's shingle or stone slabs much less)
@@ -27,8 +34,9 @@ export function thatchSlabGeo(len, sl, th, seed, rag = 1) {
   g.setAttribute('color', new THREE.BufferAttribute(ca, 3)); g.deleteAttribute('uv');
   return g.toNonIndexed();
 }
-export function roofParts(w, d, top, slopeDeg, ov, parts, gableCol, seed = 1) {
-  const RF = LOOK.roof, a = slopeDeg * Math.PI / 180, ta = Math.tan(a), hs = d / 2 + ov, yR = top + (d / 2) * ta, yE = top - ov * ta, th = RF.th, sl = hs / Math.cos(a), len = w + 1.2;
+// ov: the eaves' overhang; gov: the gables'
+export function roofParts(w, d, top, slopeDeg, ov, parts, gableCol, seed = 1, gov = .6) {
+  const RF = LOOK.roof, a = slopeDeg * Math.PI / 180, ta = Math.tan(a), hs = d / 2 + ov, yR = top + (d / 2) * ta, yE = top - ov * ta, th = RF.th, sl = hs / Math.cos(a), len = w + 2 * gov;
   for (const s of [1, -1]) parts.push(thatchSlabGeo(len, sl, th, seed * 7 + (s > 0 ? 1 : 2), RF.rag).applyMatrix4(
     M4(0, (yR + yE) / 2 + Math.cos(a) * th / 2, s * hs / 2 + s * Math.sin(a) * th / 2, s * a, s < 0 ? Math.PI : 0, 0)));   // thick, overhanging, eave edge outward
   { const rb = new THREE.CylinderGeometry(RF.ridge, RF.ridge, len + .1, 6, 8), p = rb.attributes.position, ca = new Float32Array(p.count * 3);   // rounded, bundled ridge
@@ -42,6 +50,7 @@ export function roofParts(w, d, top, slopeDeg, ov, parts, gableCol, seed = 1) {
 }
 export function houseGeometry(H) {   // one merged geometry (local: door toward +z) and the roof ridge height
   const parts = [], { w, d } = H; let top;
+  if (H.foot) parts.push(paint(new THREE.BoxGeometry(w + .3, H.foot, d + .3), C.greyB, M4(0, .06 - H.foot / 2, 0), .1));   // a row house on a slope: its stone footing
   if (H.type === 'log' || H.type === 'long') {          // stacked round logs with interlocking corners (the look's wall height: thicker logs)
     const n = 5, lh = .42 * LOOK.wall; top = n * lh;
     for (let k = 0; k < n; k++) { const c = k % 2 ? C.woodLight : C.wood, y = k * lh + lh / 2;

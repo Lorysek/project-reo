@@ -34,7 +34,7 @@ points by them.
 | `ridges[]` | `{ id, name?, points: [[x, z, height, width], …], profile: "ridge" \| "plateau", cliffs }` |
 | `roads[]` | `{ id, class: "road" \| "path" \| "track", via: [[x, z], …] }` (only the main roads; village links are generated) |
 | `autoRoads` | `{ linksPerVillage, maxLength, class }` |
-| `crossings[]` | `{ at: [x, z], type: "ford" \| "bridge" \| "none" }`: overrides of the automatic crossings |
+| `crossings[]` | `{ at: [x, z], type: "ford" \| "bridge" \| "stoneBridge" \| "none" }`: overrides of the automatic crossings. `stoneBridge` is the one crossing of a town on both banks (site params `riverMode: "bothBanks"`), at the river in its middle; without an entry the baker adds it |
 | `mainRoads[]` | `{ id, class, via: [siteId or [x, z], …] }` |
 | `navRules[]` | `{ id, type: "barrier", polygon, minHeight?, toWater?, gates: [] }`, `{ type: "mustConnect", a, b }`, `{ type: "separate", a, b, unless: [] }` |
 | `peaks[]` | `{ name, x, z, height }` |

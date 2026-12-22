@@ -8,7 +8,8 @@ import { clamp, lerp, smooth } from '../utils/math.js';
 import { gridAStar } from '../nav/astar.js';
 import { lineCrossings } from './geom.js';
 
-// opts: { cell, halfWidth, maxGrade, gradeCost, reuse, water (worldgen/water.js), resolve(token, prevPoint, prevToken) → [{ p, cross? }] | null,
+// opts: { cell, halfWidth, maxGrade, gradeCost, reuse, water (worldgen/water.js), resolve(token, prevPoint, prevToken, nextToken) → [{ p, cross?, via?, cont? }] | null
+//           (cross: straight on to the next point, over the ground as it is; via: through these points, a town's street; cont: p is the point the road is at),
 //         bad(x, z) → true where a road must not go (buildings, walls), keep(x, z) → 0…1 (1: cut & fill allowed; 0 on earthworks) }
 export function planRoads(Wd, roads, opts) {
   const { sx, sz, ox, oz, TH, TPM, TCUT, VNX, vx, vz } = Wd, pc = opts.cell, nx = Math.round(sx / pc), nz = Math.round(sz / pc), N = Math.max(nx, nz);
@@ -38,21 +39,22 @@ export function planRoads(Wd, roads, opts) {
     return pts;
   };
   const crossingOf = id => opts.water.crossings.find(c => c.id === id);
-  const resolve = (tok, prevP, prevTok) => {
+  const resolve = (tok, prevP, prevTok, nextTok) => {
     if (typeof tok !== 'string') return [{ p: tok }];
     if (tok.startsWith('crossing:')) { const c = crossingOf(tok.slice(9)); if (!c) return null;
       const hl = c.hl ?? c.hw + 3.5, a = { x: c.cx + c.ax * hl, z: c.cz + c.az * hl }, b = { x: c.cx - c.ax * hl, z: c.cz - c.az * hl };
       const first = !prevP || Math.hypot(a.x - prevP.x, a.z - prevP.z) <= Math.hypot(b.x - prevP.x, b.z - prevP.z) ? a : b;
       return [{ p: first, cross: true }, { p: first === a ? b : a }]; }
-    return opts.resolve?.(tok, prevP, prevTok) || null;
+    return opts.resolve?.(tok, prevP, prevTok, nextTok) || null;
   };
   const paths = [], found = [], problems = [];
   for (const road of roads) {
     const items = []; let prevTok = null;
-    for (const tok of road.via) { const r = resolve(tok, items.length ? items[items.length - 1].p : null, prevTok); prevTok = tok;
+    for (const [ti, tok] of road.via.entries()) { const r = resolve(tok, items.length ? items[items.length - 1].p : null, prevTok, road.via[ti + 1]); prevTok = tok;
       if (!r) { problems.push(`road ${road.id || '?'}: unknown point "${tok}"`); continue; } items.push(...r); }
     for (let q = 0; q < items.length - 1; q++) { const A = items[q].p, B = items[q + 1].p;
-      if (items[q].cross) { paths.push({ road: road.id, pts: [A, B], cross: true }); continue; }
+      if (items[q + 1].cont && A === B) continue;   // the road goes on from where it is
+      if (items[q].cross) { paths.push({ road: road.id, pts: [A, ...(items[q].via || []), B], cross: true }); continue; }
       let pts = plan(A, B, opts.maxGrade) || plan(A, B, opts.maxGrade * 2);
       if (!pts && (pts = plan(A, B, opts.maxGrade * 2, true))) for (const R of opts.water.rivers) for (const c of lineCrossings(pts, R.line))
         found.push({ road: road.id, x: c.x, z: c.z, river: R.id, type: R.cls === 'major' || (R.line[c.ib].w ?? 0) >= 6 ? 'bridge' : 'ford' });

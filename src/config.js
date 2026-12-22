@@ -97,6 +97,9 @@ const CODE = {
                 neighborDiff: 2.6, neighborRadius: 7, clusterChance: .55, layerThick: [1.0, 1.6],
                 chasm: [.25, .5], groupGap: 1.9, lean: .05, leanChance: .3, fallenBlocks: 14, topPlants: .45, ledgePlants: .3 },
     bridge: { halfWidth: 1.25 },   // a bridge deck's half-width (src/sites/crossings/bridge.js)
+    // a stone bridge (crossing type "stoneBridge", src/sites/crossings/stoneBridge.js): the roadway's half-width (a cart passes), how far
+    // each end reaches beyond the water, the roadway's height over the water in the middle, 2 arches up to twoArches wide water, then 3
+    stoneBridge: { halfWidth: 1.7, reach: 5, clearance: 2.5, twoArches: 9, parapet: { width: .42, height: .85 }, crown: .5, rib: .34, springing: .1, pier: 1.3 },
     ford: { widen: 2.4, stones: [14, 20], zone: 3.5, submerged: 3, pebbles: 200, wadeSpeed: .6, bigStone: .45, bankWiden: 2.5 },   // zone = half-width along the flow
     // large grey rock faces: finer displaced patches on steep slopes, assembled from irregular Voronoi blocks and slabs
     rockFaces: { slope: [.5, .75], subdiv: 3, jitter: .35,
@@ -188,17 +191,55 @@ const CODE = {
       flank: { slope: [17, 27], gentle: { width: 34, spread: 26 } },   // the terrace's edge down to the natural ground: wider round the gates
       dome: { h: .8, flat: 11, R: 18 },                                 // a gentle rise under the princely court
       ring: { crest: 1.8, rampart: [-6, -1.2],                          // rampart: rises from s = -6 to its crest (−1.2 … 1.0), 1.8 above the town
-              moat: { inner: [1, 2.6], outer: [6.8, 8.8], depth: 2.9, dryDepth: 1.6, water: 1.1, silt: { share: .3, depth: 1.45, scale: 2.2 } },
+              moat: { inner: [1, 2.6], outer: [6.8, 8.8], depth: 2.9, dryDepth: 1.6, water: 1.1, silt: { share: .3, depth: 1.45, scale: 2.2 },
+                      // a moat joined to a river or lake (sites/moat.js): its banks (inner, outer: as above, a little gentler, for the deeper cut),
+                      // depth, siltDepth: its bed under the water; deep: a river bed this deep ends the moat's own; berm: the ground kept
+                      // for a corner tower beside a mouth; siltFree: no silt this near a mouth; causeway: none before a gate that faces the
+                      // water; the channel out of an end by a lake: turn (its bend), search (how far the water may be), into (how far it
+                      // runs into it), half (its bed's half-width, its banks'), flare (wider at the mouth); gap: a strip of land
+                      // narrower than this between the moat and the water is cut through; blend: the levels meet over this distance from the water
+                      join: { inner: [1, 3], outer: [6.1, 8.9], depth: 1.8, siltDepth: .4, deep: 1, berm: 1.7, siltFree: [9, 20], causeway: [3.2, 5.2],
+                              turn: 6, search: 30, into: 4, half: [1.9, 4.7], flare: .9, gap: 3, blend: 14 } },
               lip: 11,                                                  // flat counterscarp beyond the moat
               towerHalf: 2.6, passageHalf: 1.8, passH: 3.3, wallH: 4.4, bankGap: 4, shoreGap: 1.5, footing: 2.4,
               bridge: { from: .8, to: 9.8, rise: .25 },                 // over the moat: from the tower's outer face to the counterscarp
-              posts: { spacing: .5, height: 1.3, girth: 1.15 },
+              posts: { spacing: .5, height: 1.3, girth: 1.15, steep: 1.8 },   // steep: where the ring turns in more sharply than this (its way per unit of turn), the posts keep their spacing along it
               walkway: { y: 2.35, width: 1.05, inset: .75, postStep: 2.2, railH: .85, stairs: 6 } },
       // princely court (params.court): court-local granary / stable (x along the long house, z toward its front), the enclosure
       court: { r: .62, len: 19, wid: 7, porch: 2.2, porchLen: .7, yardDepth: 3.6, yardHalf: 6.5, yardGate: 1.3, raise: .3,
                granary: [6.5, -5.8], stable: [-11.8, 3.9],
                fence: { cz: 1.2, rx: 15.5, rz: 10.5, gateHalf: 1.6, posts: { spacing: .5, height: .8, girth: .9 } } },
       cart: { at: 3.5, side: 4.2 },   // outside the last gate, beside its road
+      // params.riverMode "bothBanks" (sites/bothBanks.js): the river runs through the middle, a stone bridge at the centre joins the
+      // halves. reach: how far the bridge may lie from the site's point; ring: × the size's radius; corner: the towers where the wall meets the river (at: from the water, half: half their
+      // side, stakes: how far the last posts wade in); ditch: the moat fades out between these distances from the water; gate: the
+      // least distance of a gate from the water; court, house: of the court and of a building; flatSlope: a half steeper than this keeps
+      // its natural slope; square: the open place at the bridge's other end; aspect: the ring's (rounder: both halves deep enough)
+      bothBanks: { reach: 45, ring: 1.24, aspect: [1, 1.18], corner: { at: 4.9, half: 1.35, wallH: 3.6, footing: 1.6, stakes: 1.8 }, ditch: [11, 17], gate: 17, court: 7, house: 5, market: 7,
+                   flatSlope: .07, square: 4.2 },
+      // params.urbanCore (sites/streets.js, sites/rows.js): a street network with rows of houses along it
+      urban: {
+        ring: 1.1,                                             // × the size's radius (a town on both banks has its own, bothBanks.ring)
+        // half-widths of the streets (× 1 ± vary along them), how far they bow and wander, where side streets leave and end
+        street: { main: 2.1, gate: 1.75, side: 1.4, court: 1.5, vary: .2, bow: .34, wander: 1.7,
+                  every: [16, 26], length: [18, 56], minLength: 13, apart: 17, turn: .045, reach: .88, depth: 2, fill: { from: 11.5, count: 12 }, squares: 2, squareR: [3.2, 4.2] },
+        market: { padGap: 1.5, scale: 1.2, sides: [5, 6], vary: [1.05, 1.3] },          // the square's corners and how far out they lie (× its radius)
+        core: [.6, .93],                                      // the rows' density: full up to this share of the ring's radius, loose from the second
+        wall: 1.6,                                             // from the rampart's foot to a building
+        gap: [.02, .22], passage: { chance: .12, w: [1.1, 1.6] }, looseGap: [.6, 3],   // between neighbours in the core; a passage to the yards; at the edge
+        closer: { gap: [.3, 3.4], chance: .85 },               // a plank fence with a wicket closes a gap between two fronts of a row
+        setback: { core: [.12, .4], edge: [.4, 1.6] }, recede: 3.6,   // the fronts from the street's edge; how far a house may stand back round a square
+        // the two-storey town houses: w: the front along the street, d: the depth, ground and upper: the storeys' heights
+        town: [{ v: 'narrow', w: [3.7, 4.3], d: [5.8, 7], ground: [2.15, 2.35], upper: [1.75, 1.95], pitch: [54, 60], gable: .95, share: .36 },
+               { v: 'middle', w: [4.6, 5.4], d: [5.6, 6.8], ground: [2.2, 2.45], upper: [1.85, 2.1], pitch: [50, 57], gable: .6, share: .4 },
+               { v: 'broad', w: [6.0, 7.2], d: [5.2, 6], ground: [2.3, 2.5], upper: [1.9, 2.2], pitch: [47, 53], gable: .08, share: .24 }],
+        workshops: .3,                                         // the chance of a workshop among the loose rows, until the town has its share
+        overhang: [.22, .4], shingle: .45, logGround: .6, smoke: .1,   // the upper floor's overhang at the front; the shares of shingled roofs, of log ground floors
+        behind: { yard: .8, shed: .34, garden: .3, woodpile: .2, pit: .08, d: [2.6, 4.4] },   // what stands in the yards behind (weights; the rest: bare yard)
+        edge: { houses: 300, workshops: 1150, gardens: 700, pits: 1700, woodpiles: 1300, from: .4 },   // the loose edge (outside this share of the radius): one per so many square units of the ring
+        minHouses: { medium: 24, large: 42 },                  // fewer: the ring grows
+        foot: 1.9, bury: 1.6,                                  // on a slope: how deep a row house's stone footing may reach, how far its back may sit in the ground
+      },
     },
   },
   clouds: { clearance: 18, minY: 30, lookAhead: 12, rise: .6, opacity: .7, wind: [1, .35], speed: [.8, 1.5], top: '#E8EEF4', under: '#C9D3DD', shadow: .13, shadowRadius: 1.1 },

@@ -26,3 +26,15 @@ export function rectSegDist(r, a, b) { let d = segDist(r.x, r.z, a, b); const C 
 export function pickWeighted(rand, weights) { const e = Object.entries(weights).filter(([, w]) => w > 0); let t = rand() * e.reduce((s, [, w]) => s + w, 0);
   for (const [k, w] of e) if ((t -= w) < 0) return k; return e[e.length - 1]?.[0]; }
 export const facingTo = (p, q) => Math.atan2(q.x - p.x, q.z - p.z);   // ry that turns local +z (the door) from p toward q
+// the gap between a rectangle and a segment, exactly (0: the segment touches or crosses it): for streets that may be narrower than
+// a house's side is long
+export function rectSegGap(r, a, b) {
+  const [ax, az] = toLocal(a.x, a.z, r.x, r.z, r.ry), [bx, bz] = toLocal(b.x, b.z, r.x, r.z, r.ry), hw = r.w / 2, hd = r.d / 2, dx = bx - ax, dz = bz - az;
+  let t0 = 0, t1 = 1;   // clipped to the box: anything left lies inside it
+  const clip = (p, d, h) => { if (Math.abs(d) < 1e-9) return Math.abs(p) <= h; let u = (-h - p) / d, v = (h - p) / d; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); return t0 <= t1; };
+  if (clip(ax, dx, hw) && clip(az, dz, hd)) return 0;
+  const out = (x, z) => Math.hypot(Math.max(0, Math.abs(x) - hw), Math.max(0, Math.abs(z) - hd)), L = { x: ax, z: az }, M = { x: bx, z: bz };
+  let d = Math.min(out(ax, az), out(bx, bz));
+  for (const sx of [-hw, hw]) for (const sz of [-hd, hd]) d = Math.min(d, segDist(sx, sz, L, M));
+  return d;
+}
