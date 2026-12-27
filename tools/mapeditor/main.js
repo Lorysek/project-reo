@@ -11,6 +11,7 @@ import { nearestSegment, pointInPolygon, polygonArea } from './geom.js';
 import { computeField, paintHillshade, fieldHeightAt } from './preview.js';
 import { runChecks } from './checks.js';
 import { renderProps } from './props.js';
+import { sliderFields } from './sliderField.js';
 import { loadAll, saveFile, encodeLayer, ping } from './io.js';
 import { emptyBaked, loadBaked, regionAt, renderBake, startBake } from './bakePanel.js';
 import { showRestartBanner } from '../../src/utils/devserverCheck.js';
@@ -184,6 +185,12 @@ function select(options, value, onChange) {
 }
 function num(value, onChange, step = 1) { const i = document.createElement('input'); Object.assign(i, { type: 'number', value, step }); i.onchange = () => onChange(Number(i.value)); return i; }
 const heightOf = v => round1(MIN_HEIGHT + (v / 255) * (MAX_HEIGHT - MIN_HEIGHT));
+const rawOfHeight = h => ((h - MIN_HEIGHT) / (MAX_HEIGHT - MIN_HEIGHT)) * 255;
+// a brush setting: the slider and its number field
+function brushRow(label, key, opts, after) {
+  const { slider: s, inputs } = sliderFields({ ...opts, value: st.brush[key] }, v => { st.brush[key] = v; saveUi(); after?.(); });
+  return row(label, s, ...inputs);
+}
 
 function renderToolOpts() {
   const box = $('#toolOpts'); box.innerHTML = '';
@@ -197,11 +204,12 @@ function renderToolOpts() {
       if (L.isClass && b.mode === 'add') b.mode = 'set';
       for (const [m, t] of list) { const bt = document.createElement('button'); bt.textContent = t; bt.classList.toggle('on', b.mode === m); bt.onclick = () => { b.mode = m; saveUi(); renderToolOpts(); }; modes.appendChild(bt); }
       box.appendChild(row('Mode', modes));
-      box.appendChild(row('Size', slider(2, 200, 1, b.size, v => { b.size = v; saveUi(); redraw(); }, v => `${v} u`)));
-      box.appendChild(row('Hardness', slider(0, 1, 0.05, b.hardness, v => { b.hardness = v; saveUi(); }, v => v.toFixed(2))));
-      box.appendChild(row('Strength', slider(0.02, 1, 0.02, b.strength, v => { b.strength = v; saveUi(); }, v => v.toFixed(2))));
+      const show = v => v.toFixed(2);
+      box.appendChild(brushRow('Size (u)', 'size', { min: 2, max: 200, step: 1, decimals: 1 }, redraw));
+      box.appendChild(brushRow('Hardness', 'hardness', { min: 0, max: 1, step: 0.05, decimals: 2, fields: [{ show }] }, redraw));
+      box.appendChild(brushRow('Strength', 'strength', { min: 0.02, max: 1, step: 0.02, decimals: 2, fields: [{ show }] }));
     }
-    if (st.tool === 'fill') box.appendChild(row('Tolerance', slider(0, 64, 1, b.tolerance, v => { b.tolerance = v; saveUi(); })));
+    if (st.tool === 'fill') box.appendChild(brushRow('Tolerance', 'tolerance', { min: 0, max: 64, step: 1 }));
     if (L.id === 'forest') {
       const opts = FOREST_CHANNELS.map((n, i) => [String(i), `${'RGBA'[i]} · ${n}`]);
       if (st.tool === 'brush') opts.push(['-1', 'All types']);
@@ -216,8 +224,12 @@ function renderToolOpts() {
       }
       box.appendChild(pal);
     } else if ((st.tool === 'brush' && b.mode === 'set') || st.tool === 'fill' || st.tool === 'pick') {
-      const fmt = v => (L.id === 'elevation' ? `${v} (${heightOf(v)} u)` : String(v));
-      box.appendChild(row('Value', slider(0, 255, 1, b.value, v => { b.value = v; saveUi(); }, fmt)));
+      // elevation: the same value also as the height in the game (a raw step is 0.15 u, so 16 u shows as the nearest one, 16.1)
+      const fields = [{ title: 'Raw value in the layer, 0 to 255' }];
+      if (L.id === 'elevation') fields.push({ title: `Height in the game, ${MIN_HEIGHT} to ${MAX_HEIGHT} u`, show: v => String(heightOf(v)), read: rawOfHeight });
+      const { slider: s, inputs } = sliderFields({ min: 0, max: 255, step: 1, value: b.value, fields }, v => { b.value = v; saveUi(); });
+      box.appendChild(row('Value', s, inputs[0]));
+      if (inputs[1]) { const r = row('Height (u)', inputs[1]); r.classList.add('linked'); box.appendChild(r); }
     }
     if (st.tool === 'brush') { const t = document.createElement('div'); t.className = 'help'; t.textContent = 'Shift = the opposite mode. [ ] = size.'; box.appendChild(t); }
     return;
@@ -486,6 +498,7 @@ const localXY = e => { const r = canvas.getBoundingClientRect(); return [e.clien
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId);
+  if (document.activeElement?.classList.contains('numfield')) document.activeElement.blur();   // a number still being typed counts for this stroke
   const [sx, sy] = localXY(e), [wx, wz] = view.toWorld(sx, sy);
   if (e.button === 2 && st.drawing) { finishDrawing(); return; }
   if (e.button === 1 || e.button === 2 || spaceDown || st.tool === 'pan') { drag = { type: 'pan', sx, sy, ox: view.ox, oz: view.oz }; $('#stage').classList.add('panning'); return; }

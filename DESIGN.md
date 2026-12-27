@@ -2227,7 +2227,7 @@ test world comes from `layers-test/`, a layer set in the same format (§3.1). (S
   in: `CompressionStream` in the browser, `zlib` in Node; a canvas would premultiply `forest.png`'s alpha and lose R / G / B where A is
   0), `raster.js` (layer data, colour ramps, brush, fill, stroke undo diffs); `png.js` now lives in `src/worldgen/png.js` (re-exported here), `model.js` (feature access, new features, compact JSON),
   `geom.js`, `view.js` (camera and Canvas 2D drawing), `preview.js` (height field + hillshade), `checks.js`, `props.js` (the Selection
-  panel), `io.js` (load / save), `main.js` (state, tools, input, panels). `window.mapEditor` is a debug handle.
+  panel), `sliderField.js` (a slider with number fields), `io.js` (load / save), `main.js` (state, tools, input, panels). `window.mapEditor` is a debug handle.
 - **View**: pan (right / middle drag, Space + drag, the Pan tool, or drag on empty ground with Select), zoom at the cursor (wheel,
   0.12–32 px per unit), the 64-unit screen grid with screen numbers (darker every 4 screens = a 256-unit bake region), the first
   region's frame, a scale bar in units and miles (393 miles / 2048 units). `0` = whole map, `1` = first region. The view, layer looks,
@@ -2240,6 +2240,10 @@ test world comes from `layers-test/`, a layer set in the same format (§3.1). (S
   chosen class with a dithered soft edge, Erase = meadow, Smooth = majority filter), **fill** (4-connected flood fill with a tolerance),
   **pick** (eyedropper into the brush). Forest: one type (channel) or all. Undo / redo: 100 steps shared with the vectors; a raster
   step stores the changed rectangle before and after.
+  Every slider of this panel (size, hardness, strength, value, the fill's tolerance) has a **number field** in sync with it: Enter or
+  leaving the field confirms (so does a click on the map, before it paints), out-of-range numbers are clamped, "," and "." both work, ↑ / ↓ = one step, with Shift ten. On Elevation
+  the value has a second, linked field, the height in the game (3–40 u; one raw step is 0.15 u, so a typed 16 becomes raw 90 = 16.1 u).
+  The editor's shortcuts are off while a field has the focus (except Ctrl+S).
 - **Vector tools** (Draw): river, ridge, road (line: click points or hold and trace; Enter / double-click / right-click finishes;
   Backspace removes the last point; road points snap to a site centre), **main road** (its points go through sites by id, or lie in the open; they
   follow a site that moves or is renamed), **nav check** (two ends: must connect, or separate unless by the ways named), lake, island (must start inside its lake), spawn zone,

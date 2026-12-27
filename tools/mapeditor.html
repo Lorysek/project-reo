@@ -41,7 +41,9 @@
   .row > label:first-child, .row > .lbl { flex: 0 0 82px; color: #6B4A2F; }
   .row input[type=range] { flex: 1; min-width: 0; }
   .row input[type=number] { width: 72px; }
-  .row input[type=text], .row select, .row textarea { flex: 1; min-width: 0; }
+  .row input.numfield { flex: 0 0 52px; width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+  .row.linked input.numfield { margin-left: auto; }
+  .row input[type=text]:not(.numfield), .row select, .row textarea { flex: 1; min-width: 0; }
   input[type=text], input[type=number], select, textarea { padding: 3px 6px; border: 1px solid #C9B58C; border-radius: 6px; background: #FFFCF3; }
   textarea { font: 12px/1.4 ui-monospace, Consolas, monospace; resize: vertical; }
   textarea.bad { background: #FBE1DA; }
@@ -160,6 +162,7 @@
     <tr><td><kbd>Delete</kbd></td><td>delete the selected vertex, or the whole feature when no vertex is selected</td></tr>
     <tr><td>Ctrl + click on a line</td><td>insert a vertex (Select tool)</td></tr>
     <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>brush size</td></tr>
+    <tr><td>number fields of the brush</td><td><kbd>Enter</kbd> or leaving the field confirms; <kbd>↑</kbd> <kbd>↓</kbd> one step, with Shift ten; the shortcuts are off while typing</td></tr>
     <tr><td>Shift + brush</td><td>the opposite mode (add ↔ subtract)</td></tr>
     <tr><td><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Y</kbd> <kbd>Ctrl+S</kbd></td><td>undo, redo, save</td></tr>
     <tr><td><kbd>0</kbd> / <kbd>1</kbd></td><td>the whole map / the first region</td></tr>
