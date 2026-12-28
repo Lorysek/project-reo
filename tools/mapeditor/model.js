@@ -103,6 +103,7 @@ export function newFeature(v, kind, pts, opts = {}) {
     case 'spawnZone': return { id: id('zone'), polygon: pts.map(p => [round1(p[0]), round1(p[1])]), fauna: { wolf: 1 } };
     case 'barrier': return { id: id('barrier'), type: 'barrier', polygon: pts.map(p => [round1(p[0]), round1(p[1])]), minHeight: 14, gates: [] };
     case 'site': {
+      if (opts.preset) { const T = opts.preset; return { id: id(T.id), prefab: T.prefab, name: T.name, x: round1(pts[0][0]), z: round1(pts[0][1]), rot: 0, params: structuredClone(T.params) }; }   // a real town (tools/realTowns.js)
       const prefab = opts.sitePrefab || 'village';
       const params = prefab === 'village' ? { size: opts.siteSize || 'medium' } : prefab === 'town' ? { size: 'large', gates: 2, moat: 'none', ...(opts.townWall === 'stone' ? { wall: 'stone' } : {}) }
         : prefab === 'rocktown' ? {} : { ...(opts.campSize ? { size: opts.campSize } : {}), ...(prefab === 'lumbercamp' && opts.campShelter ? { shelter: opts.campShelter } : {}), ...(prefab === 'charcoal' && opts.campKilns ? { kilns: +opts.campKilns } : {}) };
@@ -115,6 +116,9 @@ export function newFeature(v, kind, pts, opts = {}) {
   }
   throw new Error(`unknown kind ${kind}`);
 }
+
+// the site on the map that is this real town: by its id, or by its name (renamed or drawn by hand)
+export const placedTown = (v, name, T) => (v.sites || []).find(s => s.id === T.id || slug(s.name) === slug(name)) || null;
 
 // a site has a new id: everything that names it follows
 export function renameSite(v, was, now) {

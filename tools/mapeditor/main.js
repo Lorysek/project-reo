@@ -6,7 +6,7 @@ import {
 } from './format.js';
 import { RasterLayer, Stroke, applyRasterEntry, floodFill, RAMPS, RAMP_CHOICES } from './raster.js';
 import { View, render, widthHandle } from './view.js';
-import { byTokens, features, featurePoints, pointPos, setPointPos, setToken, geomOf, removeFeature, newFeature, prettyJson, tokensOf, DIMS, dimDefaults, drawnDims, pointDims } from './model.js';
+import { byTokens, features, featurePoints, pointPos, setPointPos, setToken, geomOf, removeFeature, newFeature, prettyJson, tokensOf, DIMS, dimDefaults, drawnDims, pointDims, placedTown } from './model.js';
 import { nearestSegment, pointInPolygon, polygonArea } from './geom.js';
 import { computeField, paintHillshade, fieldHeightAt } from './preview.js';
 import { runChecks } from './checks.js';
@@ -14,6 +14,7 @@ import { renderProps } from './props.js';
 import { sliderFields } from './sliderField.js';
 import { loadAll, saveFile, encodeLayer, ping } from './io.js';
 import { emptyBaked, loadBaked, regionAt, renderBake, startBake } from './bakePanel.js';
+import { REAL_TOWNS } from '../realTowns.js';
 import { showRestartBanner } from '../../src/utils/devserverCheck.js';
 
 const $ = s => document.querySelector(s);
@@ -32,6 +33,7 @@ const st = {
   drawOpts: { riverClass: 'stream', riverWidth: null, riverDepth: null, ridgeHeight: RIDGE_DEFAULTS.height, ridgeWidth: RIDGE_DEFAULTS.width,
     ridgeProfile: 'ridge', roadClass: 'road', mainRoadClass: 'road', navCheckType: 'mustConnect', sitePrefab: 'village', siteSize: 'medium', townWall: 'palisade', campSize: '', campShelter: '', campKilns: '', labelKind: 'region', crossingType: 'ford' },
   selection: null, drawing: null,
+  realTown: '',              // the Site tool places this town of REAL_TOWNS ('': any site); not kept over a reload
   issues: [], focusIssue: null,
   field: null,
   preview: { canvas: Object.assign(document.createElement('canvas'), { width: LAYER_W, height: LAYER_H }), visible: false, opacity: 0.8, ready: false, auto: true },
@@ -92,7 +94,7 @@ function editVectors(fn, { quiet = false } = {}) {
   vectorsChanged(quiet);
   return true;
 }
-function vectorsChanged(quiet) { scheduleChecks(); schedulePreview(); updateButtons(); if (!quiet) refreshProps(); redraw(); }
+function vectorsChanged(quiet) { scheduleChecks(); schedulePreview(); updateButtons(); if (!quiet) refreshProps(); if (st.tool === 'draw' && st.drawKind === 'site' && !$('#toolOpts').contains(document.activeElement)) renderToolOpts(); redraw(); }
 function rasterChanged(layer) {
   if (layer.id === 'elevation' || layer.id === 'relief') schedulePreview();
   updateButtons(); refreshLayers();
@@ -273,6 +275,16 @@ function renderToolOpts() {
     box.appendChild(row('Type', select(NAV_CHECKS, o.navCheckType, v => { o.navCheckType = v; saveUi(); })));
     const t = document.createElement('div'); t.className = 'help'; t.textContent = 'Click the two ends: sites, or points in the open. verify.js checks it on the baked world, on foot and mounted; for “separate” name the only ways allowed in the Selection panel.'; box.appendChild(t);
   } else if (k === 'site') {
+    const town = townOptions(), T = REAL_TOWNS[st.realTown];
+    box.appendChild(row('Real town', town));
+    if (T) {   // everything is planned: only the place is missing
+      hint.textContent = `Click on the map to place ${st.realTown}.`;
+      const t = document.createElement('div'); t.className = 'help'; t.id = 'townPlan';
+      t.textContent = `${PREFAB_LABELS[T.prefab]} · id ${T.id} · ${Object.entries(T.params).map(([p, v]) => v === true ? p : `${p} ${v}`).join(', ')}`;
+      box.appendChild(t);
+      if (T.params.riverMode === 'bothBanks') { const r = document.createElement('div'); r.className = 'help'; r.textContent = 'It stands on both banks: click on the river (within 45 u of it).'; box.appendChild(r); }
+      return;
+    }
     box.appendChild(row('Prefab', select(SITE_PREFABS.map(p => [p, PREFAB_LABELS[p]]), o.sitePrefab, v => { o.sitePrefab = v; saveUi(); renderToolOpts(); })));
     if (o.sitePrefab === 'village') box.appendChild(row('Size', select(['small', 'medium', 'large'], o.siteSize, v => { o.siteSize = v; saveUi(); })));
     if (o.sitePrefab === 'town') box.appendChild(row('Wall', select(['palisade', 'stone'], o.townWall, v => { o.townWall = v; saveUi(); })));
@@ -284,6 +296,15 @@ function renderToolOpts() {
   } else if (k === 'crossing') {
     box.appendChild(row('Type', select(CROSSING_TYPES, o.crossingType, v => { o.crossingType = v; saveUi(); })));
   }
+}
+
+// the real towns of the novel's map (tools/realTowns.js, shared with tools/sites.html); one that is on the map already is marked and cannot be placed twice
+function townOptions() {
+  if (REAL_TOWNS[st.realTown] && placedTown(st.vectors, st.realTown, REAL_TOWNS[st.realTown])) st.realTown = '';
+  const s = select([['', '(none: any site)'], ...Object.entries(REAL_TOWNS).map(([name, T]) => [name, placedTown(st.vectors, name, T) ? `✓ ${name} (placed)` : name])], st.realTown, v => { st.realTown = v; renderToolOpts(); });
+  for (const o of s.options) o.disabled = o.textContent.startsWith('✓');
+  s.title = 'Sets the prefab, the name, the id and the planned params (ARCHITECTURE-WORLD.md §9.2)';
+  return s;
 }
 
 /* ---------- layers panel ---------- */
@@ -497,10 +518,12 @@ function finishDrawing() {
   redraw();
 }
 function placePoint(x, z) {
-  let created = null;
-  editVectors(() => { const f = newFeature(st.vectors, st.drawKind, [[x, z]], st.drawOpts); st.vectors[VECTOR_KINDS[st.drawKind].list].push(f); created = f; });
+  let created = null; const T = st.drawKind === 'site' && REAL_TOWNS[st.realTown], preset = T ? { ...T, name: st.realTown } : null;
+  if (T) st.realTown = '';   // each town is there once
+  editVectors(() => { const f = newFeature(st.vectors, st.drawKind, [[x, z]], { ...st.drawOpts, preset }); st.vectors[VECTOR_KINDS[st.drawKind].list].push(f); created = f; });
   st.selection = { kind: st.drawKind, obj: created, vertex: null };
-  pendingNameFocus = true; refreshProps(); redraw();
+  pendingNameFocus = !preset; if (preset) { setTool('select'); flash(`${preset.name} placed`); }
+  refreshProps(); redraw();
 }
 
 /* ---------- pointer input ---------- */

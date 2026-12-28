@@ -6,7 +6,8 @@
 // in the game's boot (world/sites.js, world/heightmap.js): probe → planSites → applyStamps → flattenPads.
 import { CONFIG } from '../src/config.js';
 import { clamp, lerp } from '../src/utils/math.js';
-import { HALFN, N, REAL_TOWNS, planOn, checkGround, checkCamp, checkMoat, checkTown, checkVillage, checkWall, waterOf } from './sitesGround.js';
+import { REAL_TOWNS } from './realTowns.js';
+import { HALFN, N, planOn, checkGround, checkCamp, checkMoat, checkTown, checkVillage, checkWall, waterOf } from './sitesGround.js';
 import { fordDist } from '../src/worldgen/crossings.js';
 
 const $ = id => document.getElementById(id);
@@ -156,8 +157,8 @@ function run() {
 for (const [id, keys] of [['style', Object.keys(CONFIG.sites.styles).filter(k => k !== 'default')], ['buildingSet', Object.keys(CONFIG.sites.buildingSets)]])
   for (const k of keys) $(id).append(new Option(k, k));
 for (const name of Object.keys(REAL_TOWNS)) $('real').append(new Option(name, name));
-$('real').onchange = () => { const T = REAL_TOWNS[$('real').value]; if (!T) return; const P = T.params; $('prefab').value = 'town'; $('ground').value = T.grounds[0]; $('road').value = T.roads.join(', ');
-  for (const k of ['size', 'gates', 'moat', 'riverMode']) $(k).value = P[k] ?? ''; for (const k of ['court', 'urbanCore']) $(k).checked = !!P[k]; $('palisade').value = $('shelter').value = $('kilns').value = $('style').value = $('buildingSet').value = $('landmark').value = $('wall').value = $('more').value = ''; run(); };
+$('real').onchange = () => { const T = REAL_TOWNS[$('real').value]; if (!T) return; const P = T.params, own = ['size', 'gates', 'moat', 'riverMode', 'court', 'urbanCore'], rest = Object.entries(P).filter(([k]) => !own.includes(k)); $('prefab').value = T.prefab; $('ground').value = T.grounds[0]; $('road').value = T.roads.join(', ');
+  for (const k of ['size', 'gates', 'moat', 'riverMode']) $(k).value = P[k] ?? ''; for (const k of ['court', 'urbanCore']) $(k).checked = !!P[k]; $('palisade').value = $('shelter').value = $('kilns').value = $('style').value = $('buildingSet').value = $('landmark').value = $('wall').value = ''; $('more').value = rest.length ? JSON.stringify(Object.fromEntries(rest)) : ''; run(); };
 $('prefab').addEventListener('change', () => { $('forest').checked = ['lumbercamp', 'charcoal'].includes($('prefab').value); });   // before run: a camp stands in a forest
 for (const id of ['shelter', 'kilns', 'forest', 'country', 'urbanCore', 'riverMode', 'prefab', 'seed', 'ground', 'road', 'size', 'palisade', 'gates', 'court', 'moat', 'wall', 'style', 'buildingSet', 'landmark']) $(id).addEventListener('change', run);
 $('go').onclick = run; $('next').onclick = () => { $('seed').value = +$('seed').value + 1; run(); };

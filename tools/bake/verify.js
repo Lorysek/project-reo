@@ -110,7 +110,7 @@ else if (out.mode === 'generate') {
   if (built) { const Q = built.roads; console.log(`  ${Q.flags.length ? 'FAIL' : 'ok  '} roads: ${Q.roads}, ${Q.reached} of ${Q.gates} gates and camps with a road reached by it, ${Q.crossings} crossings`); for (const m of Q.flags) console.log('       ' + m); if (Q.flags.length) out.failures.push({ label: 'roads', fail: Q.flags }); out.roads = Q; }
   for (const P of SITES.sites) siteLine(P, SITES, { P, S: SITES, Wd, water: WATER }, LAYERS.site(P.id)?.params || {}, parts, { checkCamp, checkGround, checkMoat, checkVillage, checkWall });
 } else {
-  const { planOn, checkCamp, checkGround, checkMoat, checkTown, checkVillage, checkWall, GROUNDS, REAL_TOWNS } = await mod('tools/sitesGround.js'), n = num('--' + out.mode, 10), seeds = Array.from({ length: n }, (_, i) => i + 1);
+  const { planOn, checkCamp, checkGround, checkMoat, checkTown, checkVillage, checkWall, GROUNDS } = await mod('tools/sitesGround.js'), { REAL_TOWNS } = await mod('tools/realTowns.js'), n = num('--' + out.mode, 10), seeds = Array.from({ length: n }, (_, i) => i + 1);
   const cases = [];
   if (out.mode === 'sweep' || out.mode === 'slopes') {
     for (const ground of out.mode === 'slopes' ? ['slope', 'steep'] : GROUNDS) for (const seed of seeds) {

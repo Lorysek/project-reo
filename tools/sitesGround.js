@@ -21,16 +21,6 @@ export const GROUNDS = ['flat', 'slope', 'steep', 'river', 'lake', 'hill'];
 export const FORD_BED = { widen: CONFIG.layout.ford.widen, depth: CONFIG.terrain.fordDepth, bankWiden: CONFIG.layout.ford.bankWiden };
 export const FALL = .02;   // the ground 'falls': the river bank with a river (and its valley) that falls this much per unit toward +x
 
-// the towns with streets (ARCHITECTURE-WORLD.md §9.2, their planned params): the test grounds nearest their places, the directions
-// (deg) of the main roads that reach them (north: −90)
-export const REAL_TOWNS = {
-  'Kamenný Brod': { grounds: ['river', 'slope'], roads: [205, 330, 95], params: { size: 'large', gates: 3, moat: 'river', court: true, urbanCore: true, riverMode: 'bothBanks' } },
-  Velenov: { grounds: ['river', 'flat'], roads: [180, 60, -60], params: { size: 'medium', gates: 3, moat: 'river', urbanCore: true } },
-  'Dvojhradí': { grounds: ['river', 'flat'], roads: [180, 0, -90, -45], params: { size: 'large', gates: 4, moat: 'river', court: true, urbanCore: true } },
-  'Králův Dvůr': { grounds: ['steep', 'slope'], roads: [180, 20], params: { size: 'large', gates: 2, moat: 'none', court: true, urbanCore: true } },
-  Erkendela: { grounds: ['lake'], roads: [270], params: { size: 'medium', gates: 2, moat: 'lake' } },
-};
-
 // the test ground: heights, the river (distance to its centre line, half width) and the lake
 // through (a town with riverMode "bothBanks"): the river runs through the middle instead, in a valley that rises on both sides on
 // the slopes; every seed bends it another way

@@ -460,7 +460,7 @@ test ground with forest instead, to see a site clear its own place in it (switch
 **Look** (§8.0.5): the style, the building set and a stone tower by each position rule. Result lists the look, the house types and
 where the landmark went (by which rule), and the **parts check** of §8.0.4.
 **Towns on streets** (§8.0.6): `urban core` and `river mode`; "Real town" fills in the planned params of Kamenný Brod, Velenov, Dvojhradí,
-Králův Dvůr and Erkendela with the test ground nearest their place; the road field takes several directions ("205, 330, 95"). The plan shows the
+Králův Dvůr, Erkendela and Vyrmasey (`REAL_TOWNS` in `tools/realTowns.js`, the one list, also for the map editor's Site tool, §37.2, and `verify.js`) with the test ground nearest their place; the road field takes several directions ("205, 330, 95"). The plan shows the
 streets, the market's polygon, each house's door side, the yards and the main roads' way in; Result the street checks of §8.0.4.
 **A village on both banks** (§8.0.11): "river mode"; the plan draws its lanes, Result the houses on each bank and the layout check (`checkVillage`, for every village).
 The plan draws **water by the level at the spot** (`waterOf`: a river falls along its way; it used the constant 2 and showed most of a falling river as dry) and a **ford's shallows in their own colour**.
@@ -545,7 +545,7 @@ Growth, raised sizes and the other problems are listed, not failures.
 - `--slopes [n]`: villages and towns only, every size, gate count and court on / off on the 6° and the 14° slope × seeds 1…n:
   720 plans, about 75 s.
 - `--real [n]`: the planned real sites: Brod nad Šumnou (village, large, court, palisade, 2 gates; river, flat and slope ground),
-  Kamenný Brod, Velenov, Dvojhradí, Králův Dvůr and Erkendela with their planned params and roads (`REAL_TOWNS` in `tools/sitesGround.js`,
+  Kamenný Brod, Velenov, Dvojhradí, Králův Dvůr, Erkendela and Vyrmasey with their planned params and roads (`REAL_TOWNS` in `tools/realTowns.js`,
   ARCHITECTURE-WORLD.md §9.2).
 - `--urban [n]`: towns on streets (§8.0.6): flat, river and both slopes × seeds 1…n × one bank / both banks × size × court; and both
   banks without `urbanCore`.
@@ -2252,6 +2252,9 @@ test world comes from `layers-test/`, a layer set in the same format (§3.1). (S
   Delete removes the vertex, or the feature when no vertex is selected; the selected river / ridge vertex has a **width handle**
   (dragged relatively; it keeps ≥ 16 px from the vertex). A renamed feature whose id was a placeholder or came from its old name gets
   the id of the new name (Brod nad Šumnou → `brod-nad-sumnou`).
+- **Real towns** (the Site tool, `tools/realTowns.js`): picking one of the six towns sets prefab, name, id and the planned params (ARCHITECTURE-WORLD.md
+  §9.2); only the click for its place is left, then the tool goes back to Select. A town on the map already (found by its id or its name) is marked ✓ and
+  cannot be picked again until it is deleted. Vyrmasey's `style: "lake"` has no look of its own yet (§8.0.5), its gates are left to the seed.
 - **W / H of rivers and ridges are per point** (`DIMS` in `model.js`: a river's width and depth, a ridge's height and width). The tool panel's
   values are only "Výchozí pro nové body": a point gets them **when it is placed** and later changes there do not touch it (until
   2026-12-28 they were read once at the end, so the last values overwrote the whole line). Continuing a line takes over the values of its
