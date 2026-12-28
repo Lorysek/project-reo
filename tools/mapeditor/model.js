@@ -11,6 +11,28 @@ export function tokenPos(t, v) { if (Array.isArray(t)) return t; const s = (v?.s
 export function setToken(kind, f, i, t) { if (kind === 'mainRoad') f.via[i] = t; else f[i ? 'b' : 'a'] = t; }
 const token = p => p.site ?? [round1(p[0]), round1(p[1])];   // a drawn point: on a site, or where it is
 
+// What each point of a river or a ridge has besides its place: [x, z, W, H] on a river (H = the depth), [x, z, H, W] on a ridge (H = the height).
+export const DIMS = {
+  river: [{ key: 'width', short: 'W', i: 2, min: 0.5, step: 0.5 }, { key: 'depth', short: 'H', i: 3, min: 0.1, step: 0.1 }],
+  ridge: [{ key: 'height', short: 'H', i: 2, min: 0, step: 1 }, { key: 'width', short: 'W', i: 3, min: 1, step: 1 }],
+};
+export const dimDefaults = (kind, cls) => (kind === 'river' ? RIVER_DEFAULTS[cls] || RIVER_DEFAULTS.stream : RIDGE_DEFAULTS);
+// the two values of a point; one that is missing is the default of the river's class
+export function pointDims(kind, p, cls) { const d = dimDefaults(kind, cls); return DIMS[kind].map(f => p[f.i] ?? d[f.key]); }
+// what a point drawn now gets from the tool panel (null: nothing typed there, so the default of the class the river ends up with)
+export const drawnDims = (kind, o) => (kind === 'river' ? [o.riverWidth, o.riverDepth] : kind === 'ridge' ? [o.ridgeHeight, o.ridgeWidth] : []);
+// one value of every point (they may be missing in a hand-written file)
+export function setDim(kind, cls, pts, i, valueAt) {
+  pts.forEach((p, n) => { const full = pointDims(kind, p, cls); p[2] = full[0]; p[3] = full[1]; p[i] = valueAt(n); });
+}
+// evenly from `a` at the first point to `b` at the last one, by the length along the line
+export function dimGradient(pts, a, b) {
+  const at = [0];
+  for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const total = at[at.length - 1] || 1;
+  return i => (i === pts.length - 1 ? b : round1(a + (b - a) * at[i] / total));
+}
+
 // the vertex list of a line or polygon feature (the array itself, edited in place; of a feature by tokens a list of their places, only to read)
 export function featurePoints(kind, f, v) {
   const g = geomOf(kind);
@@ -67,12 +89,12 @@ export function newFeature(v, kind, pts, opts = {}) {
   const id = base => uniqueId(base, ids);
   switch (kind) {
     case 'river': {
-      const cls = opts.riverClass || 'stream', d = RIVER_DEFAULTS[cls];
-      return { id: id('river'), name: '', class: cls, points: pts.map(([x, z]) => [round1(x), round1(z), opts.riverWidth ?? d.width, opts.riverDepth ?? d.depth]) };
+      const cls = opts.riverClass || 'stream';   // (each point has the width and depth it was drawn with)
+      return { id: id('river'), name: '', class: cls, points: pts.map(p => [round1(p[0]), round1(p[1]), ...pointDims('river', p, cls)]) };
     }
     case 'ridge':
       return { id: id('ridge'), profile: opts.ridgeProfile || 'ridge', cliffs: 0.5,
-        points: pts.map(([x, z]) => [round1(x), round1(z), opts.ridgeHeight ?? RIDGE_DEFAULTS.height, opts.ridgeWidth ?? RIDGE_DEFAULTS.width]) };
+        points: pts.map(p => [round1(p[0]), round1(p[1]), ...pointDims('ridge', p)]) };
     case 'road': return { id: id('road'), class: opts.roadClass || 'road', via: pts.map(([x, z]) => [round1(x), round1(z)]) };
     case 'mainRoad': return { id: id('main-road'), class: opts.mainRoadClass || 'road', via: pts.map(token) };
     case 'navCheck': return { id: id('check'), type: opts.navCheckType || 'mustConnect', a: token(pts[0]), b: token(pts[pts.length - 1]), ...(opts.navCheckType === 'separate' ? { unless: [] } : {}) };

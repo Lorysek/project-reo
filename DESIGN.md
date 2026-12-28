@@ -2252,8 +2252,15 @@ test world comes from `layers-test/`, a layer set in the same format (§3.1). (S
   Delete removes the vertex, or the feature when no vertex is selected; the selected river / ridge vertex has a **width handle**
   (dragged relatively; it keeps ≥ 16 px from the vertex). A renamed feature whose id was a placeholder or came from its old name gets
   the id of the new name (Brod nad Šumnou → `brod-nad-sumnou`).
+- **W / H of rivers and ridges are per point** (`DIMS` in `model.js`: a river's width and depth, a ridge's height and width). The tool panel's
+  values are only "Výchozí pro nové body": a point gets them **when it is placed** and later changes there do not touch it (until
+  2026-12-28 they were read once at the end, so the last values overwrote the whole line). Continuing a line takes over the values of its
+  end. With a point selected the panel edits only that point; with the whole line selected it has "Nastavit celé řece" / "Nastavit celému
+  hřebeni" (an empty field = no change) and, for a river, "Plynule od pramene k ústí" (linear by the length along the line, rounded to 0.1),
+  both only by their **Apply** button. The selected line, and one being drawn, shows W / H at its points (labels that would overlap are left out: zoom in).
+  A click on the map and Ctrl+S confirm the field being typed first.
 - **Selection panel**: a form per kind (river: name, class, gorge range, reverse flow, continue at the mouth / source, width and depth
-  of all points or the selected one; ridge: profile, cliffs, height / width; site: prefab and its params from ARCHITECTURE-WORLD.md
+  (above); ridge: profile, cliffs, height / width; site: prefab and its params from ARCHITECTURE-WORLD.md
   §9.2 plus the params as JSON; spawner: type, count, an optional owning site; spawn zone: the animals and how many groups of each; barrier:
   its gates, picked from the sites, roads and crossings or as a point on the map; …). The right column also has the village links (`autoRoads`) as a
   form, and them, `mainRoads` and the nav checks as JSON.

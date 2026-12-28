@@ -1,6 +1,6 @@
 // The map editor's view: the camera (pan / zoom over the world) and drawing everything onto the canvas (Canvas 2D).
 import { WORLD, SCREEN, MILES_PER_UNIT, siteRadius, isCamp, RIVER_DEFAULTS } from './format.js';
-import { features, featurePoints, pointPos, geomOf } from './model.js';
+import { DIMS, pointDims, features, featurePoints, pointPos, geomOf } from './model.js';
 import { centroid } from './geom.js';
 import { drawBakedGround, drawBakedLines, drawRegionPick } from './bakePanel.js';
 
@@ -265,8 +265,21 @@ function drawSelection(view, st, sel) {
     const [vx, vy] = view.toScreen(h.vx, h.vz), [hx, hy] = view.toScreen(h.x, h.z);
     ctx.strokeStyle = SEL; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(hx, hy); ctx.stroke(); ctx.setLineDash([]);
     circle(ctx, hx, hy, 5); ctx.fillStyle = '#FFF'; ctx.fill(); ctx.stroke();
-    const label = sel.kind === 'river' ? `w ${h.width} · d ${pts[sel.vertex][3] ?? ''}` : `h ${pts[sel.vertex][2] ?? ''} · w ${h.width}`;
-    text(ctx, label, hx + 8, hy + 4, '11px system-ui', '#5A2A00');
+  }
+  if (DIMS[sel.kind]) dimLabels(view, sel.kind, pts, sel.obj.class, sel.vertex);
+}
+
+// W / H next to the points of a river or a ridge. Where they would cover each other only some are drawn (the selected point's always): zoom in for the rest.
+function dimLabels(view, kind, pts, cls, selected = null) {
+  const { ctx } = view, taken = [], [a, b] = DIMS[kind], H = 13;
+  const order = pts.map((_, i) => i); if (selected != null) order.unshift(...order.splice(selected, 1));
+  for (const i of order) {
+    const [x, y] = view.toScreen(pts[i][0], pts[i][1]); if (x < -80 || y < -20 || x > view.w + 20 || y > view.h + 20) continue;
+    const v = pointDims(kind, pts[i], cls), t = `${a.short} ${v[0]} · ${b.short} ${v[1]}`, on = i === selected;
+    ctx.font = `${on ? 700 : 400} 11px system-ui`;
+    const w = ctx.measureText(t).width, x0 = x + 8 + w > view.w ? x - 8 - w : x + 8, box = [x0, y + 6, x0 + w, y + 6 + H];
+    if (taken.some(q => box[0] < q[2] + 4 && box[2] + 4 > q[0] && box[1] < q[3] && box[3] > q[1])) continue;
+    taken.push(box); text(ctx, t, x0, y + 16, ctx.font, on ? '#B04A00' : '#5A2A00');
   }
 }
 
@@ -306,5 +319,6 @@ function drawInProgress(view, d) {
   if (closed && pts.length > 2) { ctx.fillStyle = 'rgba(232, 120, 10, .12)'; ctx.fill(); }
   ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = SEL; ctx.stroke(); ctx.setLineDash([]);
   for (const p of d.pts) { const [x, y] = view.toScreen(p[0], p[1]); ctx.fillStyle = SEL; ctx.fillRect(x - 3, y - 3, 6, 6); }
+  if (DIMS[d.kind]) dimLabels(view, d.kind, d.pts, d.cls);
 }
 

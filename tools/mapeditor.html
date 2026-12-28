@@ -61,6 +61,7 @@
   .layer .sub input[type=range] { flex: 1; min-width: 0; }
   .layer .sub select { font-size: 11px; padding: 1px 3px; }
   .help { color: #7A6A50; font-size: 12px; margin: 4px 0; }
+  .help.strong { margin-top: 8px; color: #5A3B22; font-weight: 600; }
   .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
   .checks label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
   #issues, .issues { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; font-size: 12px; }
@@ -73,6 +74,7 @@
   #props .kindtag { display: inline-block; padding: 1px 7px; border-radius: 8px; background: #6B4A2F; color: #FAF6EC; font-size: 11px; }
   #props .btns { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
   #props .meta { font-size: 12px; color: #6B4A2F; }
+  #props .two { margin: 0; } #props .two > * { width: 72px; flex: 0 0 72px; }
   #props .vertex { margin-top: 8px; padding: 6px 8px; border-radius: 7px; background: #F3EAD3; }
   dialog { max-width: 620px; padding: 16px 20px; border: 1px solid #C9B58C; border-radius: 12px; color: #3E2C1E; background: #FAF6EC; }
   dialog::backdrop { background: rgba(40, 30, 20, .35); }
@@ -162,6 +164,7 @@
     <tr><td><kbd>Delete</kbd></td><td>delete the selected vertex, or the whole feature when no vertex is selected</td></tr>
     <tr><td>Ctrl + click on a line</td><td>insert a vertex (Select tool)</td></tr>
     <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>brush size</td></tr>
+    <tr><td>W / H of a river or a ridge</td><td>while drawing, every point gets the values set in the tool panel at that moment (W = width, H = a river's depth, a ridge's height); later select a point for its own values, or the whole line (click it between two points) for all of them</td></tr>
     <tr><td>number fields of the brush</td><td><kbd>Enter</kbd> or leaving the field confirms; <kbd>↑</kbd> <kbd>↓</kbd> one step, with Shift ten; the shortcuts are off while typing</td></tr>
     <tr><td>Shift + brush</td><td>the opposite mode (add ↔ subtract)</td></tr>
     <tr><td><kbd>Ctrl+Z</kbd> <kbd>Ctrl+Y</kbd> <kbd>Ctrl+S</kbd></td><td>undo, redo, save</td></tr>
